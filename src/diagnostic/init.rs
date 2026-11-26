@@ -98,6 +98,9 @@ mod tests {
             config: None,
             vdir_max_size: None,
             vdir_max_archive_files: None,
+            template_jq_max_results: None,
+            template_jq_max_output_bytes: None,
+            template_jq_max_errors: None,
             command: Some(Commands::Diagnostic(DiagnosticCommand {
                 command: DiagnosticSubCommand::Init(DiagnosticInitArgs {
                     target: "".to_owned(),
@@ -127,6 +130,9 @@ mod tests {
             config: None,
             vdir_max_size: None,
             vdir_max_archive_files: None,
+            template_jq_max_results: None,
+            template_jq_max_output_bytes: None,
+            template_jq_max_errors: None,
             command: Some(Commands::Diagnostic(DiagnosticCommand {
                 command: DiagnosticSubCommand::Init(DiagnosticInitArgs {
                     target: "json".to_owned(),

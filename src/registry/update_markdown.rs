@@ -94,6 +94,7 @@ pub(crate) fn command(
     args: &RegistryUpdateMarkdownArgs,
     cfg: Option<&ProjectWeaverConfig>,
     vdir_loader: &VirtualDirectoryLoader,
+    jq_overrides: weaver_common::jq::JqOverrides,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     fn is_markdown(entry: &walkdir::DirEntry) -> bool {
         let path = entry.path();
@@ -141,7 +142,7 @@ pub(crate) fn command(
         let loader =
             FileSystemFileLoader::try_new(resolve_templates_root(&templates_dir), &target)?;
         let mut config = WeaverConfig::try_from_loader(&loader)?;
-        crate::registry::apply_template_config(&mut config, cfg);
+        crate::registry::apply_template_config(&mut config, cfg, jq_overrides);
         OutputProcessor::from_template_config(config, loader, params, OutputTarget::Stdout)?
     };
     let weaver = WeaverEngine::new(
@@ -246,6 +247,9 @@ mod tests {
             config: None,
             vdir_max_size: None,
             vdir_max_archive_files: None,
+            template_jq_max_results: None,
+            template_jq_max_output_bytes: None,
+            template_jq_max_errors: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::UpdateMarkdown(RegistryUpdateMarkdownArgs {
                     markdown_dir: Some("data/update_markdown/markdown".to_owned()),
@@ -292,6 +296,9 @@ mod tests {
             config: None,
             vdir_max_size: None,
             vdir_max_archive_files: None,
+            template_jq_max_results: None,
+            template_jq_max_output_bytes: None,
+            template_jq_max_errors: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::UpdateMarkdown(RegistryUpdateMarkdownArgs {
                     markdown_dir: Some("data/update_markdown/markdown".to_owned()),
@@ -337,6 +344,9 @@ mod tests {
             config: None,
             vdir_max_size: None,
             vdir_max_archive_files: None,
+            template_jq_max_results: None,
+            template_jq_max_output_bytes: None,
+            template_jq_max_errors: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::UpdateMarkdown(RegistryUpdateMarkdownArgs {
                     markdown_dir: Some(markdown_dir.to_owned()),
@@ -410,6 +420,9 @@ mod tests {
             config: None,
             vdir_max_size: None,
             vdir_max_archive_files: None,
+            template_jq_max_results: None,
+            template_jq_max_output_bytes: None,
+            template_jq_max_errors: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::UpdateMarkdown(RegistryUpdateMarkdownArgs {
                     markdown_dir: Some(markdown_dir.to_str().unwrap().to_owned()),
@@ -441,6 +454,9 @@ mod tests {
             config: None,
             vdir_max_size: None,
             vdir_max_archive_files: None,
+            template_jq_max_results: None,
+            template_jq_max_output_bytes: None,
+            template_jq_max_errors: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::UpdateMarkdown(RegistryUpdateMarkdownArgs {
                     markdown_dir: Some(markdown_dir.to_str().unwrap().to_owned()),

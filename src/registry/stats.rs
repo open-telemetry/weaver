@@ -66,6 +66,7 @@ pub(crate) fn command(
     args: &RegistryStatsArgs,
     cfg: Option<&WeaverConfig>,
     vdir_loader: &VirtualDirectoryLoader,
+    jq_overrides: weaver_common::jq::JqOverrides,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
     info!("Weaver Registry Stats");
@@ -90,13 +91,14 @@ pub(crate) fn command(
     let format = &cmd_config.config.format;
     let templates = cmd_config.config.templates;
     let target = OutputTarget::from_optional_dir(cmd_config.config.output.as_ref());
-    let mut output = OutputProcessor::new(
+    let mut output = OutputProcessor::new_with_jq_overrides(
         format,
         "stats",
         Some(&DEFAULT_STATS_TEMPLATES),
         Some(templates),
         target,
         Params::default(),
+        jq_overrides,
     )?;
 
     match resolved {

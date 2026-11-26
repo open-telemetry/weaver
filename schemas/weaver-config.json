@@ -524,6 +524,42 @@
             "type": "string"
           }
         },
+        "jq_max_errors": {
+          "description": "Maximum number of runtime errors collected from a `jaq` filter stream before stopping.\nAccepts non-negative integers or `\"unlimited\"` / `0` to disable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CountLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "jq_max_output_bytes": {
+          "description": "Maximum cumulative serialized JSON bytes a single `jaq` filter execution may yield.\nAccepts integer bytes, unit suffixes (e.g. `128MiB`, `1GiB`), or `\"unlimited\"` / `0` to disable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ByteSizeLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "jq_max_results": {
+          "description": "Maximum number of output values a single `jaq` filter execution may yield.\nAccepts non-negative integers or `\"unlimited\"` / `0` to disable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CountLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "jq_modules": {
           "description": "JQ modules added to Weaver's built-in filter prelude for template generation.",
           "type": [
@@ -643,6 +679,21 @@
         },
         {
           "type": "string"
+        }
+      ]
+    },
+    "CountLimit": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string",
+          "enum": [
+            "unlimited",
+            "none"
+          ]
         }
       ]
     },

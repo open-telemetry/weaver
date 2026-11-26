@@ -15,7 +15,7 @@ use crate::error::Error;
 use crate::file_loader::{EmbeddedFileLoader, FileLoader};
 use crate::jq::JqInput;
 use crate::v2::registry::ForgeResolvedRegistry;
-use crate::{OutputDirective, TemplateEngine};
+use crate::{JqOverrides, OutputDirective, TemplateEngine};
 
 /// Specifies where output should be written.
 #[derive(Debug, Clone)]
@@ -158,6 +158,28 @@ impl OutputProcessor {
         output: OutputTarget,
         params: Params,
     ) -> Result<Self, Error> {
+        Self::new_with_jq_overrides(
+            format,
+            prefix,
+            embedded_templates,
+            templates_path,
+            output,
+            params,
+            JqOverrides::default(),
+        )
+    }
+
+    /// Create an OutputProcessor with explicit project-level [`JqOverrides`] applied on top
+    /// of any loaded template `weaver.yaml` configuration.
+    pub fn new_with_jq_overrides(
+        format: &str,
+        prefix: &str,
+        embedded_templates: Option<&'static Dir<'static>>,
+        templates_path: Option<PathBuf>,
+        output: OutputTarget,
+        params: Params,
+        jq_overrides: JqOverrides,
+    ) -> Result<Self, Error> {
         // Check for mute output target
         if matches!(output, OutputTarget::Mute) {
             return Ok(Self {
@@ -176,7 +198,14 @@ impl OutputProcessor {
         } else if has_templates
             && Self::has_template_dir(format, embedded_templates, templates_path.as_ref())
         {
-            Self::load_template_kind(format, embedded_templates, templates_path, output, params)?
+            Self::load_template_kind(
+                format,
+                embedded_templates,
+                templates_path,
+                output,
+                params,
+                jq_overrides,
+            )?
         } else if let Some(builtin) = BuiltinFormat::from_name(&format_lower) {
             OutputKind::Builtin {
                 format: builtin,
@@ -187,7 +216,14 @@ impl OutputProcessor {
         } else {
             // Not a builtin and no template directory found — attempt template
             // load anyway to produce a descriptive error message.
-            Self::load_template_kind(format, embedded_templates, templates_path, output, params)?
+            Self::load_template_kind(
+                format,
+                embedded_templates,
+                templates_path,
+                output,
+                params,
+                jq_overrides,
+            )?
         };
 
         Ok(Self { kind })
@@ -220,6 +256,7 @@ impl OutputProcessor {
         templates_path: Option<PathBuf>,
         output: OutputTarget,
         params: Params,
+        jq_overrides: JqOverrides,
     ) -> Result<OutputKind, Error> {
         let embedded = embedded_templates.ok_or_else(|| Error::InvalidTemplateDir {
             template_dir: PathBuf::from(format),
@@ -227,7 +264,8 @@ impl OutputProcessor {
         })?;
         let templates = templates_path.unwrap_or_default();
         let loader = EmbeddedFileLoader::try_new(embedded, templates, format)?;
-        let config = WeaverConfig::try_from_loader(&loader)?;
+        let mut config = WeaverConfig::try_from_loader(&loader)?;
+        config.apply_jq_overrides(jq_overrides);
         let engine = TemplateEngine::try_new(config, loader, params)?;
         Ok(OutputKind::Template(Box::new(TemplateOutput {
             engine,

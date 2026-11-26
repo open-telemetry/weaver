@@ -5,6 +5,7 @@
 pub mod diagnostic;
 pub mod error;
 pub mod http_auth;
+pub mod jq;
 pub mod limits;
 pub mod ordered_float;
 pub mod result;
@@ -12,7 +13,7 @@ pub mod result;
 pub mod test;
 pub mod vdir;
 
-pub use limits::DurationLimit;
+pub use limits::{CountLimit, DurationLimit};
 
 use crate::diagnostic::{DiagnosticMessage, DiagnosticMessages};
 use crate::error::{format_errors, WeaverError};

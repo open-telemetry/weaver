@@ -9,6 +9,7 @@ use std::{
     fmt::Debug,
     path::{Path, PathBuf},
 };
+use weaver_common::jq::JqLimits;
 
 /// A filter that can be applied to a JSON value.
 pub struct Filter {
@@ -27,26 +28,45 @@ impl Filter {
     }
 
     /// Apply the filter to a JSON value and return the result as a JSON value.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn apply(
         &self,
         ctx: &serde_json::Value,
         values: &BTreeMap<String, serde_json::Value>,
     ) -> Result<serde_json::Value, Error> {
-        crate::jq::execute_jq(ctx, &self.filter_expr, values)
+        self.apply_with_limits(ctx, values, JqLimits::default())
     }
 
-    /// Apply the filter with additional JQ modules resolved from `module_base`.
-    pub fn apply_with_modules(
+    /// Apply the filter to a JSON value with explicit [`JqLimits`].
+    pub fn apply_with_limits(
+        &self,
+        ctx: &serde_json::Value,
+        values: &BTreeMap<String, serde_json::Value>,
+        limits: JqLimits,
+    ) -> Result<serde_json::Value, Error> {
+        crate::jq::execute_jq_with_limits(ctx, &self.filter_expr, values, limits)
+    }
+
+    /// Apply the filter with additional JQ modules and explicit [`JqLimits`].
+    pub fn apply_with_modules_and_limits(
         &self,
         ctx: &serde_json::Value,
         values: &BTreeMap<String, serde_json::Value>,
         module_base: &Path,
         modules: &[PathBuf],
+        limits: JqLimits,
     ) -> Result<serde_json::Value, Error> {
         if modules.is_empty() {
-            self.apply(ctx, values)
+            self.apply_with_limits(ctx, values, limits)
         } else {
-            crate::jq::execute_jq_with_modules(ctx, &self.filter_expr, values, module_base, modules)
+            crate::jq::execute_jq_with_modules_and_limits(
+                ctx,
+                &self.filter_expr,
+                values,
+                module_base,
+                modules,
+                limits,
+            )
         }
     }
 }
