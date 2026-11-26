@@ -36,6 +36,7 @@ pub use registry::{
 };
 pub use resolve::ResolveConfig;
 pub use template::TemplateConfig;
+pub use weaver_checker::DurationLimit;
 pub use weaver_common::http_auth::TokenSource;
 // Re-export the WeaverCommand derive macro and the weaver_command attribute
 // macro so command files only need `use weaver_config::{WeaverCommand, weaver_command}`.

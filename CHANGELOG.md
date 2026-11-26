@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Enforce a configurable execution time limit (`--policy-timeout` / `[policy].timeout`, default `30s`, accepting `"unlimited"`, `"none"`, or `0` to disable; `DurationLimit` and `Engine::set_execution_timer(Option<Duration>)`) on Rego policy evaluation in `weaver_checker`.
 - Bound MiniJinja template execution with a `10,000,000` fuel limit and a `256`-frame recursion limit in `weaver_forge`.
 - 💥 BREAKING CHANGE 💥 v2: fail resolution when `deprecated.renamed_to` on an attribute, signal, or refinement does not name a definition of the same signal or attribute in the registry or its dependencies (`RenamedToTargetNotFound`, `RenamedToItself`). Fixes [#673](https://github.com/open-telemetry/weaver/issues/673)
 - Enforce hermetic `jaq` filter evaluation in `weaver_forge` by removing the `env`, `halt`, and `halt_error` standard library builtins.
