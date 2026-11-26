@@ -93,13 +93,14 @@ pub(crate) fn command(
     let format = &cmd_config.config.format;
     let templates = cmd_config.config.templates;
     let target = OutputTarget::from_optional_dir(cmd_config.config.output.as_ref());
-    let mut output = OutputProcessor::new(
+    let mut output = OutputProcessor::new_with_config(
         format,
         "diff",
         Some(&DEFAULT_DIFF_TEMPLATES),
         Some(templates),
         target,
         Params::default(),
+        |c| crate::registry::apply_template_config(c, cfg),
     )?;
 
     match diff {
@@ -142,6 +143,7 @@ mod tests {
             config: None,
             vdir_max_size: None,
             vdir_max_archive_files: None,
+            template_max_comment_indent: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Diff(RegistryDiffArgs {
                     registry: RegistryArgs {

@@ -15,6 +15,7 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::{collections::HashMap, path::PathBuf};
+use weaver_common::CountLimit;
 
 /// Project-level template settings shared across all template packages.
 ///
@@ -33,6 +34,11 @@ pub struct TemplateConfig {
 
     /// JQ modules added to Weaver's built-in filter prelude for template generation.
     pub jq_modules: Option<Vec<PathBuf>>,
+
+    /// Maximum indentation width accepted by the `comment` template filter.
+    /// Accepts a positive integer or `"unlimited"` / `"none"` / `0` to disable.
+    /// Defaults to `1024`.
+    pub max_comment_indent: Option<CountLimit>,
 }
 
 #[cfg(test)]
@@ -114,5 +120,32 @@ jq_modules = ["jq/common.jq", "jq/rust.jq"]
     fn test_template_empty_section() {
         let config: WeaverConfig = toml::from_str("[template]").expect("Failed to parse TOML");
         assert!(config.template.acronyms.is_none());
+        assert!(config.template.max_comment_indent.is_none());
+    }
+
+    #[test]
+    fn test_parse_template_max_comment_indent() {
+        let int_cfg: WeaverConfig = toml::from_str("[template]\nmax_comment_indent = 2048\n")
+            .expect("Failed to parse integer max_comment_indent");
+        assert_eq!(
+            int_cfg
+                .template
+                .max_comment_indent
+                .and_then(|l| l.as_count()),
+            Some(2048)
+        );
+
+        for raw in ["\"unlimited\"", "\"none\"", "0"] {
+            let unlimited_cfg: WeaverConfig =
+                toml::from_str(&format!("[template]\nmax_comment_indent = {raw}\n"))
+                    .expect("Failed to parse unlimited max_comment_indent");
+            assert_eq!(
+                unlimited_cfg
+                    .template
+                    .max_comment_indent
+                    .map(|l| l.as_count()),
+                Some(None)
+            );
+        }
     }
 }

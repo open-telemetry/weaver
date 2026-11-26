@@ -62,6 +62,7 @@ pub(crate) fn comment(
         .default_comment_format
         .clone()
         .unwrap_or("default".to_owned());
+    let max_comment_indent = config.max_comment_indent();
     let markdown_snippet_renderer = MarkdownRenderer::try_new(config)?;
     let html_snippet_renderer = HtmlRenderer::try_new(config)?;
     let config = config.clone();
@@ -128,6 +129,18 @@ pub(crate) fn comment(
                 comment.push('.');
             }
             let indent_arg = args.get("indent").map(|v: usize| v).unwrap_or(0);
+            if let Some(limit) = max_comment_indent {
+                if indent_arg > limit {
+                    return Err(minijinja::Error::new(
+                        ErrorKind::InvalidOperation,
+                        format!(
+                            "Indent {indent_arg} exceeds maximum allowed ({limit}). \
+                             Increase it with `--template-max-comment-indent <COUNT>`, `[template].max_comment_indent` \
+                             in `.weaver.toml`, or `max_comment_indent` in `weaver.yaml` (use `unlimited` or `0` to disable)"
+                        ),
+                    ));
+                }
+            }
             let indent_type_arg = args
                 .get("indent_type")
                 .map(|v: String| v)
@@ -156,8 +169,8 @@ pub(crate) fn comment(
                 .unwrap_or_else(|_| comment_format.footer.clone().unwrap_or("".to_owned()));
 
             // TODO - reduce line limit by tabs.
-            let actual_length_limit =
-                line_length_limit.map(|limit| limit - (indent.len() + prefix.len()));
+            let actual_length_limit = line_length_limit
+                .map(|limit| limit.saturating_sub(indent.len().saturating_add(prefix.len())));
             comment = match &comment_format.format {
                 RenderFormat::Markdown(..) => markdown_snippet_renderer
                     .render(&comment, &comment_format_name, actual_length_limit)
@@ -729,6 +742,96 @@ And something more..  "#;
  * The {@code error.type} SHOULD be predictable, and SHOULD have low cardinality.
  */"##
         );
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_comment_indent_bounds_and_line_length_underflow() -> Result<(), Error> {
+        let mut env = Environment::new();
+        let config = WeaverConfig {
+            comment_formats: Some(
+                vec![(
+                    "java".to_owned(),
+                    CommentFormat {
+                        header: Some("/**".to_owned()),
+                        prefix: Some(" * ".to_owned()),
+                        footer: Some(" */".to_owned()),
+                        format: RenderFormat::Html(HtmlRenderOptions {
+                            old_style_paragraph: true,
+                            omit_closing_li: true,
+                            inline_code_snippet: "{@code {{code}}}".to_owned(),
+                            block_code_snippet: "<pre>{@code {{code}}}</pre>".to_owned(),
+                        }),
+                        trim: true,
+                        remove_trailing_dots: false,
+                        enforce_trailing_dots: false,
+                        indent_type: Default::default(),
+                        word_wrap: WordWrapConfig {
+                            line_length: Some(10),
+                            ignore_newlines: false,
+                        },
+                    },
+                )]
+                .into_iter()
+                .collect(),
+            ),
+            default_comment_format: Some("java".to_owned()),
+            ..Default::default()
+        };
+        add_filters(&mut env, &config, true)?;
+
+        let ctx = serde_json::json!({ "note": "hello world" });
+
+        // Excessive indent must fail cleanly instead of causing unbounded allocation / OOM.
+        let err = env
+            .render_str("{{ note | comment(indent=1000000000) }}", &ctx)
+            .expect_err("indent above limit must return an error");
+        assert!(
+            err.to_string().contains("exceeds maximum allowed"),
+            "unexpected error: {err}"
+        );
+
+        // Indents exceeding `line_length` must not underflow `limit - (indent.len() + prefix.len())`.
+        let rendered = env
+            .render_str("{{ note | comment(indent=20) }}", &ctx)
+            .expect("indent larger than line_length should saturate instead of panicking");
+        assert!(rendered.contains("hello"));
+        assert!(rendered.contains("world"));
+
+        // Default limit (1024) accepts 1024 and rejects 1025 with an actionable hint.
+        assert!(env
+            .render_str("{{ note | comment(indent=1024) }}", &ctx)
+            .is_ok());
+        let err_default = env
+            .render_str("{{ note | comment(indent=1025) }}", &ctx)
+            .expect_err("indent above default 1024 must return an error");
+        assert!(err_default
+            .to_string()
+            .contains("--template-max-comment-indent"));
+        assert!(err_default
+            .to_string()
+            .contains("[template].max_comment_indent"));
+
+        // Custom limit (4) accepts 4 and rejects 5.
+        let mut custom_env = Environment::new();
+        let custom_config = config.clone().with_max_comment_indent(Some(4));
+        add_filters(&mut custom_env, &custom_config, true)?;
+        assert!(custom_env
+            .render_str("{{ note | comment(indent=4) }}", &ctx)
+            .is_ok());
+        assert!(custom_env
+            .render_str("{{ note | comment(indent=5) }}", &ctx)
+            .is_err());
+
+        // Unlimited (`None`) disables the indent bound while keeping saturating line_length math.
+        let mut unlimited_env = Environment::new();
+        let unlimited_config = config.with_max_comment_indent(None);
+        add_filters(&mut unlimited_env, &unlimited_config, true)?;
+        let wide = unlimited_env
+            .render_str("{{ note | comment(indent=2048) }}", &ctx)
+            .expect("unlimited max_comment_indent should allow indent=2048");
+        assert!(wide.contains(&" ".repeat(2048)));
 
         Ok(())
     }

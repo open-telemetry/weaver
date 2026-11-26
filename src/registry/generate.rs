@@ -215,14 +215,17 @@ pub(crate) fn generate_params_shared(
 mod tests {
     use std::path::{Path, PathBuf};
 
+    use clap::Parser;
     use tempfile::TempDir;
+    use weaver_common::vdir::VirtualDirectoryPath;
+    use weaver_config::WeaverConfig as ProjectWeaverConfig;
     use weaver_diff::diff_dir;
+    use weaver_forge::config::WeaverConfig;
 
     use crate::cli::{Cli, Commands};
     use crate::registry::generate::RegistryGenerateArgs;
     use crate::registry::{PolicyArgs, RegistryArgs, RegistryCommand, RegistrySubCommand};
     use crate::run_command;
-    use weaver_common::vdir::VirtualDirectoryPath;
 
     #[test]
     fn test_config_cli_consistency() {
@@ -245,6 +248,7 @@ mod tests {
             config: None,
             vdir_max_size: None,
             vdir_max_archive_files: None,
+            template_max_comment_indent: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Generate(RegistryGenerateArgs {
                     target: Some("rust".to_owned()),
@@ -323,6 +327,7 @@ mod tests {
             config: None,
             vdir_max_size: None,
             vdir_max_archive_files: None,
+            template_max_comment_indent: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Generate(RegistryGenerateArgs {
                     target: Some("rust".to_owned()),
@@ -364,6 +369,7 @@ mod tests {
             config: None,
             vdir_max_size: None,
             vdir_max_archive_files: None,
+            template_max_comment_indent: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Generate(RegistryGenerateArgs {
                     target: Some("rust".to_owned()),
@@ -479,6 +485,7 @@ mod tests {
                 config: None,
                 vdir_max_size: None,
                 vdir_max_archive_files: None,
+                template_max_comment_indent: None,
                 command: Some(Commands::Registry(RegistryCommand {
                     command: RegistrySubCommand::Generate(RegistryGenerateArgs {
                         target: Some("rust".to_owned()),
@@ -556,6 +563,7 @@ mod tests {
             config: None,
             vdir_max_size: None,
             vdir_max_archive_files: None,
+            template_max_comment_indent: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Generate(RegistryGenerateArgs {
                     target: Some("markdown".to_owned()),
@@ -588,5 +596,35 @@ mod tests {
         // validate expected = observed.
         let expected_output = Path::new("tests/v2_forge/expected_output");
         assert!(diff_dir(expected_output, temp_output).unwrap());
+    }
+
+    #[test]
+    fn test_cli_parses_max_comment_indent_and_layers_over_config() {
+        let cli = Cli::try_parse_from([
+            "weaver",
+            "--template-max-comment-indent",
+            "unlimited",
+            "registry",
+            "generate",
+            "rust",
+            "out",
+        ])
+        .expect("expected --template-max-comment-indent unlimited to parse");
+        assert_eq!(
+            cli.template_max_comment_indent,
+            Some(weaver_common::CountLimit(None))
+        );
+
+        let mut forge_cfg = WeaverConfig::default();
+        let mut project_cfg = ProjectWeaverConfig::default();
+        project_cfg.template.max_comment_indent = Some(weaver_common::CountLimit(Some(64)));
+        crate::registry::apply_template_config(&mut forge_cfg, Some(&project_cfg));
+        assert_eq!(forge_cfg.max_comment_indent(), Some(64));
+
+        let mut project_opt = Some(project_cfg);
+        crate::apply_global_template_overrides(&cli, &mut project_opt);
+        let mut cli_overridden = WeaverConfig::default();
+        crate::registry::apply_template_config(&mut cli_overridden, project_opt.as_ref());
+        assert_eq!(cli_overridden.max_comment_indent(), None);
     }
 }

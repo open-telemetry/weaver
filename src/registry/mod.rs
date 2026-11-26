@@ -441,6 +441,7 @@ pub(crate) fn apply_template_config(
         config.merge_acronyms(wc.template.acronyms.clone());
         config.merge_text_maps(wc.template.text_maps.clone());
         config.merge_jq_modules(wc.template.jq_modules.clone());
+        config.merge_max_comment_indent(wc.template.max_comment_indent);
     }
 }
 

@@ -171,15 +171,16 @@ fn run_command(cli: &Cli) -> ExitDirectives {
     }
     // Load `.weaver.toml` (global `--config` overrides cwd discovery) and
     // build the HTTP auth resolver once for the whole invocation.
-    let weaver_config = match resolve_weaver_config(cli.config.as_deref()) {
+    let mut weaver_config = match resolve_weaver_config(cli.config.as_deref()) {
         Ok(wc) => wc,
         Err(diag) => {
-            return process_diagnostics(CmdResult::new(
-                Err(diag),
-                DiagnosticArgs::default().to_effective(None),
-            ));
+            return process_diagnostics(
+                CmdResult::new(Err(diag), DiagnosticArgs::default().to_effective(None)),
+                None,
+            );
         }
     };
+    apply_global_template_overrides(cli, &mut weaver_config);
     let cfg = weaver_config.as_ref();
     let vdir_loader = resolve_vdir_loader(cli, cfg);
     let cmd_result = match &cli.command {
@@ -215,32 +216,37 @@ fn run_command(cli: &Cli) -> ExitDirectives {
         }
     };
 
-    process_diagnostics(cmd_result)
+    process_diagnostics(cmd_result, cfg)
 }
 
 fn print_diagnostics(
     diagnostics: &weaver_config::EffectiveDiagnosticConfig,
     diagnostic_messages: &DiagnosticMessages,
+    cfg: Option<&weaver_config::WeaverConfig>,
 ) -> Result<(), weaver_forge::error::Error> {
     let target = if diagnostics.diagnostic_stdout {
         OutputTarget::Stdout
     } else {
         OutputTarget::Stderr
     };
-    let mut output = OutputProcessor::new(
+    let mut output = OutputProcessor::new_with_config(
         &diagnostics.diagnostic_format,
         "errors",
         Some(&DEFAULT_DIAGNOSTIC_TEMPLATES),
         Some(diagnostics.diagnostic_template.clone()),
         target,
         Params::default(),
+        |c| registry::apply_template_config(c, cfg),
     )?;
     output.generate(diagnostic_messages)
 }
 
 /// Render the diagnostic messages based on the diagnostic configuration and return the exit
 /// directives based on the diagnostic messages and the CmdResult quiet mode.
-fn process_diagnostics(cmd_result: CmdResult) -> ExitDirectives {
+fn process_diagnostics(
+    cmd_result: CmdResult,
+    cfg: Option<&weaver_config::WeaverConfig>,
+) -> ExitDirectives {
     let diagnostics = &cmd_result.diagnostics;
     let mut exit_directives = if let Ok(exit_directives) = &cmd_result.command_result {
         exit_directives.clone()
@@ -252,7 +258,7 @@ fn process_diagnostics(cmd_result: CmdResult) -> ExitDirectives {
     };
 
     if let Err(diagnostic_messages) = cmd_result.command_result {
-        match print_diagnostics(diagnostics, &diagnostic_messages) {
+        match print_diagnostics(diagnostics, &diagnostic_messages, cfg) {
             Ok(_) => {}
             Err(e) => {
                 log_error(format!(
@@ -267,7 +273,7 @@ fn process_diagnostics(cmd_result: CmdResult) -> ExitDirectives {
         }
     } else if let Some(ref warnings) = exit_directives.warnings {
         if !warnings.is_empty() {
-            match print_diagnostics(diagnostics, warnings) {
+            match print_diagnostics(diagnostics, warnings, cfg) {
                 Ok(_) => {}
                 Err(e) => {
                     log_error(format!(
@@ -279,6 +285,17 @@ fn process_diagnostics(cmd_result: CmdResult) -> ExitDirectives {
     }
 
     exit_directives
+}
+
+pub(crate) fn apply_global_template_overrides(
+    cli: &Cli,
+    cfg: &mut Option<weaver_config::WeaverConfig>,
+) {
+    if let Some(limit) = cli.template_max_comment_indent {
+        cfg.get_or_insert_with(weaver_config::WeaverConfig::default)
+            .template
+            .max_comment_indent = Some(limit);
+    }
 }
 
 fn resolve_vdir_loader(
@@ -367,5 +384,55 @@ mod tests {
 
         let loader = resolve_vdir_loader(&cli_override, Some(&cfg));
         assert_eq!(loader.limits(), overridden);
+    }
+
+    #[test]
+    fn test_cli_parses_template_max_comment_indent_and_layers_over_config() {
+        let cli_default = Cli::try_parse_from([
+            "weaver",
+            "registry",
+            "diff",
+            "--baseline-registry",
+            "tests/diff/registry_baseline",
+        ])
+        .unwrap();
+        assert_eq!(cli_default.template_max_comment_indent, None);
+
+        let cli_global = Cli::try_parse_from([
+            "weaver",
+            "--template-max-comment-indent",
+            "64",
+            "registry",
+            "live-check",
+        ])
+        .unwrap();
+        assert_eq!(
+            cli_global.template_max_comment_indent,
+            Some(weaver_common::CountLimit(Some(64)))
+        );
+
+        let mut wc_opt = None;
+        apply_global_template_overrides(&cli_global, &mut wc_opt);
+        assert_eq!(
+            wc_opt
+                .as_ref()
+                .and_then(|wc| wc.template.max_comment_indent),
+            Some(weaver_common::CountLimit(Some(64)))
+        );
+
+        let cli_unlimited = Cli::try_parse_from([
+            "weaver",
+            "--template-max-comment-indent",
+            "unlimited",
+            "serve",
+        ])
+        .unwrap();
+        apply_global_template_overrides(&cli_unlimited, &mut wc_opt);
+        assert_eq!(
+            wc_opt
+                .as_ref()
+                .and_then(|wc| wc.template.max_comment_indent),
+            Some(weaver_common::CountLimit(None))
+        );
     }
 }

@@ -8,6 +8,7 @@ use crate::serve::ServeCommand;
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 use weaver_common::vdir::{ArchiveFileLimit, ByteSizeLimit};
+use weaver_common::CountLimit;
 
 /// Command line arguments.
 #[derive(Parser)]
@@ -57,6 +58,11 @@ pub struct Cli {
     /// Accepts a positive integer or `unlimited` / `0` to disable. [default: 50000]
     #[arg(long, global = true, value_name = "COUNT")]
     pub vdir_max_archive_files: Option<ArchiveFileLimit>,
+
+    /// Maximum indentation width accepted by the `comment` template filter.
+    /// Accepts a positive integer or `unlimited` / `0` to disable. [default: 1024]
+    #[arg(long, global = true, value_name = "COUNT")]
+    pub template_max_comment_indent: Option<CountLimit>,
 
     /// List of supported commands
     #[command(subcommand)]

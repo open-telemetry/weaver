@@ -90,13 +90,14 @@ pub(crate) fn command(
     let format = &cmd_config.config.format;
     let templates = cmd_config.config.templates;
     let target = OutputTarget::from_optional_dir(cmd_config.config.output.as_ref());
-    let mut output = OutputProcessor::new(
+    let mut output = OutputProcessor::new_with_config(
         format,
         "stats",
         Some(&DEFAULT_STATS_TEMPLATES),
         Some(templates),
         target,
         Params::default(),
+        |c| crate::registry::apply_template_config(c, cfg),
     )?;
 
     match resolved {

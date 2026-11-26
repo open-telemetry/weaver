@@ -39,6 +39,10 @@ use crate::formats::html::HtmlRenderOptions;
 use crate::formats::markdown::MarkdownRenderOptions;
 use crate::formats::WordWrapConfig;
 use crate::WEAVER_YAML;
+use weaver_common::CountLimit;
+
+/// Default maximum indentation width accepted by the `comment` template filter.
+pub const DEFAULT_MAX_COMMENT_INDENT: usize = 1024;
 
 /// Weaver configuration.
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -78,6 +82,9 @@ pub struct WeaverConfig {
     pub(crate) acronyms: Option<Vec<String>>,
     /// JQ modules added to Weaver's built-in filter prelude.
     pub(crate) jq_modules: Option<Vec<PathBuf>>,
+    /// Maximum indentation width accepted by the `comment` template filter.
+    /// When unset, defaults to `DEFAULT_MAX_COMMENT_INDENT` (`1024`).
+    pub(crate) max_comment_indent: Option<CountLimit>,
 }
 
 /// Case convention for naming of functions and structs.
@@ -494,6 +501,7 @@ impl Default for WeaverConfig {
             templates: None,
             acronyms: None,
             jq_modules: None,
+            max_comment_indent: None,
         }
     }
 }
@@ -683,6 +691,31 @@ impl WeaverConfig {
             self.acronyms = child.acronyms;
         }
         self.merge_jq_modules(child.jq_modules);
+        self.merge_max_comment_indent(child.max_comment_indent);
+    }
+
+    /// Override the configured `comment` filter maximum indentation width from a
+    /// higher-precedence source (such as `.weaver.toml` `[template]` or CLI flags).
+    pub fn merge_max_comment_indent(&mut self, max_comment_indent: Option<CountLimit>) {
+        if let Some(limit) = max_comment_indent {
+            self.max_comment_indent = Some(limit);
+        }
+    }
+
+    /// Set the maximum indentation width accepted by the `comment` template filter
+    /// (`None` disables the limit).
+    #[must_use]
+    pub fn with_max_comment_indent(mut self, limit: Option<usize>) -> Self {
+        self.max_comment_indent = Some(CountLimit(limit));
+        self
+    }
+
+    /// Returns the effective maximum indentation width accepted by the `comment`
+    /// filter (`None` disables the limit).
+    #[must_use]
+    pub fn max_comment_indent(&self) -> Option<usize> {
+        self.max_comment_indent
+            .map_or(Some(DEFAULT_MAX_COMMENT_INDENT), CountLimit::as_count)
     }
 
     /// Merge additional acronyms from a higher-precedence source, such as the
