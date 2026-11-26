@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use log::info;
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
-use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
+use weaver_common::vdir::{ByteSizeLimit, VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_common::{log_info, log_success, log_warn};
 use weaver_config::{FailOnLevel, WeaverConfig};
 use weaver_emit::DEFAULT_OTLP_ENDPOINT;
@@ -215,6 +215,13 @@ pub struct RegistryLiveCheckArgs {
     #[clap(long)]
     #[config(path = "otlp.inactivity_timeout")]
     inactivity_timeout: Option<u64>,
+
+    /// Maximum OTLP/gRPC message size decoded or encoded.
+    /// Accepts integer bytes, unit suffixes (e.g. `4MiB`, `16MiB`), or
+    /// `unlimited` / `none` / `0` to disable.
+    #[clap(long, value_name = "SIZE")]
+    #[config(path = "otlp.max_grpc_message_size", default = "4MiB")]
+    otlp_max_grpc_message_size: Option<ByteSizeLimit>,
 
     /// Advice policies file, directory or virtual directory. Set this to override the default policies; `builtin://otel.rego` adds them back. Can be specified multiple times.
     #[arg(long)]
@@ -466,6 +473,7 @@ pub(crate) fn command(
                 otlp_http_port: config.otlp.http_port,
                 admin_port: config.otlp.admin_port,
                 inactivity_timeout,
+                max_grpc_message_size: config.otlp.max_grpc_message_size,
             };
             let (iter, handle) = otlp.ingest_otlp()?;
             listener = Some(handle);
@@ -680,6 +688,50 @@ mod tests {
     #[test]
     fn config_fields_match_cli_args() {
         assert_config_cli_consistency::<RegistryLiveCheckArgs>();
+    }
+
+    #[test]
+    fn cli_otlp_max_grpc_message_size_overrides_config() {
+        use clap::Parser;
+        use weaver_config::CliOverrides;
+
+        let cli = crate::Cli::try_parse_from([
+            "weaver",
+            "registry",
+            "live-check",
+            "--otlp-max-grpc-message-size",
+            "unlimited",
+        ])
+        .expect("parse unlimited");
+        let Some(crate::Commands::Registry(reg)) = cli.command else {
+            panic!("expected registry command");
+        };
+        let crate::registry::RegistrySubCommand::LiveCheck(args) = reg.command else {
+            panic!("expected live-check args");
+        };
+        let mut cfg = weaver_config::LiveCheckConfig::default();
+        args.apply_overrides(&mut cfg);
+        assert_eq!(cfg.otlp.max_grpc_message_size.as_bytes(), None);
+
+        let cli_custom = crate::Cli::try_parse_from([
+            "weaver",
+            "registry",
+            "live-check",
+            "--otlp-max-grpc-message-size",
+            "16MiB",
+        ])
+        .expect("parse custom");
+        let Some(crate::Commands::Registry(reg_custom)) = cli_custom.command else {
+            panic!("expected registry command");
+        };
+        let crate::registry::RegistrySubCommand::LiveCheck(args_custom) = reg_custom.command else {
+            panic!("expected live-check args");
+        };
+        args_custom.apply_overrides(&mut cfg);
+        assert_eq!(
+            cfg.otlp.max_grpc_message_size.as_bytes(),
+            Some(16 * 1024 * 1024)
+        );
     }
 
     #[test]

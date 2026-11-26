@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use log::info;
 use weaver_common::log_info;
+use weaver_common::vdir::ByteSizeLimit;
 use weaver_live_check::{
     sample_resource::SampleResource,
     sample_span::{SampleSpan, SampleSpanEvent, SampleSpanLink},
@@ -34,6 +35,8 @@ pub struct OtlpIngester {
     pub admin_port: u16,
     /// Seconds without an export before the listener stops. `0` never stops.
     pub inactivity_timeout: u64,
+    /// Maximum OTLP/gRPC message size decoded or encoded.
+    pub max_grpc_message_size: ByteSizeLimit,
 }
 
 /// Iterator for OTLP samples
@@ -298,6 +301,7 @@ impl OtlpIngester {
                 admin: self.admin_port,
             },
             Duration::from_secs(self.inactivity_timeout),
+            self.max_grpc_message_size,
         )
         .map_err(|e| Error::IngestError {
             error: format!("Failed to listen to OTLP requests: {e}"),

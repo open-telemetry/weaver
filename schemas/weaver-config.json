@@ -868,6 +868,11 @@
           "format": "uint64",
           "default": 60,
           "minimum": 0
+        },
+        "max_grpc_message_size": {
+          "description": "Maximum OTLP/gRPC message size decoded or encoded.\nAccepts integer bytes, byte-size strings (e.g. `\"4MiB\"`, `\"16MiB\"`), or\n`\"unlimited\"` / `\"none\"` / `0` to disable.",
+          "$ref": "#/$defs/ByteSizeLimit",
+          "default": 4194304
         }
       },
       "additionalProperties": false
@@ -968,6 +973,11 @@
           "format": "uint64",
           "default": 10,
           "minimum": 0
+        },
+        "max_grpc_message_size": {
+          "description": "Maximum OTLP/gRPC message size decoded or encoded.\nAccepts integer bytes, byte-size strings (e.g. `\"4MiB\"`, `\"16MiB\"`), or\n`\"unlimited\"` / `\"none\"` / `0` to disable.",
+          "$ref": "#/$defs/ByteSizeLimit",
+          "default": 4194304
         }
       },
       "additionalProperties": false

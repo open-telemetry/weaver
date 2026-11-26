@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Explicitly bound OTLP/gRPC decoding and encoding message sizes to `4 MiB` by default across the logs, metrics, trace, and profiles gRPC receivers (`--otlp-max-grpc-message-size` / `[live-check.otlp].max_grpc_message_size` / `[infer.otlp].max_grpc_message_size`, accepting integer bytes, size units, or `"unlimited"` / `"none"` / `0` to disable).
 - Fix the Prometheus unit suffix for `TiBy`, which read `tibibytes`, to `tebibytes`, and add `kBy` as `kilobytes`, following the unit table of the Prometheus compatibility spec. Names generated for `TiBy` change. Fixes [#1892](https://github.com/open-telemetry/weaver/issues/1892) - ([#1899](https://github.com/open-telemetry/weaver/pull/1899) by @chrikrah)
 - 💥 BREAKING CHANGE 💥 On Windows, weaver now takes the home directory (used for `~/.weaver`) from `USERPROFILE` when it's set.
 - 💥 BREAKING CHANGE 💥 v2: `examples` must be an array in v2 definitions, resolved schemas, and materialized schemas; v1 scalar examples normalize to single-element arrays on conversion.

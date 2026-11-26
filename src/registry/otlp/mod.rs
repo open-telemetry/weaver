@@ -34,6 +34,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio::time::sleep;
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
+use weaver_common::vdir::ByteSizeLimit;
 
 /// How many exports can queue before exporters wait.
 const CHANNEL_CAPACITY: usize = 100;
@@ -315,6 +316,7 @@ pub fn listen_otlp_requests(
     address: &str,
     ports: ListenerPorts,
     inactivity_timeout: Duration,
+    max_grpc_message_size: ByteSizeLimit,
 ) -> Result<OtlpListener, Error> {
     let parse = |port: u16| -> Result<SocketAddr, Error> {
         format!("{address}:{port}")
@@ -339,7 +341,7 @@ pub fn listen_otlp_requests(
 
     let (exports, requests) = mpsc::channel(CHANNEL_CAPACITY);
     let state = Arc::new(AppState::new(exports));
-    let receiver = OtlpReceiver::new(state.clone());
+    let receiver = OtlpReceiver::new(state.clone(), max_grpc_message_size);
     let router = receiver
         .grpc_router()
         .merge(receiver.http_router())
@@ -558,7 +560,23 @@ mod tests {
 
     /// Every port `0`: free ports, reported on the listener.
     fn listen_ephemeral(inactivity_timeout: Duration) -> OtlpListener {
-        listen_otlp_requests("127.0.0.1", EPHEMERAL, inactivity_timeout).expect("listen")
+        listen_ephemeral_with_limit(
+            inactivity_timeout,
+            ByteSizeLimit(Some(weaver_config::DEFAULT_MAX_GRPC_MESSAGE_BYTES)),
+        )
+    }
+
+    fn listen_ephemeral_with_limit(
+        inactivity_timeout: Duration,
+        max_grpc_message_size: ByteSizeLimit,
+    ) -> OtlpListener {
+        listen_otlp_requests(
+            "127.0.0.1",
+            EPHEMERAL,
+            inactivity_timeout,
+            max_grpc_message_size,
+        )
+        .expect("listen")
     }
 
     fn client_runtime() -> tokio::runtime::Runtime {
@@ -777,9 +795,14 @@ mod tests {
                 admin: 4318,
             },
         ] {
-            let error = listen_otlp_requests("127.0.0.1", ports, Duration::ZERO)
-                .err()
-                .expect("equal ports are refused");
+            let error = listen_otlp_requests(
+                "127.0.0.1",
+                ports,
+                Duration::ZERO,
+                ByteSizeLimit(Some(weaver_config::DEFAULT_MAX_GRPC_MESSAGE_BYTES)),
+            )
+            .err()
+            .expect("equal ports are refused");
             assert!(error.to_string().contains("must differ"), "{error}");
         }
     }
@@ -1024,5 +1047,83 @@ mod tests {
             content_type: "text/plain".to_owned(),
             body: Bytes::from_static(b"too late"),
         });
+    }
+
+    #[test]
+    fn grpc_message_size_respects_default_custom_and_unlimited() {
+        use crate::registry::otlp::grpc_stubs::proto::common::v1::{any_value, AnyValue};
+        use crate::registry::otlp::grpc_stubs::proto::logs::v1::{
+            LogRecord, ResourceLogs, ScopeLogs,
+        };
+
+        let make_logs_request = |payload_bytes: usize| ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                scope_logs: vec![ScopeLogs {
+                    log_records: vec![LogRecord {
+                        body: Some(AnyValue {
+                            value: Some(any_value::Value::StringValue("x".repeat(payload_bytes))),
+                        }),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        };
+
+        let default_bytes = weaver_config::DEFAULT_MAX_GRPC_MESSAGE_BYTES as usize;
+
+        // Default limit (4 MiB): >4 MiB is rejected with OutOfRange.
+        let default_listener = listen_ephemeral(Duration::ZERO);
+        let default_endpoint = format!("http://{}", default_listener.grpc_addr);
+        let default_status = client_runtime().block_on(async {
+            let mut client = LogsServiceClient::connect(default_endpoint)
+                .await
+                .expect("connect logs");
+            client
+                .export(make_logs_request(default_bytes + 1024))
+                .await
+                .expect_err("oversized gRPC export must be rejected")
+        });
+        assert_eq!(
+            default_status.code(),
+            tonic::Code::OutOfRange,
+            "{default_status}"
+        );
+        default_listener.handle.finish();
+
+        // Custom limit (64 KiB): 1 KiB succeeds, 65 KiB is rejected with OutOfRange.
+        let custom_listener =
+            listen_ephemeral_with_limit(Duration::ZERO, ByteSizeLimit(Some(64 * 1024)));
+        let custom_endpoint = format!("http://{}", custom_listener.grpc_addr);
+        client_runtime().block_on(async {
+            let mut client = LogsServiceClient::connect(custom_endpoint)
+                .await
+                .expect("connect logs");
+            let _ = client
+                .export(make_logs_request(1024))
+                .await
+                .expect("payload within custom limit should succeed");
+            let err = client
+                .export(make_logs_request(65 * 1024))
+                .await
+                .expect_err("payload above custom limit must be rejected");
+            assert_eq!(err.code(), tonic::Code::OutOfRange, "{err}");
+        });
+        custom_listener.handle.finish();
+
+        // Unlimited (`None`): >4 MiB succeeds.
+        let unlimited_listener = listen_ephemeral_with_limit(Duration::ZERO, ByteSizeLimit(None));
+        let unlimited_endpoint = format!("http://{}", unlimited_listener.grpc_addr);
+        client_runtime().block_on(async {
+            let mut client = LogsServiceClient::connect(unlimited_endpoint)
+                .await
+                .expect("connect logs");
+            let _ = client
+                .export(make_logs_request(default_bytes + 1024))
+                .await
+                .expect("unlimited listener must accept payloads above 4 MiB");
+        });
+        unlimited_listener.handle.finish();
     }
 }

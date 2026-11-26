@@ -24,7 +24,7 @@ use crate::registry::load_config;
 use crate::{DiagnosticArgs, ExitDirectives};
 use weaver_common::diagnostic::DiagnosticMessages;
 use weaver_common::log_success;
-use weaver_common::vdir::VirtualDirectoryLoader;
+use weaver_common::vdir::{ByteSizeLimit, VirtualDirectoryLoader};
 use weaver_config::{WeaverCommand, WeaverConfig};
 use weaver_macros::weaver_command;
 
@@ -70,6 +70,13 @@ pub struct RegistryInferArgs {
     #[arg(long)]
     #[config(path = "otlp.inactivity_timeout")]
     inactivity_timeout: Option<u64>,
+
+    /// Maximum OTLP/gRPC message size decoded or encoded.
+    /// Accepts integer bytes, unit suffixes (e.g. `4MiB`, `16MiB`), or
+    /// `unlimited` / `none` / `0` to disable.
+    #[arg(long, value_name = "SIZE")]
+    #[config(path = "otlp.max_grpc_message_size", default = "4MiB")]
+    otlp_max_grpc_message_size: Option<ByteSizeLimit>,
 }
 
 /// Accumulates resource attributes from an OTLP Resource into the accumulator.
@@ -223,6 +230,7 @@ pub(crate) fn command(
         &grpc_address,
         ports,
         Duration::from_secs(inactivity_timeout),
+        config.otlp.max_grpc_message_size,
     )
     .map_err(DiagnosticMessages::from)?;
 
@@ -297,5 +305,29 @@ mod tests {
     fn test_config_cli_consistency() {
         use crate::registry::tests::assert_config_cli_consistency;
         assert_config_cli_consistency::<RegistryInferArgs>();
+    }
+
+    #[test]
+    fn cli_otlp_max_grpc_message_size_overrides_config() {
+        use clap::Parser;
+        use weaver_config::CliOverrides;
+
+        let cli = crate::Cli::try_parse_from([
+            "weaver",
+            "registry",
+            "infer",
+            "--otlp-max-grpc-message-size",
+            "unlimited",
+        ])
+        .expect("parse unlimited");
+        let Some(crate::Commands::Registry(reg)) = cli.command else {
+            panic!("expected registry command");
+        };
+        let crate::registry::RegistrySubCommand::Infer(args) = reg.command else {
+            panic!("expected infer args");
+        };
+        let mut cfg = weaver_config::InferConfig::default();
+        args.apply_overrides(&mut cfg);
+        assert_eq!(cfg.otlp.max_grpc_message_size.as_bytes(), None);
     }
 }

@@ -6,6 +6,9 @@ use std::path::PathBuf;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
+use weaver_common::vdir::ByteSizeLimit;
+
+use crate::live_check::DEFAULT_MAX_GRPC_MESSAGE_BYTES;
 
 /// Infer a semantic convention registry by observing live OTLP telemetry.
 #[derive(Debug, Clone, Deserialize, PartialEq, JsonSchema)]
@@ -41,6 +44,10 @@ pub struct InferOtlpConfig {
     pub admin_port: u16,
     /// Seconds of inactivity before auto-stop (0 = never).
     pub inactivity_timeout: u64,
+    /// Maximum OTLP/gRPC message size decoded or encoded.
+    /// Accepts integer bytes, byte-size strings (e.g. `"4MiB"`, `"16MiB"`), or
+    /// `"unlimited"` / `"none"` / `0` to disable.
+    pub max_grpc_message_size: ByteSizeLimit,
 }
 
 impl Default for InferOtlpConfig {
@@ -51,6 +58,7 @@ impl Default for InferOtlpConfig {
             http_port: 4318,
             admin_port: 8080,
             inactivity_timeout: 60,
+            max_grpc_message_size: ByteSizeLimit(Some(DEFAULT_MAX_GRPC_MESSAGE_BYTES)),
         }
     }
 }
@@ -116,5 +124,41 @@ grpc_port = 4317
         let config: WeaverConfig = toml::from_str(toml).expect("Failed to parse TOML");
         let result: Result<InferConfig, _> = config.command_config("infer");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_otlp_max_grpc_message_size_default_custom_and_unlimited() {
+        let default_cfg = InferOtlpConfig::default();
+        assert_eq!(
+            default_cfg.max_grpc_message_size.as_bytes(),
+            Some(4 * 1024 * 1024)
+        );
+
+        let custom: WeaverConfig = toml::from_str(
+            r#"
+[infer.otlp]
+max_grpc_message_size = "8MiB"
+"#,
+        )
+        .expect("custom limit should parse");
+        assert_eq!(
+            infer(&custom).otlp.max_grpc_message_size.as_bytes(),
+            Some(8 * 1024 * 1024)
+        );
+
+        for raw in ["\"unlimited\"", "\"none\"", "\"0\"", "0"] {
+            let toml = format!(
+                r#"
+[infer.otlp]
+max_grpc_message_size = {raw}
+"#
+            );
+            let cfg: WeaverConfig = toml::from_str(&toml).expect("unlimited limit should parse");
+            assert_eq!(
+                infer(&cfg).otlp.max_grpc_message_size.as_bytes(),
+                None,
+                "expected None for {raw}"
+            );
+        }
     }
 }
