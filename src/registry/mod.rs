@@ -241,13 +241,24 @@ pub struct RegistryArgs {
     /// [default: false]
     #[arg(long, num_args = 0..=1, default_missing_value = "true", require_equals = true)]
     pub v2: Option<bool>,
+
+    /// Maximum size accepted when reading a single semantic convention YAML file.
+    /// Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`),
+    /// or `unlimited` / `0` to disable. [default: 64MiB]
+    #[arg(long, value_name = "SIZE")]
+    pub max_yaml_file_size: Option<weaver_common::vdir::ByteSizeLimit>,
 }
 
 impl RegistryArgs {
     /// Field names to list in `excluded_args()` for any command that
     /// flattens `RegistryArgs`.
-    pub const EXCLUDED_ARGS: &[&str] =
-        &["registry", "follow_symlinks", "include_unreferenced", "v2"];
+    pub const EXCLUDED_ARGS: &[&str] = &[
+        "registry",
+        "follow_symlinks",
+        "include_unreferenced",
+        "v2",
+        "max_yaml_file_size",
+    ];
 
     /// Apply CLI overrides (layer 3) onto an effective registry config.
     pub fn apply_to(&self, effective: &mut EffectiveRegistryConfig) {
@@ -262,6 +273,9 @@ impl RegistryArgs {
         }
         if let Some(v) = self.v2 {
             effective.v2 = v;
+        }
+        if let Some(limit) = self.max_yaml_file_size {
+            effective.max_yaml_file_size = limit;
         }
     }
 }
@@ -644,6 +658,57 @@ pub(crate) mod tests {
             "[{cmd}] CLI args without config fields: {missing_config:?}\n\
              Add a config field, or list in `excluded_args()`.",
             cmd = A::SUBCOMMAND,
+        );
+    }
+
+    #[test]
+    fn max_yaml_file_size_config_and_cli_override() {
+        use crate::registry::RegistryCommand;
+        use clap::Parser;
+
+        let temp_cfg = tempfile::NamedTempFile::new().expect("temp config file");
+        std::fs::write(
+            temp_cfg.path(),
+            r#"
+[registry]
+max_yaml_file_size = "16MiB"
+"#,
+        )
+        .expect("write temp config");
+        let wc = weaver_config::load(temp_cfg.path()).expect("load config");
+
+        let cli = Cli::try_parse_from(["weaver", "registry", "check"]).expect("parse check");
+        let Some(crate::cli::Commands::Registry(RegistryCommand {
+            command: crate::registry::RegistrySubCommand::Check(args),
+        })) = cli.command
+        else {
+            panic!("expected registry check");
+        };
+        let effective = crate::registry::load_config(&args, Some(&wc)).expect("load effective");
+        assert_eq!(
+            effective.registry.max_yaml_file_size.as_bytes(),
+            Some(16 * 1024 * 1024)
+        );
+
+        let cli_unlimited = Cli::try_parse_from([
+            "weaver",
+            "registry",
+            "check",
+            "--max-yaml-file-size",
+            "unlimited",
+        ])
+        .expect("parse unlimited check");
+        let Some(crate::cli::Commands::Registry(RegistryCommand {
+            command: crate::registry::RegistrySubCommand::Check(args_unlimited),
+        })) = cli_unlimited.command
+        else {
+            panic!("expected registry check");
+        };
+        let effective_unlimited =
+            crate::registry::load_config(&args_unlimited, Some(&wc)).expect("load unlimited");
+        assert_eq!(
+            effective_unlimited.registry.max_yaml_file_size.as_bytes(),
+            None
         );
     }
 }

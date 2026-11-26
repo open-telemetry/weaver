@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Bound semantic convention YAML file reads and input parsing in `weaver_semconv` to a configurable `--max-yaml-file-size` / `[registry].max_yaml_file_size` limit (default `64MiB` per document, accepting `"unlimited"`, `"none"`, or `0` to disable; threaded through `SemConvSpecWithProvenance`, `JsonSchemaValidator`, and `WeaverResolverConfig::with_max_yaml_file_size`).
 - Bound MiniJinja template execution with a `10,000,000` fuel limit and a `256`-frame recursion limit in `weaver_forge`.
 - 💥 BREAKING CHANGE 💥 v2: fail resolution when `deprecated.renamed_to` on an attribute, signal, or refinement does not name a definition of the same signal or attribute in the registry or its dependencies (`RenamedToTargetNotFound`, `RenamedToItself`). Fixes [#673](https://github.com/open-telemetry/weaver/issues/673)
 - Enforce hermetic `jaq` filter evaluation in `weaver_forge` by removing the `env`, `halt`, and `halt_error` standard library builtins.
