@@ -392,6 +392,7 @@ pub(crate) fn command(
     if let Some(wc) = cfg {
         resolve.layer_config(&wc.resolve);
     }
+    args.registry.apply_resolve_to(&mut resolve);
     let weaver = WeaverEngine::new(&registry, &policy_config, &resolve, vdir_loader);
     // Load the semantic convention registry into a local cache.
     let resolved = weaver.load_and_resolve_main(&mut diag_msgs)?;

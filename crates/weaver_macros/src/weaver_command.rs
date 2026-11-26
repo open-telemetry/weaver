@@ -615,6 +615,13 @@ fn gen_cli_overrides_impl(
                     ) {
                         self.#field_ident.apply_to(config);
                     }
+
+                    fn apply_resolve_overrides(
+                        &self,
+                        config: &mut ::weaver_config::EffectiveResolveConfig,
+                    ) {
+                        self.#field_ident.apply_resolve_to(config);
+                    }
                 };
             }
             SharedKind::Policy => {

@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Memoize registry dependency DAG loads in `weaver_resolver` and cap propagated dependency non-fatal errors (default `10000`, configurable via `--max-dependency-nfes` or `[resolve].max_dependency_nfes` in `.weaver.toml`, accepting `unlimited` / `0` to disable) to avoid redundant re-traversal on diamond dependency graphs.
 - Bound MiniJinja template execution with a `10,000,000` fuel limit and a `256`-frame recursion limit in `weaver_forge`.
 - 💥 BREAKING CHANGE 💥 v2: fail resolution when `deprecated.renamed_to` on an attribute, signal, or refinement does not name a definition of the same signal or attribute in the registry or its dependencies (`RenamedToTargetNotFound`, `RenamedToItself`). Fixes [#673](https://github.com/open-telemetry/weaver/issues/673)
 - Enforce hermetic `jaq` filter evaluation in `weaver_forge` by removing the `env`, `halt`, and `halt_error` standard library builtins.
