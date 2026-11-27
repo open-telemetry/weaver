@@ -4423,3 +4423,41 @@ spans:
         }
     }
 }
+
+#[test]
+fn test_parity_unused_internal_group_with_unresolved_ref() {
+    let yaml = r#"file_format: definition/2
+attributes:
+  - key: a.one
+    type: string
+    brief: one
+    stability: stable
+attribute_groups:
+  - id: g.internal
+    visibility: internal
+    attributes:
+      - ref: does.not.exist
+"#;
+    for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
+        match resolve_from_yaml(yaml, target) {
+            WResult::FatalErr(err) => {
+                let found = match &err {
+                    Error::CompoundError(errs) => errs.iter().any(|e| {
+                        matches!(e, Error::UnresolvedAttributeRef { attribute_ref, .. } if attribute_ref == "does.not.exist")
+                    }),
+                    Error::UnresolvedAttributeRef { attribute_ref, .. } => {
+                        attribute_ref == "does.not.exist"
+                    }
+                    _ => false,
+                };
+                assert!(
+                    found,
+                    "Target {target:?} expected UnresolvedAttributeRef for does.not.exist, got: {err:?}"
+                );
+            }
+            WResult::Ok(_) | WResult::OkWithNFEs(..) => {
+                panic!("Target {target:?} expected FatalErr, got Ok")
+            }
+        }
+    }
+}

@@ -85,6 +85,38 @@ impl<'a, C: SchemaCacheLookup> Catalog<'a, C> {
         self.resolve_attribute_ref(&item.aref, consumer_id, consumer_excluded, provenance)
     }
 
+    /// Checks that an expanded group attribute item resolves, without adding it to the catalog.
+    ///
+    /// Used for internal attribute groups, which are not emitted on their own but must still
+    /// reference attributes that exist.
+    ///
+    /// Exclusion is not checked: an internal group may reference an excluded attribute, and the
+    /// leak is reported when a public consumer uses the group.
+    pub fn check_group_item(
+        &self,
+        item: &GroupAttributeItem,
+        consumer_id: &str,
+        provenance: Option<&SemconvProvenance>,
+    ) -> Result<(), Error> {
+        if item.dep_base.is_some() {
+            return Ok(());
+        }
+        let key = &item.aref.r#ref;
+        if self.local_defs.contains_key(key)
+            || self
+                .deps
+                .lookup_attribute(key, self.cache_lookup)?
+                .is_some()
+        {
+            return Ok(());
+        }
+        Err(Error::UnresolvedAttributeRef {
+            group_id: consumer_id.to_owned(),
+            attribute_ref: key.clone(),
+            provenance: provenance.cloned().map(Box::new),
+        })
+    }
+
     /// Registers all local attribute definitions from the symbol table.
     pub fn define_local(&mut self, index: &Index) -> Result<(), Error> {
         for (key, indexed_def) in index.attributes() {
