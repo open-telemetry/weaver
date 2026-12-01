@@ -423,6 +423,34 @@ pub enum Error {
         provenance: Option<Box<Provenance>>,
     },
 
+    /// A `deprecated.renamed_to` target is not defined in the registry or its dependencies.
+    #[error("{signal} `{id}` is renamed to `{renamed_to}`, but no {signal_lc} `{renamed_to}` is defined{upgraded}.{provenance}", signal_lc = .signal.to_lowercase(), upgraded = .upgraded_url.as_ref().map(|u| format!(" in upgraded dependency `{u}`")).unwrap_or_default(), provenance = format_provenance(.provenance))]
+    #[diagnostic(help("Define `{renamed_to}` or fix `deprecated.renamed_to`."))]
+    RenamedToTargetNotFound {
+        /// The signal type of the deprecated item (e.g. `Attribute`, `Metric`).
+        signal: String,
+        /// The id of the deprecated item.
+        id: String,
+        /// The `renamed_to` value.
+        renamed_to: String,
+        /// The chosen dependency version the target was removed from, if any.
+        upgraded_url: Option<String>,
+        /// The provenance of the deprecated item.
+        provenance: Option<Box<Provenance>>,
+    },
+
+    /// A `deprecated.renamed_to` points at the deprecated item itself.
+    #[error("{signal} `{id}` is renamed to itself.{provenance}", provenance = format_provenance(.provenance))]
+    #[diagnostic(help("Set `deprecated.renamed_to` to the new name."))]
+    RenamedToItself {
+        /// The signal type of the deprecated item (e.g. `Attribute`, `Metric`).
+        signal: String,
+        /// The id of the deprecated item.
+        id: String,
+        /// The provenance of the deprecated item.
+        provenance: Option<Box<Provenance>>,
+    },
+
     /// An attribute used in a span name template is not referenced on the span.
     #[error("Span `{span_id}` uses attribute `{attribute_key}` in its name templates, but the attribute is not declared or inherited on the span.{provenance}", provenance = format_provenance(.provenance))]
     #[diagnostic(help(

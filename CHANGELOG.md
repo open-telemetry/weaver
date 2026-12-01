@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- 💥 BREAKING CHANGE 💥 v2: fail resolution when `deprecated.renamed_to` on an attribute, signal, or refinement does not name a definition of the same signal or attribute in the registry or its dependencies (`RenamedToTargetNotFound`, `RenamedToItself`). Fixes [#673](https://github.com/open-telemetry/weaver/issues/673)
 - Optimize `registry update-markdown --v2` by caching the registry. Fixes [#1938](https://github.com/open-telemetry/weaver/issues/1938)
 - 💥 BREAKING CHANGE 💥 v2: `stability` is required on enum members, in both the parser and the JSON schemas. v1 members without `stability` convert to `development`. Fixes [#1146](https://github.com/open-telemetry/weaver/issues/1146)
 - Resolve pure `definition/2` registries directly into V2 schemas under `--v2` without lowering through V1.
