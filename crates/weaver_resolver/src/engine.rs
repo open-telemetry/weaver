@@ -117,11 +117,8 @@ pub struct WeaverResolverConfig {
     /// Whether to include unreferenced groups in the resolved catalog.
     pub include_unreferenced: bool,
 
-    /// HTTP authentication credentials resolver for remote registry fetches.
-    pub auth: HttpAuthResolver,
-
-    /// Resource limits enforced on virtual directory downloads and archive extraction.
-    pub vdir_limits: VdirLimits,
+    /// Virtual directory loader (HTTP auth and resource limits) for remote registry fetches.
+    pub vdir_loader: VirtualDirectoryLoader,
 
     /// Overrides mapping a `SchemaUrl` to an alternative `VirtualDirectoryPath`.
     pub schema_url_overrides: BTreeMap<SchemaUrl, VirtualDirectoryPath>,
@@ -136,8 +133,7 @@ impl Default for WeaverResolverConfig {
             cache_capacity: NonZeroUsize::new(32).expect("32 is valid non-zero capacity"),
             follow_symlinks: false,
             include_unreferenced: false,
-            auth: HttpAuthResolver::empty(),
-            vdir_limits: VdirLimits::default(),
+            vdir_loader: VirtualDirectoryLoader::default(),
             schema_url_overrides: BTreeMap::new(),
             target: ResolutionTarget::default(),
         }
@@ -169,31 +165,28 @@ impl WeaverResolverConfig {
     /// Sets the HTTP authentication credentials resolver for remote registry fetches.
     #[must_use]
     pub fn with_auth(mut self, auth: HttpAuthResolver) -> Self {
-        self.auth = auth;
+        self.vdir_loader = self.vdir_loader.with_auth(auth);
         self
     }
 
     /// Sets the [`VdirLimits`] enforced on downloads and archive extraction.
     #[must_use]
     pub fn with_vdir_limits(mut self, limits: VdirLimits) -> Self {
-        self.vdir_limits = limits;
+        self.vdir_loader = self.vdir_loader.with_limits(limits);
         self
     }
 
-    /// Sets both HTTP authentication and resource limits from a [`VirtualDirectoryLoader`].
+    /// Sets the [`VirtualDirectoryLoader`] used for remote and archive registry fetches.
     #[must_use]
     pub fn with_vdir_loader(mut self, loader: VirtualDirectoryLoader) -> Self {
-        self.auth = loader.auth().clone();
-        self.vdir_limits = loader.limits();
+        self.vdir_loader = loader;
         self
     }
 
-    /// Builds a [`VirtualDirectoryLoader`] from the configured `auth` and `vdir_limits`.
+    /// Returns the configured [`VirtualDirectoryLoader`].
     #[must_use]
-    pub fn vdir_loader(&self) -> VirtualDirectoryLoader {
-        VirtualDirectoryLoader::new()
-            .with_auth(self.auth.clone())
-            .with_limits(self.vdir_limits)
+    pub fn vdir_loader(&self) -> &VirtualDirectoryLoader {
+        &self.vdir_loader
     }
 
     /// Sets explicit overrides mapping `SchemaUrl`s to alternative `VirtualDirectoryPath`s.
@@ -277,12 +270,11 @@ impl WeaverResolver {
         &mut self,
         registry_repo: RegistryRepo,
     ) -> WResult<LoadedSemconvRegistry, Error> {
-        let vdir_loader = self.config.vdir_loader();
         graph::loader::load_semconv_repository_with_cache(
             Some(&self.cache),
             registry_repo,
             self.config.follow_symlinks,
-            &vdir_loader,
+            self.config.vdir_loader(),
             &self.config.schema_url_overrides,
         )
     }
@@ -733,7 +725,7 @@ impl WeaverResolver {
             match graph::loader::open_overridden_repo(
                 schema_url,
                 override_path,
-                &vdir_loader,
+                vdir_loader,
                 &mut nfes,
             ) {
                 Ok(r) => r,
@@ -744,7 +736,7 @@ impl WeaverResolver {
                 schema_url: schema_url.clone(),
                 registry_path: None,
             };
-            match RegistryRepo::try_new_dependency_with_loader(&dep, &mut nfes, &vdir_loader) {
+            match RegistryRepo::try_new_dependency_with_loader(&dep, &mut nfes, vdir_loader) {
                 Ok(r) => r,
                 Err(e) => return WResult::FatalErr(Error::FailToResolveDefinition(e)),
             }

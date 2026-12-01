@@ -12,7 +12,6 @@ use crate::v2::manifest::{
     RegistryManifest as V2RegistryManifest,
 };
 use crate::Error;
-use weaver_common::http_auth::HttpAuthResolver;
 use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_common::{get_path_type, log_info, PathType};
 
@@ -231,24 +230,13 @@ pub struct RegistryRepo {
 }
 
 impl RegistryRepo {
-    /// Build a `RegistryRepo` from a `Dependency` with no HTTP credentials.
-    /// For private remote registries, use [`Self::try_new_dependency_with_auth`]
-    /// or [`Self::try_new_dependency_with_loader`].
+    /// Build a `RegistryRepo` from a `Dependency` with default loader settings.
+    /// For private remote registries or custom limits, use [`Self::try_new_dependency_with_loader`].
     pub fn try_new_dependency(
         dependency: &Dependency,
         nfes: &mut Vec<Error>,
     ) -> Result<Self, Error> {
         Self::try_new_dependency_with_loader(dependency, nfes, &VirtualDirectoryLoader::new())
-    }
-
-    /// Build a `RegistryRepo` from a `Dependency`, resolving credentials via `auth`.
-    pub fn try_new_dependency_with_auth(
-        dependency: &Dependency,
-        nfes: &mut Vec<Error>,
-        auth: &HttpAuthResolver,
-    ) -> Result<Self, Error> {
-        let loader = VirtualDirectoryLoader::new().with_auth(auth.clone());
-        Self::try_new_dependency_with_loader(dependency, nfes, &loader)
     }
 
     /// Build a `RegistryRepo` from a `Dependency` using the given [`VirtualDirectoryLoader`].
@@ -267,10 +255,9 @@ impl RegistryRepo {
         Self::try_new_with_loader(Some(dependency.schema_url.clone()), &path, nfes, loader)
     }
 
-    /// Build a `RegistryRepo` at `registry_path` with no HTTP credentials.
+    /// Build a `RegistryRepo` at `registry_path` with default loader settings.
     /// If there is no manifest and no schema URL, registry name/version are "unknown".
-    /// For private remote registries, use [`Self::try_new_with_auth`]
-    /// or [`Self::try_new_with_loader`].
+    /// For private remote registries or custom limits, use [`Self::try_new_with_loader`].
     pub fn try_new(
         schema_url: Option<SchemaUrl>,
         registry_path: &VirtualDirectoryPath,
@@ -282,17 +269,6 @@ impl RegistryRepo {
             nfes,
             &VirtualDirectoryLoader::new(),
         )
-    }
-
-    /// Build a `RegistryRepo` at `registry_path`, resolving credentials via `auth`.
-    pub fn try_new_with_auth(
-        schema_url: Option<SchemaUrl>,
-        registry_path: &VirtualDirectoryPath,
-        nfes: &mut Vec<Error>,
-        auth: &HttpAuthResolver,
-    ) -> Result<Self, Error> {
-        let loader = VirtualDirectoryLoader::new().with_auth(auth.clone());
-        Self::try_new_with_loader(schema_url, registry_path, nfes, &loader)
     }
 
     /// Build a `RegistryRepo` at `registry_path` using the given [`VirtualDirectoryLoader`].
