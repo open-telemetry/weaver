@@ -20,6 +20,10 @@ use serde::Serialize;
 
 type JqFileType = PathBuf;
 
+/// Builtins omitted from `jaq_std` so filter evaluation remains hermetic and
+/// cannot inspect host environment variables or trigger abrupt halt exceptions.
+const BLOCKED_STD_BUILTINS: &[&str] = &["env", "halt", "halt_error"];
+
 fn semconv_prelude() -> impl Iterator<Item = Def<&'static str>> {
     load::parse(crate::SEMCONV_JQ, |p| p.defs())
         .expect("BAD WEAVER BUILD - default JQ library failed to compile")
@@ -110,7 +114,7 @@ pub fn execute_jq_input(
     let main_path = PathBuf::new();
     let loader = Loader::new(
         jaq_core::defs()
-            .chain(jaq_std::defs())
+            .chain(jaq_std::defs().filter(|def| !BLOCKED_STD_BUILTINS.contains(&def.name)))
             .chain(jaq_json::defs())
             .chain(semconv_prelude()),
     )
@@ -151,7 +155,7 @@ pub fn execute_jq_input(
 
     let (names, values) = prepare_jq_context(params)?;
     let funs = jaq_core::funs()
-        .chain(jaq_std::funs())
+        .chain(jaq_std::funs().filter(|(name, _, _)| !BLOCKED_STD_BUILTINS.contains(name)))
         .chain(jaq_json::funs());
     #[allow(clippy::map_identity)]
     let filter = jaq_core::Compiler::default()
@@ -729,5 +733,51 @@ mod tests {
         let input = json!({});
         let values = BTreeMap::new();
         let _ = execute_jq(&input, "00.0", &values);
+    }
+
+    #[test]
+    fn test_hermetic_eval_rejects_env_halt_and_halt_error() {
+        let input = json!({"a": 1});
+        let params = BTreeMap::new();
+
+        for expr in ["env", "halt", "halt(1)", "halt_error", "halt_error(1)"] {
+            let err = execute_jq(&input, expr, &params)
+                .expect_err(&format!("{expr} should be rejected in hermetic jq mode"));
+            let msg = format!("{err}");
+            assert!(
+                msg.contains("undefined filter"),
+                "expected undefined filter error for `{expr}`, got: {msg}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_safe_stdlib_builtins_remain_available() {
+        let params = BTreeMap::new();
+
+        assert_eq!(
+            execute_jq(&json!([1, 2, 3]), "map(. + 1) | length", &params)
+                .expect("map and length should work"),
+            json!(3)
+        );
+        assert_eq!(
+            execute_jq(&json!("weaver"), "@base64", &params).expect("@base64 should work"),
+            json!("d2VhdmVy")
+        );
+        assert_eq!(
+            execute_jq(&json!("otel-123"), "test(\"^otel-[0-9]+$\")", &params)
+                .expect("regex test should work"),
+            json!(true)
+        );
+        assert_eq!(
+            execute_jq(&json!(3.7), "floor", &params).expect("floor should work"),
+            json!(3)
+        );
+        let now_val = execute_jq(&json!(null), "now", &params).expect("now should work");
+        assert!(now_val.as_f64().is_some_and(|ts| ts > 0.0));
+        assert_eq!(
+            execute_jq(&json!({"k": "v"}), "debug", &params).expect("debug should work"),
+            json!({"k": "v"})
+        );
     }
 }
