@@ -316,8 +316,8 @@ stabilization milestones should prioritize the following verification targets:
    `--emit-otlp-logs`.
 1. **Constrain MCP tool boundaries (`crates/weaver_mcp`):** Ensure MCP tool
    schemas only query the pre-loaded registry rather than accepting arbitrary
-   file paths or remote URLs from the LLM, and sanitize or delimit untrusted
-   schema notes returned to agents.
+   file paths or remote URLs from the LLM (today `load_registry` does), and
+   sanitize or delimit untrusted schema notes returned to agents.
 1. **Enforce evaluator fuel and workspace guardrails:** Verify
    `#![forbid(unsafe_code)]` across all crate roots, verify recursion and
    memory caps in `regorus`, `jaq`, and `minijinja`, and gate releases on
