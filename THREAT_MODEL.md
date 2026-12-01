@@ -286,44 +286,6 @@ bypassed resource limits) from capacity or deployment issues.
   UI dependencies that cannot be reached from Weaver code paths without a
   demonstrated call path.
 
-## Priority security review and hardening checklist
-
-Maintainers and security auditors reviewing Weaver code or planning
-stabilization milestones should prioritize the following verification targets:
-
-1. **Audit `VirtualDirectory` (`crates/weaver_common/src/vdir.rs` and archive
-   extractors):** Verify zip and tar extraction rejects parent-directory
-   traversal, absolute paths, and symlink escapes, enforces total uncompressed
-   byte quotas, guards Git URL/ref handling, and isolates credentials unless
-   host-matched.
-1. **Harden codegen escaping (`crates/weaver_forge` and
-   `crates/weaver_semconv_gen`):** Audit built-in target-language filters to
-   ensure untrusted YAML strings cannot break out of string literals or doc
-   comments in generated Go, Rust, Java, Python, C++, or TypeScript SDKs, and
-   add Unicode bidi character rejection in `weaver_semconv`.
-1. **Lock down `live-check`, `infer`, and `serve` networking and redaction
-   (`crates/weaver_live_check`, `crates/weaver_infer`, `src/registry/otlp`,
-   `src/serve`):** Verify default loopback (`127.0.0.1`) binding; isolate the
-   four admin endpoints (`/health`, `/stop`, `/report`, `/shutdown`) onto the
-   dedicated admin port (`:4320` for `live-check`, `:8080` for `infer`) rather
-   than merging them onto OTLP receiver ports; enforce `Host` header validation
-   across admin (`GET /report` DNS rebinding protection) and `weaver serve`
-   (`:8080`, alongside CORS `/api/v1/*` review); enforce `POST` plus
-   `Origin`/`Sec-Fetch-Site` checks on `/stop` and `/shutdown`; verify `tonic`
-   max frame/message bounds on `:4317` and HTTP body size / plain-protobuf
-   limits on `:4318`; enforce bounded sample buffers; and verify attribute value
-   redaction across output reports, `GET /report` (`--output=http`), and
-   `--emit-otlp-logs`.
-1. **Constrain MCP tool boundaries (`crates/weaver_mcp`):** Ensure MCP tool
-   schemas only query the pre-loaded registry rather than accepting arbitrary
-   file paths or remote URLs from the LLM (today `load_registry` does), and
-   sanitize or delimit untrusted schema notes returned to agents.
-1. **Enforce evaluator fuel and workspace guardrails:** Verify
-   `#![forbid(unsafe_code)]` across all crate roots, verify recursion and
-   memory caps in `regorus`, `jaq`, and `minijinja`, and gate releases on
-   `cargo-deny`, locked Cargo builds, non-root container images, and SLSA
-   provenance verification.
-
 [otel-security-policy]: https://github.com/open-telemetry/.github/blob/main/SECURITY.md
 [otel-security-response]: https://github.com/open-telemetry/sig-security/blob/main/security-response.md
 [otel-severity]: https://github.com/open-telemetry/sig-security/blob/main/security-response.md#severity
