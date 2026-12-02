@@ -2457,6 +2457,7 @@ description: V1 Dependency
     attributes:
       - id: device.id
         type: string
+        role: identifying
         brief: Device ID
         stability: stable
   - id: metric.device.boot
@@ -4421,5 +4422,478 @@ spans:
             }
             _ => panic!("expected UnresolvedRefGroup for {private_id}, got Ok"),
         }
+    }
+}
+
+const RENAMED_TO_DEFS: &str = r#"file_format: definition/2
+attributes:
+  - key: new.attr
+    type: string
+    brief: new
+    stability: stable
+  - key: old.attr
+    type: string
+    brief: old
+    stability: development
+    deprecated:
+      reason: renamed
+      renamed_to: {attr}
+metrics:
+  - name: new.metric
+    brief: new
+    instrument: counter
+    unit: "1"
+    stability: stable
+  - name: old.metric
+    brief: old
+    instrument: counter
+    unit: "1"
+    stability: development
+    deprecated:
+      reason: renamed
+      renamed_to: {metric}
+spans:
+  - type: new.span
+    kind: internal
+    brief: new
+    stability: stable
+    name:
+      note: new
+  - type: old.span
+    kind: internal
+    brief: old
+    stability: development
+    name:
+      note: old
+    deprecated:
+      reason: renamed
+      renamed_to: {span}
+events:
+  - name: new.event
+    brief: new
+    stability: stable
+  - name: old.event
+    brief: old
+    stability: development
+    deprecated:
+      reason: renamed
+      renamed_to: {event}
+entities:
+  - type: new.entity
+    brief: new
+    stability: stable
+    identity:
+      - ref: new.attr
+  - type: old.entity
+    brief: old
+    stability: development
+    identity:
+      - ref: new.attr
+    deprecated:
+      reason: renamed
+      renamed_to: {entity}
+"#;
+
+fn renamed_to_yaml(attr: &str, metric: &str, span: &str, event: &str, entity: &str) -> String {
+    RENAMED_TO_DEFS
+        .replace("{attr}", attr)
+        .replace("{metric}", metric)
+        .replace("{span}", span)
+        .replace("{event}", event)
+        .replace("{entity}", entity)
+}
+
+#[test]
+fn test_renamed_to_local_targets() {
+    let yaml = renamed_to_yaml(
+        "new.attr",
+        "new.metric",
+        "new.span",
+        "new.event",
+        "new.entity",
+    );
+    if let WResult::FatalErr(e) = resolve_from_yaml(&yaml, ResolutionTarget::V2) {
+        panic!("Expected Ok, got: {e}");
+    }
+}
+
+#[test]
+fn test_renamed_to_target_not_found() {
+    // Wrong-kind targets are not accepted either: `new.attr` is not a metric.
+    let yaml = renamed_to_yaml(
+        "missing.attr",
+        "new.attr",
+        "missing.span",
+        "missing.event",
+        "missing.entity",
+    );
+    let errors = match resolve_from_yaml(&yaml, ResolutionTarget::V2) {
+        WResult::FatalErr(Error::CompoundError(errors)) => errors,
+        WResult::FatalErr(other) => panic!("Expected CompoundError, got: {other}"),
+        WResult::Ok(_) | WResult::OkWithNFEs(..) => panic!("Expected FatalErr, got Ok"),
+    };
+    let mut found: Vec<_> = errors
+        .iter()
+        .map(|e| match e {
+            Error::RenamedToTargetNotFound {
+                signal,
+                id,
+                renamed_to,
+                provenance,
+                ..
+            } => {
+                assert!(provenance.is_some());
+                (signal.as_str(), id.as_str(), renamed_to.as_str())
+            }
+            other => panic!("Expected RenamedToTargetNotFound, got: {other}"),
+        })
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        vec![
+            ("Attribute", "old.attr", "missing.attr"),
+            ("Entity", "old.entity", "missing.entity"),
+            ("Event", "old.event", "missing.event"),
+            ("Metric", "old.metric", "new.attr"),
+            ("Span", "old.span", "missing.span"),
+        ]
+    );
+}
+
+#[test]
+fn test_renamed_to_dependency_targets() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dep_dir = dir.path().join("dep/registry");
+    let root_dir = dir.path().join("root/registry");
+    std::fs::create_dir_all(&dep_dir).expect("create dep dir");
+    std::fs::create_dir_all(&root_dir).expect("create root dir");
+
+    std::fs::write(
+        dep_dir.join("manifest.yaml"),
+        r#"file_format: definition_manifest/2.0
+schema_url: https://dep.example.com/schemas/1.0.0
+description: V2 Dependency
+stability: stable
+"#,
+    )
+    .expect("write dep manifest");
+    std::fs::write(
+        dep_dir.join("schema.yaml"),
+        r#"file_format: definition/2
+attributes:
+  - key: dep.attr
+    type: string
+    brief: dep attr
+    stability: stable
+metrics:
+  - name: dep.metric
+    brief: dep metric
+    instrument: counter
+    unit: "1"
+    stability: stable
+  - name: dep.metric.excluded
+    brief: excluded dep metric
+    instrument: counter
+    unit: "1"
+    stability: stable
+    annotations:
+      dependency_resolution:
+        exclude: true
+spans:
+  - type: dep.span
+    kind: internal
+    brief: dep span
+    stability: stable
+    name:
+      note: dep span
+metric_refinements:
+  - id: dep.metric.refined
+    ref: dep.metric
+"#,
+    )
+    .expect("write dep schema");
+
+    std::fs::write(
+        root_dir.join("manifest.yaml"),
+        format!(
+            r#"file_format: definition_manifest/2.0
+schema_url: https://root.example.com/schemas/1.0.0
+description: Root registry
+dependencies:
+  - schema_url: https://dep.example.com/schemas/1.0.0
+    registry_path: {}
+stability: stable
+"#,
+            dep_dir.display()
+        ),
+    )
+    .expect("write root manifest");
+
+    let resolve = |metric_target: &str| {
+        std::fs::write(
+            root_dir.join("schema.yaml"),
+            format!(
+                r#"file_format: definition/2
+attributes:
+  - key: old.attr
+    type: string
+    brief: old
+    stability: development
+    deprecated:
+      reason: renamed
+      renamed_to: dep.attr
+metrics:
+  - name: old.metric
+    brief: old
+    instrument: counter
+    unit: "1"
+    stability: development
+    deprecated:
+      reason: renamed
+      renamed_to: {metric_target}
+"#
+            ),
+        )
+        .expect("write root schema");
+        let location = VirtualDirectoryPath::LocalFolder {
+            path: root_dir.display().to_string(),
+        };
+        let repo = RegistryRepo::try_new(None, &location, &mut Vec::new()).expect("repo");
+        let mut resolver =
+            WeaverResolver::new(WeaverResolverConfig::default().with_target(ResolutionTarget::V2));
+        resolver.load_and_resolve_schema(repo, DefaultSchemaVisitor)
+    };
+
+    if let WResult::FatalErr(e) = resolve("dep.metric") {
+        panic!("Expected Ok, got: {e}");
+    }
+
+    // Refinement ids, other signals, and excluded definitions are not rename targets.
+    for target in ["dep.metric.refined", "dep.span", "dep.metric.excluded"] {
+        match resolve(target) {
+            WResult::FatalErr(Error::RenamedToTargetNotFound { id, renamed_to, .. }) => {
+                assert_eq!(id, "old.metric");
+                assert_eq!(renamed_to, target);
+            }
+            WResult::FatalErr(other) => {
+                panic!("Expected RenamedToTargetNotFound for {target}, got: {other}")
+            }
+            WResult::Ok(_) | WResult::OkWithNFEs(..) => {
+                panic!("Expected FatalErr for {target}, got Ok")
+            }
+        }
+    }
+}
+
+#[test]
+fn test_renamed_to_deprecated_target() {
+    let yaml = r#"file_format: definition/2
+attributes:
+  - key: a
+    type: string
+    brief: a
+    stability: development
+    deprecated:
+      reason: renamed
+      renamed_to: b
+  - key: b
+    type: string
+    brief: b
+    stability: development
+    deprecated:
+      reason: renamed
+      renamed_to: c
+  - key: c
+    type: string
+    brief: c
+    stability: stable
+"#;
+    if let WResult::FatalErr(e) = resolve_from_yaml(yaml, ResolutionTarget::V2) {
+        panic!("Expected Ok, got: {e}");
+    }
+}
+
+#[test]
+fn test_renamed_to_itself() {
+    let yaml = r#"file_format: definition/2
+metrics:
+  - name: my.metric
+    brief: my metric
+    instrument: counter
+    unit: "1"
+    stability: development
+    deprecated:
+      reason: renamed
+      renamed_to: my.metric
+"#;
+    match resolve_from_yaml(yaml, ResolutionTarget::V2) {
+        WResult::FatalErr(Error::RenamedToItself { signal, id, .. }) => {
+            assert_eq!(signal, "Metric");
+            assert_eq!(id, "my.metric");
+        }
+        WResult::FatalErr(other) => panic!("Expected RenamedToItself, got: {other}"),
+        WResult::Ok(_) | WResult::OkWithNFEs(..) => panic!("Expected FatalErr, got Ok"),
+    }
+}
+
+#[test]
+fn test_renamed_to_excluded_local_target() {
+    let yaml = r#"file_format: definition/2
+attributes:
+  - key: old.attr
+    type: string
+    brief: old
+    stability: development
+    deprecated:
+      reason: renamed
+      renamed_to: new.attr
+  - key: new.attr
+    type: string
+    brief: new
+    stability: stable
+    annotations:
+      dependency_resolution:
+        exclude: true
+"#;
+    match resolve_from_yaml(yaml, ResolutionTarget::V2) {
+        WResult::FatalErr(Error::ExcludedFromDependencyResolution { id, used_in, .. }) => {
+            assert_eq!(id, "new.attr");
+            assert_eq!(used_in, "old.attr");
+        }
+        WResult::FatalErr(other) => {
+            panic!("Expected ExcludedFromDependencyResolution, got: {other}")
+        }
+        WResult::Ok(_) | WResult::OkWithNFEs(..) => panic!("Expected FatalErr, got Ok"),
+    }
+}
+
+#[test]
+fn test_renamed_to_refinements() {
+    let yaml = |target: &str| {
+        format!(
+            r#"file_format: definition/2
+spans:
+  - type: base.span
+    kind: internal
+    brief: base
+    stability: stable
+    name:
+      note: base
+span_refinements:
+  - id: new.refined
+    ref: base.span
+  - id: old.refined
+    ref: base.span
+    deprecated:
+      reason: renamed
+      renamed_to: {target}
+"#
+        )
+    };
+    for target in ["new.refined", "base.span"] {
+        if let WResult::FatalErr(e) = resolve_from_yaml(&yaml(target), ResolutionTarget::V2) {
+            panic!("Expected Ok for {target}, got: {e}");
+        }
+    }
+    match resolve_from_yaml(&yaml("missing.refined"), ResolutionTarget::V2) {
+        WResult::FatalErr(Error::RenamedToTargetNotFound {
+            signal,
+            id,
+            renamed_to,
+            ..
+        }) => {
+            assert_eq!(signal, "Span refinement");
+            assert_eq!(id, "old.refined");
+            assert_eq!(renamed_to, "missing.refined");
+        }
+        WResult::FatalErr(other) => panic!("Expected RenamedToTargetNotFound, got: {other}"),
+        WResult::Ok(_) | WResult::OkWithNFEs(..) => panic!("Expected FatalErr, got Ok"),
+    }
+}
+
+#[test]
+fn test_renamed_to_target_removed_in_chosen_dependency_version() {
+    // A re-exports c.target from C 1.1.0; root selects C 1.2.0, which dropped it.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let c1 = dir.path().join("c1").join("registry");
+    let c2 = dir.path().join("c2").join("registry");
+    let a = dir.path().join("a").join("registry");
+    let root = dir.path().join("root").join("registry");
+    for d in [&c1, &c2, &a, &root] {
+        std::fs::create_dir_all(d).expect("create dir");
+    }
+    let span = |ty: &str| {
+        format!(
+            "file_format: definition/2\nspans:\n  - type: {ty}\n    kind: producer\n    name:\n      note: {ty}\n    brief: {ty}\n    stability: stable\n"
+        )
+    };
+    let manifest = |url: &str, deps: &[(&str, &Path)]| {
+        let mut m = format!("file_format: definition_manifest/2.0\nschema_url: {url}\n");
+        if !deps.is_empty() {
+            m.push_str("dependencies:\n");
+            for (dep_url, path) in deps {
+                m.push_str(&format!(
+                    "  - schema_url: {dep_url}\n    registry_path: {}\n",
+                    path.display()
+                ));
+            }
+        }
+        m
+    };
+    let c1_url = "https://example.com/c/1.1.0";
+    let c2_url = "https://example.com/c/1.2.0";
+    let a_url = "https://example.com/a/0.1.0";
+    std::fs::write(c1.join("manifest.yaml"), manifest(c1_url, &[])).expect("write");
+    std::fs::write(c1.join("schema.yaml"), span("c.target")).expect("write");
+    std::fs::write(c2.join("manifest.yaml"), manifest(c2_url, &[])).expect("write");
+    std::fs::write(c2.join("schema.yaml"), span("c.other")).expect("write");
+    std::fs::write(a.join("manifest.yaml"), manifest(a_url, &[(c1_url, &c1)])).expect("write");
+    std::fs::write(
+        a.join("schema.yaml"),
+        "file_format: definition/2\nimports:\n  spans:\n    - c.target\n",
+    )
+    .expect("write");
+    std::fs::write(
+        root.join("manifest.yaml"),
+        manifest(
+            "https://example.com/root/0.1.0",
+            &[(a_url, &a), (c2_url, &c2)],
+        ),
+    )
+    .expect("write");
+    std::fs::write(
+        root.join("schema.yaml"),
+        r#"file_format: definition/2
+spans:
+  - type: my.span
+    kind: consumer
+    name:
+      note: my span
+    brief: Renamed to c.target
+    stability: development
+    deprecated:
+      reason: renamed
+      renamed_to: c.target
+"#,
+    )
+    .expect("write");
+
+    match resolve_fixture_raw(
+        root.parent().unwrap().to_str().unwrap(),
+        ResolutionTarget::V2,
+    ) {
+        WResult::FatalErr(Error::RenamedToTargetNotFound {
+            id,
+            renamed_to,
+            upgraded_url,
+            ..
+        }) => {
+            assert_eq!(id, "my.span");
+            assert_eq!(renamed_to, "c.target");
+            assert_eq!(upgraded_url.as_deref(), Some(c2_url));
+        }
+        WResult::FatalErr(other) => panic!("Expected RenamedToTargetNotFound, got: {other}"),
+        WResult::Ok(_) | WResult::OkWithNFEs(..) => panic!("Expected FatalErr, got Ok"),
     }
 }
