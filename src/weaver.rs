@@ -9,10 +9,9 @@ use serde::Serialize;
 use weaver_checker::Error::{InvalidPolicyFile, PolicyViolation};
 use weaver_checker::{Engine, FindingMatcher, PolicyStage, SEMCONV_REGO};
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
-use weaver_common::http_auth::HttpAuthResolver;
 use weaver_common::log_success;
 use weaver_common::result::WResult;
-use weaver_common::vdir::VirtualDirectory;
+use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryLoader};
 use weaver_config::{
     EffectivePolicyConfig, EffectiveRegistryConfig, EffectiveResolveConfig, PolicyFindingFilter,
 };
@@ -57,23 +56,23 @@ pub struct WeaverEngine<'a> {
     registry_config: &'a EffectiveRegistryConfig,
     policy_config: &'a EffectivePolicyConfig,
     resolve_config: &'a EffectiveResolveConfig,
-    /// Per-URL HTTP credential resolver built from `.weaver.toml` (`[[auth]]`).
-    auth: &'a HttpAuthResolver,
+    /// Virtual directory loader carrying HTTP credentials and resource limits.
+    vdir_loader: &'a VirtualDirectoryLoader,
 }
 
 impl<'a> WeaverEngine<'a> {
-    /// Creates a [`WeaverEngine`] from effective registry, policy, resolution, and HTTP auth configurations.
+    /// Creates a [`WeaverEngine`] from effective registry, policy, resolution, and virtual directory loader configurations.
     pub fn new(
         registry: &'a EffectiveRegistryConfig,
         policy: &'a EffectivePolicyConfig,
         resolve: &'a EffectiveResolveConfig,
-        auth: &'a HttpAuthResolver,
+        vdir_loader: &'a VirtualDirectoryLoader,
     ) -> Self {
         Self {
             registry_config: registry,
             policy_config: policy,
             resolve_config: resolve,
-            auth,
+            vdir_loader,
         }
     }
 
@@ -85,7 +84,7 @@ impl<'a> WeaverEngine<'a> {
         let registry_path = &self.registry_config.registry;
         let mut nfes = vec![];
         let main_registry_repo =
-            RegistryRepo::try_new_with_auth(None, registry_path, &mut nfes, self.auth)?;
+            RegistryRepo::try_new_with_loader(None, registry_path, &mut nfes, self.vdir_loader)?;
         diag_msgs.extend_from_vec(nfes.into_iter().map(DiagnosticMessage::new).collect());
 
         self.load_and_resolve_repo(main_registry_repo, diag_msgs)
@@ -98,12 +97,12 @@ impl<'a> WeaverEngine<'a> {
         diag_msgs: &mut DiagnosticMessages,
     ) -> Result<Resolved, Error> {
         let registry_path_repr: String = repo.registry_path_repr().to_owned();
-        let policy_engine = prepare_policy_engine(self.policy_config, &repo, self.auth)?;
+        let policy_engine = prepare_policy_engine(self.policy_config, &repo, self.vdir_loader)?;
 
         let config = WeaverResolverConfig::default()
             .with_follow_symlinks(self.registry_config.follow_symlinks)
             .with_include_unreferenced(self.registry_config.include_unreferenced)
-            .with_auth(self.auth.clone())
+            .with_vdir_loader(self.vdir_loader.clone())
             .with_schema_url_overrides(self.resolve_config.schema_url_overrides.clone())
             .with_target(if self.registry_config.v2 {
                 ResolutionTarget::V2
@@ -584,14 +583,14 @@ impl From<Error> for DiagnosticMessages {
 fn prepare_policy_engine(
     policy_args: &EffectivePolicyConfig,
     registry_repo: &RegistryRepo,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<Option<Engine>, Error> {
     if !policy_args.skip_policies {
         // Create and hold all VirtualDirectory instances to keep them from being dropped
         let policy_vdirs: Vec<VirtualDirectory> = policy_args
             .policies
             .iter()
-            .map(|p| VirtualDirectory::try_new_with_auth(p, auth))
+            .map(|p| vdir_loader.open(p))
             .collect::<Result<_, _>>()?;
 
         // Extract paths from VirtualDirectory instances
@@ -749,8 +748,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use weaver_common::diagnostic::DiagnosticMessages;
-    use weaver_common::http_auth::HttpAuthResolver;
-    use weaver_common::vdir::VirtualDirectoryPath;
+    use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
     use weaver_config::{EffectivePolicyConfig, EffectiveRegistryConfig, EffectiveResolveConfig};
 
     use super::{Resolved, ResolvedV2, WeaverEngine};
@@ -770,9 +768,9 @@ mod tests {
             display_policy_coverage: false,
             finding_filters: vec![],
         };
-        let auth = HttpAuthResolver::default();
+        let loader = VirtualDirectoryLoader::default();
         let resolve_config = EffectiveResolveConfig::default();
-        let engine = WeaverEngine::new(&registry_config, &policy_config, &resolve_config, &auth);
+        let engine = WeaverEngine::new(&registry_config, &policy_config, &resolve_config, &loader);
         let mut diag_msgs = DiagnosticMessages::empty();
 
         let resolved = engine
@@ -854,8 +852,8 @@ mod tests {
                 path: "tests/v2_forge_dep/dep".to_owned(),
             },
         );
-        let auth = HttpAuthResolver::default();
-        let engine = WeaverEngine::new(&registry_config, &policy_config, &resolve_config, &auth);
+        let loader = VirtualDirectoryLoader::default();
+        let engine = WeaverEngine::new(&registry_config, &policy_config, &resolve_config, &loader);
         let mut diag_msgs = DiagnosticMessages::empty();
 
         let resolved = engine
@@ -893,8 +891,8 @@ mod tests {
             include_unreferenced: false,
         };
         let policy_config = EffectivePolicyConfig::skip_all();
-        let auth = HttpAuthResolver::default();
-        let engine = WeaverEngine::new(&registry_config, &policy_config, &resolve_config, &auth);
+        let loader = VirtualDirectoryLoader::default();
+        let engine = WeaverEngine::new(&registry_config, &policy_config, &resolve_config, &loader);
         let mut diag_msgs = DiagnosticMessages::empty();
 
         let resolved = engine
@@ -922,8 +920,8 @@ mod tests {
         };
         let policy_config = EffectivePolicyConfig::skip_all();
         let resolve_config = EffectiveResolveConfig::default();
-        let auth = HttpAuthResolver::default();
-        let engine = WeaverEngine::new(&registry_config, &policy_config, &resolve_config, &auth);
+        let loader = VirtualDirectoryLoader::default();
+        let engine = WeaverEngine::new(&registry_config, &policy_config, &resolve_config, &loader);
         let mut diag_msgs = DiagnosticMessages::empty();
 
         let resolved = engine
@@ -993,8 +991,8 @@ dependencies:
                 path: "tests/v2_forge_dep/dep".to_owned(),
             },
         );
-        let auth = HttpAuthResolver::default();
-        let engine = WeaverEngine::new(&registry_config, &policy_config, &resolve_config, &auth);
+        let loader = VirtualDirectoryLoader::default();
+        let engine = WeaverEngine::new(&registry_config, &policy_config, &resolve_config, &loader);
         let mut diag_msgs = DiagnosticMessages::empty();
 
         let resolved = engine

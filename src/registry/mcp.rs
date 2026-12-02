@@ -17,8 +17,7 @@ use crate::registry::{load_config, resolve_advice_policies, RegistryArgs};
 use crate::weaver::{Error, Resolved, WeaverEngine};
 use crate::{DiagnosticArgs, ExitDirectives};
 use weaver_common::diagnostic::DiagnosticMessages;
-use weaver_common::http_auth::HttpAuthResolver;
-use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryPath};
+use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_config::{
     EffectivePolicyConfig, EffectiveRegistryConfig, EffectiveResolveConfig, WeaverCommand,
     WeaverConfig,
@@ -58,12 +57,12 @@ pub struct RegistryMcpArgs {
     pub advice_data: Option<VirtualDirectoryPath>,
 }
 
-/// Resolves registries with the command's effective registry, policy, resolution and auth settings.
+/// Resolves registries with the command's effective registry, policy, resolution and loader settings.
 struct CliRegistryLoader {
     registry: EffectiveRegistryConfig,
     policy: EffectivePolicyConfig,
     resolve: EffectiveResolveConfig,
-    auth: HttpAuthResolver,
+    vdir_loader: VirtualDirectoryLoader,
 }
 
 impl CliRegistryLoader {
@@ -73,7 +72,12 @@ impl CliRegistryLoader {
             registry: path.clone(),
             ..self.registry.clone()
         };
-        let weaver = WeaverEngine::new(&registry_config, &self.policy, &self.resolve, &self.auth);
+        let weaver = WeaverEngine::new(
+            &registry_config,
+            &self.policy,
+            &self.resolve,
+            &self.vdir_loader,
+        );
         let mut diag_msgs = DiagnosticMessages::empty();
         let resolved_v2 = match weaver.load_and_resolve_main(&mut diag_msgs)? {
             Resolved::V1(v) => v.try_into()?,
@@ -96,7 +100,7 @@ impl RegistryLoader for CliRegistryLoader {
 pub(crate) fn command(
     args: &RegistryMcpArgs,
     cfg: Option<&WeaverConfig>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
     info!("Loading semantic convention registry for MCP server");
@@ -105,7 +109,7 @@ pub(crate) fn command(
         registry: cmd_config.registry,
         policy: cmd_config.policy,
         resolve: cmd_config.resolve,
-        auth: auth.clone(),
+        vdir_loader: vdir_loader.clone(),
     };
     let source = loader.registry.registry.to_string();
     let forge_registry = loader.resolve(&loader.registry.registry)?;
@@ -120,12 +124,12 @@ pub(crate) fn command(
             .advice_policies
             .as_deref()
             .unwrap_or_default(),
-        auth,
+        vdir_loader,
     )?;
 
-    let advice_data_dir =
-        VirtualDirectory::try_from_opt_with_auth(cmd_config.config.advice_data.as_ref(), auth)
-            .map_err(DiagnosticMessages::from_error)?;
+    let advice_data_dir = vdir_loader
+        .open_opt(cmd_config.config.advice_data.as_ref())
+        .map_err(DiagnosticMessages::from_error)?;
 
     let mcp_config = ServerConfig {
         advice_policies,

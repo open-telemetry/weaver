@@ -14,9 +14,8 @@ use std::fs::File;
 use std::io::BufReader;
 use std::sync::Arc;
 use walkdir::{DirEntry, WalkDir};
-use weaver_common::http_auth::HttpAuthResolver;
 use weaver_common::result::WResult;
-use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryPath};
+use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema as V1Schema;
 use weaver_resolved_schema::v2::provenance::DependencyRef;
 use weaver_resolved_schema::v2::ResolvedTelemetrySchema as V2Schema;
@@ -238,20 +237,31 @@ impl Display for LoadedSemconvRegistry {
 pub(crate) fn load_semconv_repository(
     registry_repo: RegistryRepo,
     follow_symlinks: bool,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> WResult<LoadedSemconvRegistry, Error> {
-    load_semconv_repository_with_cache(None, registry_repo, follow_symlinks, auth, &BTreeMap::new())
+    load_semconv_repository_with_cache(
+        None,
+        registry_repo,
+        follow_symlinks,
+        vdir_loader,
+        &BTreeMap::new(),
+    )
 }
 
 /// Opens a dependency repository from an explicit override path and verifies its `SchemaUrl`.
 pub(crate) fn open_overridden_repo(
     schema_url: &SchemaUrl,
     override_path: &VirtualDirectoryPath,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
     nfes: &mut Vec<weaver_semconv::Error>,
 ) -> Result<RegistryRepo, Error> {
-    let repo = RegistryRepo::try_new_with_auth(Some(schema_url.clone()), override_path, nfes, auth)
-        .map_err(Error::FailToResolveDefinition)?;
+    let repo = RegistryRepo::try_new_with_loader(
+        Some(schema_url.clone()),
+        override_path,
+        nfes,
+        vdir_loader,
+    )
+    .map_err(Error::FailToResolveDefinition)?;
     if repo.schema_url() != schema_url {
         return Err(Error::MismatchSchemaUrl {
             expected: schema_url.as_str().to_owned(),
@@ -267,7 +277,7 @@ pub(crate) fn load_semconv_repository_with_cache(
     cache: Option<&LruCache<SchemaUrl, Arc<WeaverResolvedSchema>>>,
     registry_repo: RegistryRepo,
     follow_symlinks: bool,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
     schema_url_overrides: &BTreeMap<SchemaUrl, VirtualDirectoryPath>,
 ) -> WResult<LoadedSemconvRegistry, Error> {
     let mut visited_registries = HashSet::new();
@@ -290,7 +300,7 @@ pub(crate) fn load_semconv_repository_with_cache(
         &mut visited_registries,
         &mut chosen_versions,
         &mut dependency_chain,
-        auth,
+        vdir_loader,
         schema_url_overrides,
     );
 
@@ -332,7 +342,7 @@ fn load_semconv_repository_recursive(
     visited_registries: &mut HashSet<String>,
     chosen_versions: &mut HashMap<String, SchemaUrl>,
     dependency_chain: &mut Vec<String>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
     schema_url_overrides: &BTreeMap<SchemaUrl, VirtualDirectoryPath>,
 ) -> WResult<LoadedSemconvRegistry, Error> {
     // Make sure we don't go past our max dependency depth.
@@ -407,7 +417,7 @@ fn load_semconv_repository_recursive(
     // Either load a fully resolved repository, or read in raw files.
     if let Some(manifest) = registry_repo.manifest() {
         if let Some(resolved_url) = registry_repo.resolved_registry_uri() {
-            let res = load_resolved_repository(&resolved_url, auth, declared_dependencies);
+            let res = load_resolved_repository(&resolved_url, vdir_loader, declared_dependencies);
 
             // Register dependencies of the resolved schema for conflict resolution.
             if let WResult::Ok(LoadedSemconvRegistry::ResolvedV2 { ref schema, .. })
@@ -450,13 +460,19 @@ fn load_semconv_repository_recursive(
                     let _ = seen_dependencies.insert(dep_name, d);
                 }
                 let mut semconv_nfes: Vec<weaver_semconv::Error> = vec![];
-                let d_repo_res =
-                    if let Some(override_path) = schema_url_overrides.get(&d.schema_url) {
-                        open_overridden_repo(&d.schema_url, override_path, auth, &mut semconv_nfes)
-                    } else {
-                        RegistryRepo::try_new_dependency_with_auth(d, &mut semconv_nfes, auth)
-                            .map_err(Error::from)
-                    };
+                let d_repo_res = if let Some(override_path) =
+                    schema_url_overrides.get(&d.schema_url)
+                {
+                    open_overridden_repo(
+                        &d.schema_url,
+                        override_path,
+                        vdir_loader,
+                        &mut semconv_nfes,
+                    )
+                } else {
+                    RegistryRepo::try_new_dependency_with_loader(d, &mut semconv_nfes, vdir_loader)
+                        .map_err(Error::from)
+                };
 
                 match d_repo_res {
                     Ok(d_repo) => {
@@ -471,7 +487,7 @@ fn load_semconv_repository_recursive(
                             visited_registries,
                             chosen_versions,
                             dependency_chain,
-                            auth,
+                            vdir_loader,
                             schema_url_overrides,
                         ) {
                             WResult::Ok(d) => loaded_dependencies.push(d),
@@ -511,10 +527,10 @@ fn load_semconv_repository_recursive(
 /// Loads a published V2 resolved schema and validates catalog and dependency indices.
 fn load_resolved_repository(
     path: &VirtualDirectoryPath,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
     direct_dependencies: Vec<SchemaUrl>,
 ) -> WResult<LoadedSemconvRegistry, Error> {
-    let schema: V2Schema = match from_vdir(path, auth) {
+    let schema: V2Schema = match from_vdir(path, vdir_loader) {
         Ok(resolved) => resolved,
         Err(err) => return WResult::FatalErr(err),
     };
@@ -765,9 +781,9 @@ fn load_resolved_repository(
 /// Deserializes a value from a file in the given virtual directory path.
 fn from_vdir<T: DeserializeOwned>(
     f: &VirtualDirectoryPath,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<T, Error> {
-    let path = VirtualDirectory::try_new_with_auth(f, auth).map_err(|e| Error::InvalidUrl {
+    let path = vdir_loader.open(f).map_err(|e| Error::InvalidUrl {
         url: f.to_string(),
         error: format!("Invalid weaver path reference: {e}"),
     })?;
@@ -866,8 +882,9 @@ mod tests {
 
     use super::*;
     use weaver_common::{
-        diagnostic::DiagnosticMessages, http_auth::HttpAuthResolver, result::WResult,
-        vdir::VirtualDirectoryPath,
+        diagnostic::DiagnosticMessages,
+        result::WResult,
+        vdir::{VirtualDirectoryLoader, VirtualDirectoryPath},
     };
     use weaver_semconv::registry_repo::RegistryRepo;
 
@@ -878,12 +895,8 @@ mod tests {
         };
         let registry_repo = RegistryRepo::try_new(None, &registry_path, &mut vec![])?;
         let mut diag_msgs = DiagnosticMessages::empty();
-        let loaded = load_semconv_repository(
-            registry_repo,
-            false,
-            &weaver_common::http_auth::HttpAuthResolver::empty(),
-        )
-        .capture_non_fatal_errors(&mut diag_msgs)?;
+        let loaded = load_semconv_repository(registry_repo, false, &VirtualDirectoryLoader::new())
+            .capture_non_fatal_errors(&mut diag_msgs)?;
         // Assert that we've loaded the ACME repository and the dependency of OTEL.
         if let LoadedSemconvRegistry::Unresolved {
             repo,
@@ -928,12 +941,9 @@ mod tests {
                 &VirtualDirectoryPath::LocalFolder { path },
                 &mut vec![],
             )?;
-            let loaded = load_semconv_repository(
-                registry_repo,
-                false,
-                &weaver_common::http_auth::HttpAuthResolver::empty(),
-            )
-            .into_result_failing_non_fatal()?;
+            let loaded =
+                load_semconv_repository(registry_repo, false, &VirtualDirectoryLoader::new())
+                    .into_result_failing_non_fatal()?;
             let LoadedSemconvRegistry::Unresolved { specs, .. } = loaded else {
                 panic!("Failed to load unresolved registry")
             };
@@ -967,7 +977,7 @@ mod tests {
             &mut visited_registries,
             &mut chosen_versions,
             &mut dependency_chain,
-            &weaver_common::http_auth::HttpAuthResolver::empty(),
+            &VirtualDirectoryLoader::new(),
             &BTreeMap::new(),
         );
 
@@ -997,11 +1007,7 @@ mod tests {
             path: "data/unversioned-conflict/main".to_owned(),
         };
         let registry_repo = RegistryRepo::try_new(None, &registry_path, &mut vec![])?;
-        let result = load_semconv_repository(
-            registry_repo,
-            true,
-            &weaver_common::http_auth::HttpAuthResolver::empty(),
-        );
+        let result = load_semconv_repository(registry_repo, true, &VirtualDirectoryLoader::new());
 
         let WResult::FatalErr(fatal) = result else {
             panic!("Expected a fatal error for two unversioned declarations of 'dep'");
@@ -1021,11 +1027,7 @@ mod tests {
             path: "data/circular-registry-test/registry_a".to_owned(),
         };
         let registry_repo = RegistryRepo::try_new(None, &registry_path, &mut vec![])?;
-        let result = load_semconv_repository(
-            registry_repo,
-            true,
-            &weaver_common::http_auth::HttpAuthResolver::empty(),
-        );
+        let result = load_semconv_repository(registry_repo, true, &VirtualDirectoryLoader::new());
 
         match result {
             WResult::FatalErr(fatal) => {
@@ -1051,11 +1053,7 @@ mod tests {
             path: "data/incompatible-version-conflict/main".to_owned(),
         };
         let registry_repo = RegistryRepo::try_new(None, &registry_path, &mut vec![])?;
-        let result = load_semconv_repository(
-            registry_repo,
-            true,
-            &weaver_common::http_auth::HttpAuthResolver::empty(),
-        );
+        let result = load_semconv_repository(registry_repo, true, &VirtualDirectoryLoader::new());
 
         match result {
             WResult::FatalErr(fatal) => {
@@ -1083,11 +1081,7 @@ mod tests {
             path: "data/compatible-version-conflict/main/registry".to_owned(),
         };
         let registry_repo = RegistryRepo::try_new(None, &registry_path, &mut vec![])?;
-        let result = load_semconv_repository(
-            registry_repo,
-            true,
-            &weaver_common::http_auth::HttpAuthResolver::empty(),
-        );
+        let result = load_semconv_repository(registry_repo, true, &VirtualDirectoryLoader::new());
 
         let loaded = match result {
             WResult::Ok(l) | WResult::OkWithNFEs(l, _) => l,
@@ -1136,7 +1130,7 @@ mod tests {
         };
         let v1_repo = RegistryRepo::try_new(None, &v1_path, &mut vec![]).unwrap();
         let loaded_v1 =
-            match load_semconv_repository(v1_repo.clone(), false, &HttpAuthResolver::empty()) {
+            match load_semconv_repository(v1_repo.clone(), false, &VirtualDirectoryLoader::new()) {
                 WResult::Ok(l) | WResult::OkWithNFEs(l, _) => l,
                 WResult::FatalErr(e) => panic!("Failed to load v1 repo: {e}"),
             };
@@ -1146,10 +1140,11 @@ mod tests {
             path: "data/registry-test-v2-1-everything/registry".to_owned(),
         };
         let v2_repo = RegistryRepo::try_new(None, &v2_path, &mut vec![]).unwrap();
-        let loaded_v2 = match load_semconv_repository(v2_repo, false, &HttpAuthResolver::empty()) {
-            WResult::Ok(l) | WResult::OkWithNFEs(l, _) => l,
-            WResult::FatalErr(e) => panic!("Failed to load v2 repo: {e}"),
-        };
+        let loaded_v2 =
+            match load_semconv_repository(v2_repo, false, &VirtualDirectoryLoader::new()) {
+                WResult::Ok(l) | WResult::OkWithNFEs(l, _) => l,
+                WResult::FatalErr(e) => panic!("Failed to load v2 repo: {e}"),
+            };
         assert_eq!(loaded_v2.source_format(), Some(SourceFormat::V2));
 
         let mixed_path = VirtualDirectoryPath::LocalFolder {
@@ -1157,7 +1152,7 @@ mod tests {
         };
         let mixed_repo = RegistryRepo::try_new(None, &mixed_path, &mut vec![]).unwrap();
         let loaded_mixed =
-            match load_semconv_repository(mixed_repo, false, &HttpAuthResolver::empty()) {
+            match load_semconv_repository(mixed_repo, false, &VirtualDirectoryLoader::new()) {
                 WResult::Ok(l) | WResult::OkWithNFEs(l, _) => l,
                 WResult::FatalErr(e) => panic!("Failed to load mixed repo: {e}"),
             };
@@ -1239,8 +1234,8 @@ mod tests {
             let path = VirtualDirectoryPath::LocalFolder {
                 path: file_path.to_str().unwrap().to_owned(),
             };
-            let auth = weaver_common::http_auth::HttpAuthResolver::empty();
-            match load_resolved_repository(&path, &auth, vec![]) {
+            let loader = VirtualDirectoryLoader::new();
+            match load_resolved_repository(&path, &loader, vec![]) {
                 WResult::FatalErr(Error::InvalidRegistryAttributeRef { attribute_ref, .. }) => {
                     assert_eq!(attribute_ref, 999);
                 }
@@ -1284,9 +1279,9 @@ mod tests {
         let path = VirtualDirectoryPath::LocalFolder {
             path: file_path.to_str().unwrap().to_owned(),
         };
-        let auth = weaver_common::http_auth::HttpAuthResolver::empty();
+        let loader = VirtualDirectoryLoader::new();
 
-        match load_resolved_repository(&path, &auth, vec![]) {
+        match load_resolved_repository(&path, &loader, vec![]) {
             WResult::FatalErr(Error::InvalidRegistryAttributeRef {
                 registry_name,
                 attribute_ref,

@@ -10,7 +10,7 @@ use weaver_common::diagnostic::DiagnosticMessages;
 
 use crate::registry::{load_config, PolicyArgs, RegistryArgs};
 use crate::{CmdResult, DiagnosticArgs, ExitDirectives};
-use weaver_common::http_auth::HttpAuthResolver;
+use weaver_common::vdir::VirtualDirectoryLoader;
 use weaver_config::{WeaverCommand, WeaverConfig};
 use weaver_macros::weaver_command;
 
@@ -56,10 +56,10 @@ pub struct ServeCommand {
 pub fn command(
     args: &ServeCommand,
     cfg: Option<&WeaverConfig>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> CmdResult {
     CmdResult::new(
-        run_serve(args, cfg, auth),
+        run_serve(args, cfg, vdir_loader),
         args.diagnostic.to_effective(cfg),
     )
 }
@@ -67,7 +67,7 @@ pub fn command(
 fn run_serve(
     args: &ServeCommand,
     cfg: Option<&WeaverConfig>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     // TODO: Currently the serve command takes a registry on the command line. Really we want to be
     // able to hot load a registry from within the server. This would mean calling an API to load
@@ -83,7 +83,7 @@ fn run_serve(
         &cmd_config.registry,
         &cmd_config.policy,
         &cmd_config.resolve,
-        auth,
+        vdir_loader,
     );
     let resolved = weaver.load_and_resolve_main(&mut diag_msgs)?;
 
