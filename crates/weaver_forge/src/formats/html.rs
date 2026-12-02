@@ -112,7 +112,7 @@ impl RenderContext {
 
 impl<'source> HtmlRenderer<'source> {
     pub(crate) fn try_new(config: &WeaverConfig) -> Result<HtmlRenderer<'source>, Error> {
-        let mut env = Environment::new();
+        let mut env = crate::new_bounded_jinja_env();
         minijinja_contrib::add_to_environment(&mut env);
         // Add minijinja py-compat support to improve compatibility with Python Jinja2
         env.set_unknown_method_callback(minijinja_contrib::pycompat::unknown_method_callback);

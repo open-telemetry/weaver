@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Bound MiniJinja template execution with a `10,000,000` fuel limit and a `256`-frame recursion limit in `weaver_forge`.
 - 💥 BREAKING CHANGE 💥 v2: fail resolution when `deprecated.renamed_to` on an attribute, signal, or refinement does not name a definition of the same signal or attribute in the registry or its dependencies (`RenamedToTargetNotFound`, `RenamedToItself`). Fixes [#673](https://github.com/open-telemetry/weaver/issues/673)
 - Enforce hermetic `jaq` filter evaluation in `weaver_forge` by removing the `env`, `halt`, and `halt_error` standard library builtins.
 - Enforce unified configurable size (`--vdir-max-size` / `[vdir].max_size`, default `512MiB`) and archive entry-count (`--vdir-max-archive-files` / `[vdir].max_archive_files`, default `50000`) limits for virtual directory HTTP downloads and `.zip` / `.tar.gz` archive extraction, accepting `"unlimited"`, `"none"`, or `0` to disable bounds.
