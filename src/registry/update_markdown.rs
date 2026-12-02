@@ -232,8 +232,7 @@ mod tests {
     use clap::Parser;
     use std::io::Write;
     use weaver_common::diagnostic::DiagnosticMessages;
-    use weaver_common::http_auth::HttpAuthResolver;
-    use weaver_common::vdir::VirtualDirectoryPath;
+    use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
     use zip::write::FileOptions;
 
     #[test]
@@ -350,7 +349,7 @@ mod tests {
             param: None,
             params: None,
         };
-        match command(&args, None, &HttpAuthResolver::empty()) {
+        match command(&args, None, &VirtualDirectoryLoader::default()) {
             Ok(_) => DiagnosticMessages::empty(),
             Err(diag_msgs) => diag_msgs,
         }
