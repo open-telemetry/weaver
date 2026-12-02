@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Enforce unified configurable size (`--vdir-max-size` / `[vdir].max_size`, default `512MiB`) and archive entry-count (`--vdir-max-archive-files` / `[vdir].max_archive_files`, default `50000`) limits for virtual directory HTTP downloads and `.zip` / `.tar.gz` archive extraction, accepting `"unlimited"`, `"none"`, or `0` to disable bounds.
+  - 💥 BREAKING CHANGE 💥 (`weaver_common`, `weaver_semconv`, `weaver_resolver` library APIs) Remove direct `VirtualDirectory::*` constructors (`try_new`, `try_from_opt`, `try_new_with_auth`, `try_from_opt_with_auth`) in favor of `VirtualDirectoryLoader` (`open`, `open_opt`, `with_auth`, `with_limits`), replace `RegistryRepo::{try_new_with_auth, try_new_dependency_with_auth}` with `RegistryRepo::{try_new_with_loader, try_new_dependency_with_loader}`, and replace `WeaverResolverConfig::{auth, vdir_limits}` with `WeaverResolverConfig::vdir_loader` (plus `with_vdir_limits` and `with_vdir_loader`).
 - Optimize `registry update-markdown --v2` by caching the registry. Fixes [#1938](https://github.com/open-telemetry/weaver/issues/1938)
 - 💥 BREAKING CHANGE 💥 v2: `stability` is required on enum members, in both the parser and the JSON schemas. v1 members without `stability` convert to `development`. Fixes [#1146](https://github.com/open-telemetry/weaver/issues/1146)
 - Resolve pure `definition/2` registries directly into V2 schemas under `--v2` without lowering through V1.

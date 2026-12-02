@@ -16,8 +16,8 @@
 //!
 //! Remote downloads support per-URL Bearer-token authentication via an
 //! [`HttpAuthResolver`] built from `[[auth]]` entries in `.weaver.toml` and
-//! passed to [`VirtualDirectory::try_new_with_auth`]. A matching rule adds
-//! `Authorization: Bearer <token>` and `User-Agent: weaver` headers.
+//! passed to [`VirtualDirectoryLoader::with_auth`].
+//! A matching rule adds `Authorization: Bearer <token>` and `User-Agent: weaver` headers.
 //!
 //! GitHub browser-style release-asset URLs
 //! (`https://github.com/{owner}/{repo}/releases/download/{tag}/{file}`) are
@@ -72,8 +72,9 @@ use gix::remote::fetch::Shallow;
 use gix::{create, open, progress};
 use once_cell::sync::Lazy;
 use regex::Regex;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
+use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::fs::{create_dir_all, File};
@@ -106,6 +107,388 @@ pub fn enable_git_credentials() {
 #[must_use]
 pub fn is_git_credentials_enabled() -> bool {
     ALLOW_GIT_CREDENTIALS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Default maximum size in bytes for HTTP downloads and total uncompressed archive extraction (512 MiB).
+pub const DEFAULT_MAX_VDIR_SIZE_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Default maximum number of entries allowed when extracting a `.tar.gz` or `.zip` archive.
+pub const DEFAULT_MAX_ARCHIVE_FILES: usize = 50_000;
+
+const SIZE_LIMIT_HINT: &str =
+    "Increase it with `--vdir-max-size <SIZE>` or `[vdir].max_size` in `.weaver.toml` (use `unlimited` or `0` to disable)";
+
+const ARCHIVE_FILES_LIMIT_HINT: &str =
+    "Increase it with `--vdir-max-archive-files <COUNT>` or `[vdir].max_archive_files` in `.weaver.toml` (use `unlimited` or `0` to disable)";
+
+/// Configurable byte-size limit for HTTP downloads and archive extraction.
+///
+/// `None` disables the limit (unlimited). Accepts integer bytes, size strings
+/// with units (`B`, `K`/`KiB`, `KB`, `M`/`MiB`, `MB`, `G`/`GiB`, `GB`, `T`/`TiB`, `TB`),
+/// or `"unlimited"` / `"none"` / `0` to disable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ByteSizeLimit(pub Option<u64>);
+
+impl ByteSizeLimit {
+    /// Returns the limit in bytes, or `None` when unlimited.
+    #[must_use]
+    pub const fn as_bytes(self) -> Option<u64> {
+        self.0
+    }
+}
+
+impl Default for ByteSizeLimit {
+    fn default() -> Self {
+        Self(Some(DEFAULT_MAX_VDIR_SIZE_BYTES))
+    }
+}
+
+impl Display for ByteSizeLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            Some(bytes) => write!(f, "{bytes}"),
+            None => f.write_str("unlimited"),
+        }
+    }
+}
+
+impl FromStr for ByteSizeLimit {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let trimmed = s.trim();
+        if trimmed.eq_ignore_ascii_case("unlimited") || trimmed.eq_ignore_ascii_case("none") {
+            return Ok(Self(None));
+        }
+
+        let split_idx = trimmed
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(trimmed.len());
+        let (num_part, unit_part) = trimmed.split_at(split_idx);
+        if num_part.is_empty() {
+            return Err(format!(
+                "invalid size limit '{s}': expected a non-negative integer, byte size (e.g. '512MiB', '1GiB'), or 'unlimited'"
+            ));
+        }
+        let value: u64 = num_part
+            .parse()
+            .map_err(|e| format!("invalid size limit '{s}': {e}"))?;
+
+        let unit = unit_part.trim().to_ascii_lowercase();
+        let multiplier: u64 = match unit.as_str() {
+            "" | "b" => 1,
+            "k" | "kib" => 1024,
+            "kb" => 1000,
+            "m" | "mib" => 1024 * 1024,
+            "mb" => 1000 * 1000,
+            "g" | "gib" => 1024 * 1024 * 1024,
+            "gb" => 1000 * 1000 * 1000,
+            "t" | "tib" => 1024 * 1024 * 1024 * 1024,
+            "tb" => 1000 * 1000 * 1000 * 1000,
+            _ => {
+                return Err(format!(
+                    "invalid size unit '{unit_part}' in '{s}': expected B, KB, KiB, MB, MiB, GB, GiB, TB, or TiB"
+                ));
+            }
+        };
+
+        let bytes = value
+            .checked_mul(multiplier)
+            .ok_or_else(|| format!("size limit '{s}' overflows u64"))?;
+        if bytes == 0 {
+            Ok(Self(None))
+        } else {
+            Ok(Self(Some(bytes)))
+        }
+    }
+}
+
+impl Serialize for ByteSizeLimit {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.0 {
+            Some(bytes) => serializer.serialize_u64(bytes),
+            None => serializer.serialize_str("unlimited"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ByteSizeLimit {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct LimitVisitor;
+
+        impl de::Visitor<'_> for LimitVisitor {
+            type Value = ByteSizeLimit;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(
+                    "a non-negative integer, a byte-size string (e.g. '512MiB'), or 'unlimited'",
+                )
+            }
+
+            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(ByteSizeLimit(if v == 0 { None } else { Some(v) }))
+            }
+
+            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                if v < 0 {
+                    return Err(E::custom("size limit cannot be negative"));
+                }
+                self.visit_u64(v as u64)
+            }
+
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                v.parse().map_err(E::custom)
+            }
+        }
+
+        deserializer.deserialize_any(LimitVisitor)
+    }
+}
+
+impl JsonSchema for ByteSizeLimit {
+    fn schema_name() -> Cow<'static, str> {
+        "ByteSizeLimit".into()
+    }
+
+    fn schema_id() -> Cow<'static, str> {
+        concat!(module_path!(), "::ByteSizeLimit").into()
+    }
+
+    fn json_schema(_gen: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "oneOf": [
+                { "type": "integer", "minimum": 0 },
+                { "type": "string" }
+            ]
+        })
+    }
+}
+
+/// Configurable entry-count limit for `.tar.gz` and `.zip` archive extraction.
+///
+/// `None` disables the limit (unlimited). Accepts non-negative integers or
+/// `"unlimited"` / `"none"` / `0` to disable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArchiveFileLimit(pub Option<usize>);
+
+impl ArchiveFileLimit {
+    /// Returns the limit in entry count, or `None` when unlimited.
+    #[must_use]
+    pub const fn as_count(self) -> Option<usize> {
+        self.0
+    }
+}
+
+impl Default for ArchiveFileLimit {
+    fn default() -> Self {
+        Self(Some(DEFAULT_MAX_ARCHIVE_FILES))
+    }
+}
+
+impl Display for ArchiveFileLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            Some(count) => write!(f, "{count}"),
+            None => f.write_str("unlimited"),
+        }
+    }
+}
+
+impl FromStr for ArchiveFileLimit {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let trimmed = s.trim();
+        if trimmed.eq_ignore_ascii_case("unlimited") || trimmed.eq_ignore_ascii_case("none") {
+            return Ok(Self(None));
+        }
+        let count: usize = trimmed.parse().map_err(|_| {
+            format!(
+                "invalid archive file count limit '{s}': expected a non-negative integer or 'unlimited'"
+            )
+        })?;
+        if count == 0 {
+            Ok(Self(None))
+        } else {
+            Ok(Self(Some(count)))
+        }
+    }
+}
+
+impl Serialize for ArchiveFileLimit {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.0 {
+            Some(count) => match u64::try_from(count) {
+                Ok(v) => serializer.serialize_u64(v),
+                Err(_) => serializer.serialize_str(&count.to_string()),
+            },
+            None => serializer.serialize_str("unlimited"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ArchiveFileLimit {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct CountVisitor;
+
+        impl de::Visitor<'_> for CountVisitor {
+            type Value = ArchiveFileLimit;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a non-negative integer or 'unlimited'")
+            }
+
+            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                if v == 0 {
+                    return Ok(ArchiveFileLimit(None));
+                }
+                let count = usize::try_from(v)
+                    .map_err(|_| E::custom("archive file count limit exceeds usize::MAX"))?;
+                Ok(ArchiveFileLimit(Some(count)))
+            }
+
+            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                if v < 0 {
+                    return Err(E::custom("archive file count limit cannot be negative"));
+                }
+                self.visit_u64(v as u64)
+            }
+
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                v.parse().map_err(E::custom)
+            }
+        }
+
+        deserializer.deserialize_any(CountVisitor)
+    }
+}
+
+impl JsonSchema for ArchiveFileLimit {
+    fn schema_name() -> Cow<'static, str> {
+        "ArchiveFileLimit".into()
+    }
+
+    fn schema_id() -> Cow<'static, str> {
+        concat!(module_path!(), "::ArchiveFileLimit").into()
+    }
+
+    fn json_schema(_gen: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "oneOf": [
+                { "type": "integer", "minimum": 0 },
+                { "type": "string" }
+            ]
+        })
+    }
+}
+
+/// Resource limits enforced when downloading remote files or extracting archives via [`VirtualDirectory`].
+///
+/// A `None` limit disables that bound (unlimited).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VdirLimits {
+    /// Maximum size in bytes for HTTP downloads and total uncompressed archive extraction.
+    pub max_size_bytes: Option<u64>,
+    /// Maximum number of entries allowed when extracting `.tar.gz` or `.zip` archives.
+    pub max_archive_files: Option<usize>,
+}
+
+impl Default for VdirLimits {
+    fn default() -> Self {
+        Self {
+            max_size_bytes: Some(DEFAULT_MAX_VDIR_SIZE_BYTES),
+            max_archive_files: Some(DEFAULT_MAX_ARCHIVE_FILES),
+        }
+    }
+}
+
+/// Loader for resolving [`VirtualDirectoryPath`] values with explicit HTTP
+/// authentication and resource limits.
+#[derive(Debug, Default, Clone)]
+pub struct VirtualDirectoryLoader {
+    auth: HttpAuthResolver,
+    limits: VdirLimits,
+}
+
+impl VirtualDirectoryLoader {
+    /// Create a loader with empty HTTP credentials and default [`VdirLimits`].
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Configure the [`HttpAuthResolver`] used for remote HTTP fetches.
+    #[must_use]
+    pub fn with_auth(mut self, auth: HttpAuthResolver) -> Self {
+        self.auth = auth;
+        self
+    }
+
+    /// Configure the [`VdirLimits`] enforced on downloads and archive extraction.
+    #[must_use]
+    pub fn with_limits(mut self, limits: VdirLimits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    /// Return the configured [`HttpAuthResolver`].
+    #[must_use]
+    pub fn auth(&self) -> &HttpAuthResolver {
+        &self.auth
+    }
+
+    /// Return the configured [`VdirLimits`].
+    #[must_use]
+    pub fn limits(&self) -> VdirLimits {
+        self.limits
+    }
+
+    /// Resolve a [`VirtualDirectoryPath`] using this loader's auth and limits.
+    pub fn open(&self, vdir_path: &VirtualDirectoryPath) -> Result<VirtualDirectory, Error> {
+        let vdir_path_repr = vdir_path.to_string();
+        match vdir_path {
+            LocalFolder { path } => Ok(VirtualDirectory {
+                vdir_path: vdir_path_repr,
+                path: path.into(),
+                tmp_dir: Arc::new(None),
+            }),
+            GitRepo {
+                url,
+                sub_folder,
+                refspec,
+            } => Self::try_from_git_url(url, sub_folder, refspec, vdir_path_repr),
+            LocalArchive { path, sub_folder } => {
+                // Create a temporary directory for the virtual directory that will be deleted
+                // when the `VirtualDirectory` goes out of scope.
+                let tmp_dir = Self::create_tmp_repo()?;
+                Self::try_from_local_archive(
+                    path,
+                    sub_folder.as_ref(),
+                    tmp_dir,
+                    vdir_path_repr,
+                    self.limits,
+                )
+            }
+            RemoteArchive { url, sub_folder } => {
+                // Create a temporary directory for the virtual directory that will be deleted
+                // when the `VirtualDirectory` goes out of scope.
+                let tmp_dir = Self::create_tmp_repo()?;
+                self.try_from_remote_archive(url, sub_folder.as_ref(), tmp_dir, vdir_path_repr)
+            }
+            RemoteFile { url } => {
+                let tmp_dir = Self::create_tmp_repo()?;
+                self.try_from_remote_file(url, tmp_dir, vdir_path_repr)
+            }
+        }
+    }
+
+    /// Resolve an optional [`VirtualDirectoryPath`] using this loader's auth and limits.
+    pub fn open_opt(
+        &self,
+        vdir_path: Option<&VirtualDirectoryPath>,
+    ) -> Result<Option<VirtualDirectory>, Error> {
+        vdir_path.map(|p| self.open(p)).transpose()
+    }
 }
 
 /// Shared ureq [`Agent`] configured for authenticated HTTP downloads.
@@ -144,15 +527,21 @@ fn attach_auth<B>(
     }
 }
 
+/// Maximum size of a GitHub release API JSON response read into memory (10 MiB).
+const MAX_GITHUB_API_RESPONSE_BYTES: u64 = 10 * 1024 * 1024;
+
 /// Download `url` into `save_path`. GitHub browser-style release URLs are
 /// transparently normalized to API asset URLs so Bearer auth works for private
 /// repos.
-fn download_to_file(
+fn download_to_file_with_limit(
     url: &str,
     save_path: &Path,
     auth: &HttpAuthResolver,
+    max_bytes: Option<u64>,
     map_err: impl Fn(String) -> Error,
 ) -> Result<(), Error> {
+    use std::io::Read;
+
     let resolved_url = normalize_github_url(url, auth)?;
 
     let mut request = attach_auth(HTTP_AGENT.get(&resolved_url), auth, url);
@@ -163,9 +552,29 @@ fn download_to_file(
     }
     let response = request.call().map_err(|e| map_err(e.to_string()))?;
 
+    if let (Some(limit), Some(content_length)) = (max_bytes, response.body().content_length()) {
+        if content_length > limit {
+            return Err(map_err(format!(
+                "Download size ({content_length} bytes) exceeds maximum allowed limit ({limit} bytes). {SIZE_LIMIT_HINT}"
+            )));
+        }
+    }
+
     let mut file = File::create(save_path).map_err(|e| map_err(e.to_string()))?;
-    _ = io::copy(&mut response.into_body().into_reader(), &mut file)
-        .map_err(|e| map_err(e.to_string()))?;
+    let mut reader = response.into_body().into_reader();
+    if let Some(limit) = max_bytes {
+        let mut limited = reader.take(limit.saturating_add(1));
+        let copied = io::copy(&mut limited, &mut file).map_err(|e| map_err(e.to_string()))?;
+        if copied > limit {
+            drop(file);
+            _ = std::fs::remove_file(save_path);
+            return Err(map_err(format!(
+                "Download exceeds maximum allowed size limit ({limit} bytes). {SIZE_LIMIT_HINT}"
+            )));
+        }
+    } else {
+        _ = io::copy(&mut reader, &mut file).map_err(|e| map_err(e.to_string()))?;
+    }
     Ok(())
 }
 
@@ -225,6 +634,8 @@ fn normalize_github_url_with_api_base(
             .call()
             .map_err(|e| err(format!("GitHub API request failed: {e}")))?
             .into_body()
+            .with_config()
+            .limit(MAX_GITHUB_API_RESPONSE_BYTES)
             .read_to_string()
             .map_err(|e| err(format!("Failed to read GitHub API response: {e}")))?;
         let parsed: serde_json::Value = serde_json::from_str(&body)
@@ -274,6 +685,78 @@ fn find_asset_url(
         .as_str()
         .map(|s| s.to_owned())
         .ok_or_else(|| err("Asset missing 'url' field".to_owned()))
+}
+
+/// Optional `Read` adapter: bounded when `Some(limit)`, passthrough when `None`.
+enum MaybeBoundedReader<R> {
+    Bounded(BoundedReader<R>),
+    Unbounded(R),
+}
+
+impl<R: io::Read> io::Read for MaybeBoundedReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Bounded(r) => r.read(buf),
+            Self::Unbounded(r) => r.read(buf),
+        }
+    }
+}
+
+/// A `Read` adapter that rejects streams exceeding `limit` bytes.
+struct BoundedReader<R> {
+    inner: R,
+    limit: u64,
+    read_bytes: u64,
+}
+
+impl<R> BoundedReader<R> {
+    fn new(inner: R, limit: u64) -> Self {
+        Self {
+            inner,
+            limit,
+            read_bytes: 0,
+        }
+    }
+}
+
+impl<R: io::Read> io::Read for BoundedReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let remaining = self.limit.saturating_sub(self.read_bytes);
+        if remaining == 0 {
+            let mut probe = [0u8; 1];
+            loop {
+                match self.inner.read(&mut probe) {
+                    Ok(0) => return Ok(0),
+                    Ok(_) => {
+                        return Err(io::Error::other(format!(
+                            "Archive exceeds maximum uncompressed size limit ({} bytes). {SIZE_LIMIT_HINT}",
+                            self.limit
+                        )));
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        let max_read = remaining.min(buf.len() as u64) as usize;
+        let n = self.inner.read(&mut buf[..max_read])?;
+        self.read_bytes = self.read_bytes.saturating_add(n as u64);
+        Ok(n)
+    }
+}
+
+fn format_error_chain(err: &dyn std::error::Error) -> String {
+    let mut msg = err.to_string();
+    let mut current = err.source();
+    while let Some(source) = current {
+        msg.push_str(": ");
+        msg.push_str(&source.to_string());
+        current = source.source();
+    }
+    msg
 }
 
 /// The extension for a tar gz archive.
@@ -573,7 +1056,7 @@ pub struct VirtualDirectory {
     tmp_dir: Arc<Option<TempDir>>,
 }
 
-/// Errors returned by the individual gix calls in [`VirtualDirectory::checkout_sha`].
+/// Errors returned by the individual gix calls in [`VirtualDirectoryLoader::checkout_sha`].
 ///
 /// This exists purely so those calls can use `?` directly (via the `#[from]`
 /// conversions below) instead of being wrapped in a closure. It is private to
@@ -600,73 +1083,7 @@ enum CheckoutError {
     #[error(transparent)]
     WriteIndex(#[from] gix::index::file::write::Error),
 }
-impl VirtualDirectory {
-    /// Resolve an optional [`VirtualDirectoryPath`] with no HTTP credentials configured.
-    pub fn try_from_opt(vdir_path: Option<&VirtualDirectoryPath>) -> Result<Option<Self>, Error> {
-        Self::try_from_opt_with_auth(vdir_path, &HttpAuthResolver::empty())
-    }
-
-    /// Resolve an optional [`VirtualDirectoryPath`], using `auth` to look up Bearer
-    /// credentials for any remote HTTP fetches.
-    pub fn try_from_opt_with_auth(
-        vdir_path: Option<&VirtualDirectoryPath>,
-        auth: &HttpAuthResolver,
-    ) -> Result<Option<Self>, Error> {
-        vdir_path
-            .map(|p| Self::try_new_with_auth(p, auth))
-            .transpose()
-    }
-
-    /// Resolve a [`VirtualDirectoryPath`] with no HTTP credentials configured.
-    /// For remote paths behind private registries, use [`Self::try_new_with_auth`].
-    pub fn try_new(vdir_path: &VirtualDirectoryPath) -> Result<Self, Error> {
-        Self::try_new_with_auth(vdir_path, &HttpAuthResolver::empty())
-    }
-
-    /// Resolve a [`VirtualDirectoryPath`], using `auth` to look up Bearer
-    /// credentials for any remote HTTP fetches.
-    pub fn try_new_with_auth(
-        vdir_path: &VirtualDirectoryPath,
-        auth: &HttpAuthResolver,
-    ) -> Result<Self, Error> {
-        let vdir_path_repr = vdir_path.to_string();
-        let vdir = match vdir_path {
-            LocalFolder { path } => Ok(Self {
-                vdir_path: vdir_path_repr,
-                path: path.into(),
-                tmp_dir: Arc::new(None),
-            }),
-            GitRepo {
-                url,
-                sub_folder,
-                refspec,
-            } => Self::try_from_git_url(url, sub_folder, refspec, vdir_path_repr),
-            LocalArchive { path, sub_folder } => {
-                // Create a temporary directory for the virtual directory that will be deleted
-                // when the `VirtualDirectory` goes out of scope.
-                let tmp_dir = Self::create_tmp_repo()?;
-                Self::try_from_local_archive(path, sub_folder.as_ref(), tmp_dir, vdir_path_repr)
-            }
-            RemoteArchive { url, sub_folder } => {
-                // Create a temporary directory for the virtual directory that will be deleted
-                // when the `VirtualDirectory` goes out of scope.
-                let tmp_dir = Self::create_tmp_repo()?;
-                Self::try_from_remote_archive(
-                    url,
-                    sub_folder.as_ref(),
-                    tmp_dir,
-                    vdir_path_repr,
-                    auth,
-                )
-            }
-            RemoteFile { url } => {
-                let tmp_dir = Self::create_tmp_repo()?;
-                Self::try_from_remote_file(url, tmp_dir, vdir_path_repr, auth)
-            }
-        };
-        vdir
-    }
-
+impl VirtualDirectoryLoader {
     /// Clones a Git repository from the specified URL into a temporary directory.
     ///
     /// Performs a shallow clone (depth=1) to optimize disk usage and clone speed.
@@ -682,7 +1099,7 @@ impl VirtualDirectory {
         sub_folder: &Option<String>,
         refspec: &Option<String>,
         vdir_path: String,
-    ) -> Result<Self, Error> {
+    ) -> Result<VirtualDirectory, Error> {
         let tmp_dir = Self::create_tmp_repo()?;
         let tmp_path = tmp_dir.path().to_path_buf();
 
@@ -780,7 +1197,7 @@ impl VirtualDirectory {
             tmp_path
         };
 
-        Ok(Self {
+        Ok(VirtualDirectory {
             vdir_path,
             path,
             tmp_dir: Arc::new(Some(tmp_dir)),
@@ -835,7 +1252,8 @@ impl VirtualDirectory {
         sub_folder: Option<&String>,
         target_dir: TempDir,
         vdir_path: String,
-    ) -> Result<Self, Error> {
+        limits: VdirLimits,
+    ) -> Result<VirtualDirectory, Error> {
         let archive_path = Path::new(archive_filename);
         if !archive_path.exists() {
             return Err(InvalidRegistryArchive {
@@ -851,46 +1269,72 @@ impl VirtualDirectory {
 
         // Process the supported formats (i.e.: `.tar.gz`, and `.zip`)
         if archive_filename.ends_with(TAR_GZ_EXT) {
-            Self::unpack_tar_gz(archive_filename, archive_file, &target_path_buf, sub_folder)?;
+            Self::unpack_tar_gz_with_limits(
+                archive_filename,
+                archive_file,
+                &target_path_buf,
+                sub_folder,
+                limits.max_archive_files,
+                limits.max_size_bytes,
+            )?;
         } else if archive_filename.ends_with(ZIP_EXT) {
-            Self::unpack_zip(archive_filename, archive_file, &target_path_buf, sub_folder)?;
+            Self::unpack_zip_with_limits(
+                archive_filename,
+                archive_file,
+                &target_path_buf,
+                sub_folder,
+                limits.max_archive_files,
+                limits.max_size_bytes,
+            )?;
         } else {
             return Err(UnsupportedRegistryArchive {
                 archive: archive_filename.to_owned(),
             });
         };
 
-        Ok(Self {
+        Ok(VirtualDirectory {
             vdir_path,
             path: target_path_buf,
             tmp_dir: Arc::new(Some(target_dir)),
         })
     }
 
-    /// Extracts the contents of a `.tar.gz` archive into the specified directory.
-    ///
-    /// - Skips the top-level directory present in the archive (typically the archive's own folder).
-    /// - If a sub-folder is provided, only extracts files within this sub-folder.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::InvalidRegistryArchive`] if extraction fails due to I/O issues or invalid archive contents.
-    fn unpack_tar_gz(
+    fn unpack_tar_gz_with_limits(
         archive_filename: &str,
         archive_file: File,
         target_path: &Path,
         sub_folder: Option<&String>,
+        max_files: Option<usize>,
+        max_uncompressed_bytes: Option<u64>,
     ) -> Result<(), Error> {
-        let tar_file = flate2::read::GzDecoder::new(archive_file);
+        let gz = flate2::read::GzDecoder::new(archive_file);
+        let tar_file = match max_uncompressed_bytes {
+            Some(limit) => MaybeBoundedReader::Bounded(BoundedReader::new(gz, limit)),
+            None => MaybeBoundedReader::Unbounded(gz),
+        };
         let mut archive = tar::Archive::new(tar_file);
+        let mut entry_count: usize = 0;
+        let mut unpacked_bytes: u64 = 0;
 
         for entry in archive.entries().map_err(|e| InvalidRegistryArchive {
             archive: archive_filename.to_owned(),
-            error: e.to_string(),
+            error: format_error_chain(&e),
         })? {
+            entry_count = entry_count.saturating_add(1);
+            if let Some(limit) = max_files {
+                if entry_count > limit {
+                    return Err(InvalidRegistryArchive {
+                        archive: archive_filename.to_owned(),
+                        error: format!(
+                            "Archive exceeds maximum entry count ({limit}). {ARCHIVE_FILES_LIMIT_HINT}"
+                        ),
+                    });
+                }
+            }
+
             let mut entry = entry.map_err(|e| InvalidRegistryArchive {
                 archive: archive_filename.to_owned(),
-                error: e.to_string(),
+                error: format_error_chain(&e),
             })?;
 
             let entry_type = entry.header().entry_type();
@@ -900,10 +1344,25 @@ impl VirtualDirectory {
 
             let path = entry.path().map_err(|e| InvalidRegistryArchive {
                 archive: archive_filename.to_owned(),
-                error: e.to_string(),
+                error: format_error_chain(&e),
             })?;
 
             if let Some(valid_entry_path) = Self::path_to_unpack(&path, sub_folder, target_path) {
+                let entry_size = entry.header().size().map_err(|e| InvalidRegistryArchive {
+                    archive: archive_filename.to_owned(),
+                    error: format_error_chain(&e),
+                })?;
+                if let Some(limit) = max_uncompressed_bytes {
+                    if entry_size > limit.saturating_sub(unpacked_bytes) {
+                        return Err(InvalidRegistryArchive {
+                            archive: archive_filename.to_owned(),
+                            error: format!(
+                                "Archive exceeds maximum uncompressed size limit ({limit} bytes). {SIZE_LIMIT_HINT}"
+                            ),
+                        });
+                    }
+                }
+
                 Self::create_parent_dirs(&valid_entry_path, archive_filename)?;
                 // Unpack returns an Unpacked type containing the file descriptor to the
                 // unpacked file. The file descriptor is ignored as we don't have any use for it.
@@ -911,8 +1370,9 @@ impl VirtualDirectory {
                     .unpack(valid_entry_path)
                     .map_err(|e| InvalidRegistryArchive {
                         archive: archive_filename.to_owned(),
-                        error: e.to_string(),
+                        error: format_error_chain(&e),
                     })?;
+                unpacked_bytes = unpacked_bytes.saturating_add(entry_size);
             }
         }
         Ok(())
@@ -925,18 +1385,52 @@ impl VirtualDirectory {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidRegistryArchive`] if extraction fails due to I/O issues or invalid archive contents.
+    /// Returns [`Error::InvalidRegistryArchive`] if extraction fails due to I/O issues,
+    /// invalid archive contents, or exceeding archive entry/size limits.
+    #[cfg(test)]
     fn unpack_zip(
         archive_filename: &str,
         archive_file: File,
         tmp_path: &Path,
         sub_folder: Option<&String>,
     ) -> Result<(), Error> {
+        let limits = VdirLimits::default();
+        Self::unpack_zip_with_limits(
+            archive_filename,
+            archive_file,
+            tmp_path,
+            sub_folder,
+            limits.max_archive_files,
+            limits.max_size_bytes,
+        )
+    }
+
+    fn unpack_zip_with_limits(
+        archive_filename: &str,
+        archive_file: File,
+        tmp_path: &Path,
+        sub_folder: Option<&String>,
+        max_files: Option<usize>,
+        max_uncompressed_bytes: Option<u64>,
+    ) -> Result<(), Error> {
         let mut archive =
             zip::ZipArchive::new(archive_file).map_err(|e| InvalidRegistryArchive {
                 archive: archive_filename.to_owned(),
                 error: e.to_string(),
             })?;
+
+        if let Some(limit) = max_files {
+            if archive.len() > limit {
+                return Err(InvalidRegistryArchive {
+                    archive: archive_filename.to_owned(),
+                    error: format!(
+                        "Archive exceeds maximum entry count ({limit}). {ARCHIVE_FILES_LIMIT_HINT}"
+                    ),
+                });
+            }
+        }
+
+        let mut total_uncompressed: u64 = 0;
 
         for i in 0..archive.len() {
             // Header checks are opt-in; reject ZIP cloaking (CVE-2026-115905) before writing.
@@ -964,29 +1458,41 @@ impl VirtualDirectory {
                 if let Some(valid_entry_path) =
                     Self::path_to_unpack(&raw_path, sub_folder, tmp_path)
                 {
-                    Self::create_parent_dirs(&valid_entry_path, archive_filename)?;
-
                     if entry.is_dir() {
+                        Self::create_parent_dirs(&valid_entry_path, archive_filename)?;
                         create_dir_all(&valid_entry_path).map_err(|e| InvalidRegistryArchive {
                             archive: archive_filename.to_owned(),
                             error: e.to_string(),
                         })?;
                     } else {
+                        let mut reader = if let Some(limit) = max_uncompressed_bytes {
+                            let remaining = limit.saturating_sub(total_uncompressed);
+                            if entry.size() > remaining {
+                                return Err(InvalidRegistryArchive {
+                                    archive: archive_filename.to_owned(),
+                                    error: format!(
+                                        "Archive exceeds maximum uncompressed size limit ({limit} bytes). {SIZE_LIMIT_HINT}"
+                                    ),
+                                });
+                            }
+                            MaybeBoundedReader::Bounded(BoundedReader::new(&mut entry, remaining))
+                        } else {
+                            MaybeBoundedReader::Unbounded(&mut entry)
+                        };
+                        Self::create_parent_dirs(&valid_entry_path, archive_filename)?;
                         let mut outfile = File::create(&valid_entry_path).map_err(|e| {
                             InvalidRegistryArchive {
                                 archive: archive_filename.to_owned(),
                                 error: e.to_string(),
                             }
                         })?;
-                        // Copy the content of the entry to the output file.
-                        // `io::copy` returns the number of bytes copied, but it is ignored here
-                        // as the function will return an error if the copy fails.
-                        _ = io::copy(&mut entry, &mut outfile).map_err(|e| {
+                        let copied = io::copy(&mut reader, &mut outfile).map_err(|e| {
                             InvalidRegistryArchive {
                                 archive: archive_filename.to_owned(),
                                 error: e.to_string(),
                             }
                         })?;
+                        total_uncompressed = total_uncompressed.saturating_add(copied);
                     }
                 }
             }
@@ -1082,12 +1588,12 @@ impl VirtualDirectory {
     /// - `target_dir`: The temporary target directory where the archive will be unpacked.
     /// - `vdir_path`: The virtual directory path representation (for debug purposes).
     fn try_from_remote_archive(
+        &self,
         url: &str,
         sub_folder: Option<&String>,
         target_dir: TempDir,
         vdir_path: String,
-        auth: &HttpAuthResolver,
-    ) -> Result<Self, Error> {
+    ) -> Result<VirtualDirectory, Error> {
         let tmp_path = target_dir.path().to_path_buf();
         let err = |msg: String| InvalidRegistryArchive {
             archive: url.to_owned(),
@@ -1104,13 +1610,14 @@ impl VirtualDirectory {
             .ok_or_else(|| err("Failed to extract file name from URL".to_owned()))?;
 
         let save_path = tmp_path.join(file_name);
-        download_to_file(url, &save_path, auth, err)?;
+        download_to_file_with_limit(url, &save_path, &self.auth, self.limits.max_size_bytes, err)?;
 
         Self::try_from_local_archive(
             save_path.to_str().unwrap_or_default(),
             sub_folder,
             target_dir,
             vdir_path,
+            self.limits,
         )
     }
 
@@ -1122,11 +1629,11 @@ impl VirtualDirectory {
     /// The resulting `VirtualDirectory` path points to the downloaded file itself,
     /// enabling callers such as `RegistryRepo::try_new` to treat it as a manifest.
     fn try_from_remote_file(
+        &self,
         url: &str,
         target_dir: TempDir,
         vdir_path: String,
-        auth: &HttpAuthResolver,
-    ) -> Result<Self, Error> {
+    ) -> Result<VirtualDirectory, Error> {
         let tmp_path = target_dir.path().to_path_buf();
         let err = |msg: String| RemoteFileDownloadFailed {
             url: url.to_owned(),
@@ -1143,15 +1650,42 @@ impl VirtualDirectory {
             .unwrap_or("downloaded_file");
 
         let save_path = tmp_path.join(file_name);
-        download_to_file(url, &save_path, auth, err)?;
+        download_to_file_with_limit(url, &save_path, &self.auth, self.limits.max_size_bytes, err)?;
 
-        Ok(Self {
+        Ok(VirtualDirectory {
             vdir_path,
             path: save_path,
             tmp_dir: Arc::new(Some(target_dir)),
         })
     }
 
+    /// Creates and returns a new temporary directory within `.weaver/vdir_cache`.
+    ///
+    /// The created directory and its contents are automatically deleted when dropped.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HomeDirNotFound`] if the user's home directory cannot be determined.
+    /// Returns [`Error::CacheDirNotCreated`] if the temporary directory cannot be created due to permission or filesystem errors.
+    fn create_tmp_repo() -> Result<TempDir, Error> {
+        let home = dirs::home_dir().ok_or(Error::HomeDirNotFound)?;
+        let cache_path = home.join(".weaver/vdir_cache");
+
+        create_dir_all(cache_path.as_path()).map_err(|e| Error::CacheDirNotCreated {
+            message: e.to_string(),
+        })?;
+
+        let tmp_dir = tempfile::Builder::new()
+            .prefix("repo")
+            .tempdir_in(cache_path.as_path())
+            .map_err(|e| Error::CacheDirNotCreated {
+                message: e.to_string(),
+            })?;
+        Ok(tmp_dir)
+    }
+}
+
+impl VirtualDirectory {
     /// Returns the local filesystem path to the resolved virtual directory content.
     #[must_use]
     pub fn path(&self) -> &Path {
@@ -1198,50 +1732,24 @@ impl VirtualDirectory {
     pub fn map_local_path<P: AsRef<Path>>(&self, entry_path: P) -> String {
         crate::map_relative_path(&self.vdir_path, &self.path, entry_path)
     }
-
-    /// Creates and returns a new temporary directory within `.weaver/vdir_cache`.
-    ///
-    /// The created directory and its contents are automatically deleted when dropped.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::HomeDirNotFound`] if the user's home directory cannot be determined.
-    /// Returns [`Error::CacheDirNotCreated`] if the temporary directory cannot be created due to permission or filesystem errors.
-    fn create_tmp_repo() -> Result<TempDir, Error> {
-        let home = dirs::home_dir().ok_or(Error::HomeDirNotFound)?;
-        let cache_path = home.join(".weaver/vdir_cache");
-
-        create_dir_all(cache_path.as_path()).map_err(|e| Error::CacheDirNotCreated {
-            message: e.to_string(),
-        })?;
-
-        let tmp_dir = tempfile::Builder::new()
-            .prefix("repo")
-            .tempdir_in(cache_path.as_path())
-            .map_err(|e| Error::CacheDirNotCreated {
-                message: e.to_string(),
-            })?;
-        Ok(tmp_dir)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::test::ServeStaticFiles;
-    use crate::vdir::{VirtualDirectory, VirtualDirectoryPath};
+    use crate::vdir::{VirtualDirectory, VirtualDirectoryLoader, VirtualDirectoryPath};
     use crate::Error::{GitError, InvalidVirtualDirectory};
     use std::path::{Path, PathBuf};
 
     #[test]
     fn test_optional_virtual_directory() {
-        assert!(VirtualDirectory::try_from_opt(None).unwrap().is_none());
+        let loader = VirtualDirectoryLoader::default();
+        assert!(loader.open_opt(None).unwrap().is_none());
 
         let vdir_path = VirtualDirectoryPath::LocalFolder {
             path: "path/to/registry".to_owned(),
         };
-        let vdir = VirtualDirectory::try_from_opt(Some(&vdir_path))
-            .unwrap()
-            .unwrap();
+        let vdir = loader.open_opt(Some(&vdir_path)).unwrap().unwrap();
 
         assert_eq!(vdir.path(), Path::new("path/to/registry"));
         assert_eq!(vdir.path_buf(), PathBuf::from("path/to/registry"));
@@ -1414,7 +1922,7 @@ mod tests {
         let vdir_path = VirtualDirectoryPath::LocalFolder {
             path: "../../crates/weaver_codegen_test/semconv_registry".to_owned(),
         };
-        let repo = VirtualDirectory::try_new(&vdir_path).unwrap();
+        let repo = VirtualDirectoryLoader::default().open(&vdir_path).unwrap();
         let repo_path = repo.path().to_path_buf();
         assert!(repo_path.exists());
         assert!(
@@ -1440,7 +1948,10 @@ mod tests {
         file_to_check: Option<&str>,
         auth: &crate::http_auth::HttpAuthResolver,
     ) {
-        let repo = VirtualDirectory::try_new_with_auth(&vdir_path, auth).unwrap();
+        let repo = VirtualDirectoryLoader::new()
+            .with_auth(auth.clone())
+            .open(&vdir_path)
+            .unwrap();
         let repo_path = repo.path().to_path_buf();
         // At this point, the repo should be cloned into a temporary directory.
         assert!(repo_path.exists());
@@ -1498,7 +2009,7 @@ mod tests {
             sub_folder: Some("model".to_owned()),
             refspec: Some(String::from("0000000000000000000000000000000000000000")),
         };
-        let repo = VirtualDirectory::try_new(&registry_path);
+        let repo = VirtualDirectoryLoader::default().open(&registry_path);
         assert!(matches!(repo, Err(GitError { repo_url, .. }) if repo_url == url));
     }
 
@@ -1512,7 +2023,7 @@ mod tests {
             sub_folder: Some("model".to_owned()),
             refspec: Some(String::from("invalid")),
         };
-        let repo = VirtualDirectory::try_new(&registry_path);
+        let repo = VirtualDirectoryLoader::default().open(&registry_path);
         assert!(repo.is_err());
         assert!(matches!(repo, Err(GitError { repo_url, .. }) if repo_url == url ));
     }
@@ -1568,7 +2079,7 @@ mod tests {
         let existing_file = output_dir.path().join("evil.yaml");
         write(&existing_file, b"existing content").unwrap();
 
-        let result = VirtualDirectory::unpack_zip(
+        let result = VirtualDirectoryLoader::unpack_zip(
             "inconsistent.zip",
             File::open(archive_path).unwrap(),
             output_dir.path(),
@@ -1634,8 +2145,9 @@ mod tests {
             .expect("failed to parse registry path");
 
         // No rule matches → no auth → server rejects.
-        let result =
-            VirtualDirectory::try_new_with_auth(&registry_path, &HttpAuthResolver::empty());
+        let result = VirtualDirectoryLoader::new()
+            .with_auth(HttpAuthResolver::empty())
+            .open(&registry_path);
         assert!(
             result.is_err(),
             "expected error when no auth resolver rule matches"
@@ -1722,7 +2234,9 @@ mod tests {
         let server = ServeStaticFiles::from("tests/test_data").expect("failed to start server");
         let url = server.relative_path_to_url("file_a.yaml");
         let vdir_path = VirtualDirectoryPath::RemoteFile { url };
-        let vdir = VirtualDirectory::try_new(&vdir_path).expect("failed to download remote file");
+        let vdir = VirtualDirectoryLoader::default()
+            .open(&vdir_path)
+            .expect("failed to download remote file");
         let content = std::fs::read_to_string(vdir.path()).expect("failed to read downloaded file");
         assert_eq!(content, "file: A");
     }
@@ -2072,7 +2586,9 @@ mod tests {
             _ = std::fs::remove_file(home.join(".weaver/vdir_cache/escaped.yaml"));
         }
 
-        let vdir = VirtualDirectory::try_new(&vdir_path).expect("failed to unpack archive");
+        let vdir = VirtualDirectoryLoader::default()
+            .open(&vdir_path)
+            .expect("failed to unpack archive");
         let unpacked_root = vdir.path();
 
         // The well-behaved file must exist.
@@ -2125,5 +2641,509 @@ mod tests {
                     .is_err(),
             "hardlink entry must be skipped"
         );
+    }
+
+    #[test]
+    fn test_zip_archive_enforces_uncompressed_byte_limit() {
+        use crate::Error::InvalidRegistryArchive;
+        use std::fs::File;
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+        use zip::{CompressionMethod, ZipWriter};
+
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let archive_path = tmp_dir.path().join("bounded.zip");
+        {
+            let file = File::create(&archive_path).unwrap();
+            let mut writer = ZipWriter::new(file);
+            let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+            writer.start_file("root/a.yaml", opts).unwrap();
+            writer.write_all(&[b'a'; 64]).unwrap();
+            writer.start_file("root/b.yaml", opts).unwrap();
+            writer.write_all(&[b'b'; 64]).unwrap();
+            _ = writer.finish().unwrap();
+        }
+
+        // Exact limit succeeds.
+        let out_ok = tempfile::tempdir().unwrap();
+        VirtualDirectoryLoader::unpack_zip_with_limits(
+            "bounded.zip",
+            File::open(&archive_path).unwrap(),
+            out_ok.path(),
+            None,
+            Some(10),
+            Some(128),
+        )
+        .expect("exact byte limit should succeed");
+        assert!(out_ok.path().join("a.yaml").exists());
+        assert!(out_ok.path().join("b.yaml").exists());
+
+        // Unlimited mode (`None`) succeeds without byte or entry cap.
+        let out_unlimited = tempfile::tempdir().unwrap();
+        VirtualDirectoryLoader::unpack_zip_with_limits(
+            "bounded.zip",
+            File::open(&archive_path).unwrap(),
+            out_unlimited.path(),
+            None,
+            None,
+            None,
+        )
+        .expect("unlimited zip extraction should succeed");
+        assert!(out_unlimited.path().join("a.yaml").exists());
+        assert!(out_unlimited.path().join("b.yaml").exists());
+
+        // One byte under fails with actionable hint.
+        let out_err = tempfile::tempdir().unwrap();
+        let err = VirtualDirectoryLoader::unpack_zip_with_limits(
+            "bounded.zip",
+            File::open(&archive_path).unwrap(),
+            out_err.path(),
+            None,
+            Some(10),
+            Some(127),
+        )
+        .expect_err("exceeding byte limit should fail");
+        assert!(
+            matches!(&err, InvalidRegistryArchive { error, .. } if error.contains("uncompressed size limit") && error.contains("--vdir-max-size")),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn test_zip_archive_enforces_file_count_limit() {
+        use crate::Error::InvalidRegistryArchive;
+        use std::fs::File;
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+        use zip::ZipWriter;
+
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let archive_path = tmp_dir.path().join("many.zip");
+        {
+            let file = File::create(&archive_path).unwrap();
+            let mut writer = ZipWriter::new(file);
+            for i in 0..3 {
+                writer
+                    .start_file(format!("root/f{i}.yaml"), SimpleFileOptions::default())
+                    .unwrap();
+                writer.write_all(b"k: v\n").unwrap();
+            }
+            _ = writer.finish().unwrap();
+        }
+
+        let out_ok = tempfile::tempdir().unwrap();
+        VirtualDirectoryLoader::unpack_zip_with_limits(
+            "many.zip",
+            File::open(&archive_path).unwrap(),
+            out_ok.path(),
+            None,
+            Some(3),
+            Some(1024),
+        )
+        .expect("exact entry count limit should succeed");
+
+        let out_unlimited = tempfile::tempdir().unwrap();
+        VirtualDirectoryLoader::unpack_zip_with_limits(
+            "many.zip",
+            File::open(&archive_path).unwrap(),
+            out_unlimited.path(),
+            None,
+            None,
+            None,
+        )
+        .expect("unlimited entry count should succeed");
+
+        let out_err = tempfile::tempdir().unwrap();
+        let err = VirtualDirectoryLoader::unpack_zip_with_limits(
+            "many.zip",
+            File::open(&archive_path).unwrap(),
+            out_err.path(),
+            None,
+            Some(2),
+            Some(1024),
+        )
+        .expect_err("exceeding entry count limit should fail");
+        assert!(
+            matches!(&err, InvalidRegistryArchive { error, .. } if error.contains("maximum entry count") && error.contains("--vdir-max-archive-files")),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn test_tar_gz_enforces_uncompressed_byte_limit() {
+        use crate::Error::InvalidRegistryArchive;
+        use flate2::write::GzEncoder;
+        use flate2::Compression;
+        use std::fs::File;
+
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let archive_path = tmp_dir.path().join("bounded.tar.gz");
+        {
+            let file = File::create(&archive_path).unwrap();
+            let enc = GzEncoder::new(file, Compression::default());
+            let mut builder = tar::Builder::new(enc);
+            let data = vec![b'x'; 2048];
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            builder
+                .append_data(&mut header, "root/big.yaml", data.as_slice())
+                .unwrap();
+            builder.finish().unwrap();
+        }
+
+        // Exact tar stream size (512 header + 2048 data + 1024 EOF = 3584 bytes) succeeds.
+        let out_ok = tempfile::tempdir().unwrap();
+        VirtualDirectoryLoader::unpack_tar_gz_with_limits(
+            "bounded.tar.gz",
+            File::open(&archive_path).unwrap(),
+            out_ok.path(),
+            None,
+            Some(10),
+            Some(3584),
+        )
+        .expect("exact tar stream byte limit should succeed");
+        assert!(out_ok.path().join("big.yaml").exists());
+
+        // Unlimited mode (`None`) succeeds.
+        let out_unlimited = tempfile::tempdir().unwrap();
+        VirtualDirectoryLoader::unpack_tar_gz_with_limits(
+            "bounded.tar.gz",
+            File::open(&archive_path).unwrap(),
+            out_unlimited.path(),
+            None,
+            None,
+            None,
+        )
+        .expect("unlimited tar.gz extraction should succeed");
+        assert!(out_unlimited.path().join("big.yaml").exists());
+
+        // Tighter limit rejects via BoundedReader when tar headers + payload exceed limit.
+        let out_err = tempfile::tempdir().unwrap();
+        let err = VirtualDirectoryLoader::unpack_tar_gz_with_limits(
+            "bounded.tar.gz",
+            File::open(&archive_path).unwrap(),
+            out_err.path(),
+            None,
+            Some(10),
+            Some(2048),
+        )
+        .expect_err("exceeding tar stream byte limit should fail");
+        assert!(
+            matches!(&err, InvalidRegistryArchive { error, .. } if error.contains("uncompressed size limit") && error.contains("--vdir-max-size")),
+            "unexpected error: {err:?}"
+        );
+
+        // Even tighter limit triggers the upfront entry size check before writing.
+        let out_fast_fail = tempfile::tempdir().unwrap();
+        let err_fast = VirtualDirectoryLoader::unpack_tar_gz_with_limits(
+            "bounded.tar.gz",
+            File::open(&archive_path).unwrap(),
+            out_fast_fail.path(),
+            None,
+            Some(10),
+            Some(1024),
+        )
+        .expect_err("entry larger than limit should fail");
+        assert!(
+            matches!(&err_fast, InvalidRegistryArchive { error, .. } if error.contains("uncompressed size limit") && error.contains("--vdir-max-size")),
+            "unexpected error: {err_fast:?}"
+        );
+        assert!(!out_fast_fail.path().join("big.yaml").exists());
+    }
+
+    #[test]
+    fn test_tar_gz_enforces_file_count_limit() {
+        use crate::Error::InvalidRegistryArchive;
+        use flate2::write::GzEncoder;
+        use flate2::Compression;
+        use std::fs::File;
+
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let archive_path = tmp_dir.path().join("many.tar.gz");
+        {
+            let file = File::create(&archive_path).unwrap();
+            let enc = GzEncoder::new(file, Compression::default());
+            let mut builder = tar::Builder::new(enc);
+            for i in 0..3 {
+                let data = b"k: v\n";
+                let mut header = tar::Header::new_gnu();
+                header.set_size(data.len() as u64);
+                header.set_mode(0o644);
+                header.set_cksum();
+                builder
+                    .append_data(&mut header, format!("root/f{i}.yaml"), &data[..])
+                    .unwrap();
+            }
+            builder.finish().unwrap();
+        }
+
+        let out_ok = tempfile::tempdir().unwrap();
+        VirtualDirectoryLoader::unpack_tar_gz_with_limits(
+            "many.tar.gz",
+            File::open(&archive_path).unwrap(),
+            out_ok.path(),
+            None,
+            Some(3),
+            Some(64 * 1024),
+        )
+        .expect("exact entry count limit should succeed");
+
+        let out_unlimited = tempfile::tempdir().unwrap();
+        VirtualDirectoryLoader::unpack_tar_gz_with_limits(
+            "many.tar.gz",
+            File::open(&archive_path).unwrap(),
+            out_unlimited.path(),
+            None,
+            None,
+            None,
+        )
+        .expect("unlimited tar.gz entry count should succeed");
+
+        let out_err = tempfile::tempdir().unwrap();
+        let err = VirtualDirectoryLoader::unpack_tar_gz_with_limits(
+            "many.tar.gz",
+            File::open(&archive_path).unwrap(),
+            out_err.path(),
+            None,
+            Some(2),
+            Some(64 * 1024),
+        )
+        .expect_err("exceeding entry count limit should fail");
+        assert!(
+            matches!(&err, InvalidRegistryArchive { error, .. } if error.contains("maximum entry count") && error.contains("--vdir-max-archive-files")),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn test_http_download_enforces_size_limit_with_content_length_and_chunked() {
+        use super::download_to_file_with_limit;
+        use crate::http_auth::HttpAuthResolver;
+        use crate::Error::RemoteFileDownloadFailed;
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
+        let port = listener.local_addr().unwrap().port();
+        let handle = thread::spawn(move || {
+            for stream in listener.incoming().take(6) {
+                let mut stream = stream.expect("accept");
+                let mut buf = [0u8; 1024];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                if req.starts_with("GET /fixed ") {
+                    let body = b"0123456789abcdef"; // 16 bytes
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    stream.write_all(resp.as_bytes()).unwrap();
+                    stream.write_all(body).unwrap();
+                } else {
+                    // Chunked response with no Content-Length (16 bytes total).
+                    let resp = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n\
+                                8\r\n01234567\r\n8\r\n89abcdef\r\n0\r\n\r\n";
+                    stream.write_all(resp.as_bytes()).unwrap();
+                }
+            }
+        });
+
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let auth = HttpAuthResolver::empty();
+        let make_err = |url: &str| {
+            let u = url.to_owned();
+            move |error: String| RemoteFileDownloadFailed {
+                url: u.clone(),
+                error,
+            }
+        };
+
+        // 1. Fixed Content-Length at exact limit succeeds.
+        let fixed_url = format!("http://127.0.0.1:{port}/fixed");
+        let fixed_ok = tmp_dir.path().join("fixed_ok.bin");
+        download_to_file_with_limit(&fixed_url, &fixed_ok, &auth, Some(16), make_err(&fixed_url))
+            .expect("exact Content-Length limit should succeed");
+        assert_eq!(std::fs::read(&fixed_ok).unwrap(), b"0123456789abcdef");
+
+        // 2. Fixed Content-Length exceeding limit fails fast before creating file.
+        let fixed_err = tmp_dir.path().join("fixed_err.bin");
+        let err = download_to_file_with_limit(
+            &fixed_url,
+            &fixed_err,
+            &auth,
+            Some(15),
+            make_err(&fixed_url),
+        )
+        .expect_err("Content-Length exceeding limit should fail");
+        assert!(
+            matches!(&err, RemoteFileDownloadFailed { error, .. } if error.contains("exceeds maximum allowed") && error.contains("--vdir-max-size")),
+            "unexpected error: {err:?}"
+        );
+        assert!(!fixed_err.exists());
+
+        // 3. Fixed Content-Length with unlimited (`None`) succeeds.
+        let fixed_unlimited = tmp_dir.path().join("fixed_unlimited.bin");
+        download_to_file_with_limit(
+            &fixed_url,
+            &fixed_unlimited,
+            &auth,
+            None,
+            make_err(&fixed_url),
+        )
+        .expect("unlimited Content-Length download should succeed");
+        assert_eq!(
+            std::fs::read(&fixed_unlimited).unwrap(),
+            b"0123456789abcdef"
+        );
+
+        // 4. Chunked body at exact limit succeeds.
+        let chunked_url = format!("http://127.0.0.1:{port}/chunked");
+        let chunked_ok = tmp_dir.path().join("chunked_ok.bin");
+        download_to_file_with_limit(
+            &chunked_url,
+            &chunked_ok,
+            &auth,
+            Some(16),
+            make_err(&chunked_url),
+        )
+        .expect("exact chunked limit should succeed");
+        assert_eq!(std::fs::read(&chunked_ok).unwrap(), b"0123456789abcdef");
+
+        // 5. Chunked body exceeding limit fails and cleans up partial file.
+        let chunked_err = tmp_dir.path().join("chunked_err.bin");
+        let err = download_to_file_with_limit(
+            &chunked_url,
+            &chunked_err,
+            &auth,
+            Some(15),
+            make_err(&chunked_url),
+        )
+        .expect_err("chunked body exceeding limit should fail");
+        assert!(
+            matches!(&err, RemoteFileDownloadFailed { error, .. } if error.contains("exceeds maximum allowed") && error.contains("--vdir-max-size")),
+            "unexpected error: {err:?}"
+        );
+        assert!(!chunked_err.exists());
+
+        // 6. Chunked body with unlimited (`None`) succeeds.
+        let chunked_unlimited = tmp_dir.path().join("chunked_unlimited.bin");
+        download_to_file_with_limit(
+            &chunked_url,
+            &chunked_unlimited,
+            &auth,
+            None,
+            make_err(&chunked_url),
+        )
+        .expect("unlimited chunked download should succeed");
+        assert_eq!(
+            std::fs::read(&chunked_unlimited).unwrap(),
+            b"0123456789abcdef"
+        );
+
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn test_limit_types_and_unified_vdir_limits() {
+        use super::{
+            ArchiveFileLimit, ByteSizeLimit, VdirLimits, VirtualDirectoryLoader,
+            DEFAULT_MAX_ARCHIVE_FILES, DEFAULT_MAX_VDIR_SIZE_BYTES,
+        };
+        use crate::http_auth::HttpAuthResolver;
+
+        let defaults = VdirLimits::default();
+        assert_eq!(defaults.max_size_bytes, Some(DEFAULT_MAX_VDIR_SIZE_BYTES));
+        assert_eq!(defaults.max_archive_files, Some(DEFAULT_MAX_ARCHIVE_FILES));
+
+        // ByteSizeLimit parsing
+        assert_eq!(
+            "512".parse::<ByteSizeLimit>().unwrap().as_bytes(),
+            Some(512)
+        );
+        assert_eq!(
+            "512MiB".parse::<ByteSizeLimit>().unwrap().as_bytes(),
+            Some(512 * 1024 * 1024)
+        );
+        assert_eq!(
+            "2GiB".parse::<ByteSizeLimit>().unwrap().as_bytes(),
+            Some(2 * 1024 * 1024 * 1024)
+        );
+        assert_eq!(
+            "10MB".parse::<ByteSizeLimit>().unwrap().as_bytes(),
+            Some(10_000_000)
+        );
+        assert_eq!(
+            "unlimited".parse::<ByteSizeLimit>().unwrap().as_bytes(),
+            None
+        );
+        assert_eq!(
+            "UNLIMITED".parse::<ByteSizeLimit>().unwrap().as_bytes(),
+            None
+        );
+        assert_eq!("none".parse::<ByteSizeLimit>().unwrap().as_bytes(), None);
+        assert_eq!("0".parse::<ByteSizeLimit>().unwrap().as_bytes(), None);
+        assert_eq!("0MiB".parse::<ByteSizeLimit>().unwrap().as_bytes(), None);
+        assert!("invalid".parse::<ByteSizeLimit>().is_err());
+        assert!("10XB".parse::<ByteSizeLimit>().is_err());
+        assert!("-1".parse::<ByteSizeLimit>().is_err());
+
+        // ArchiveFileLimit parsing
+        assert_eq!(
+            "50000".parse::<ArchiveFileLimit>().unwrap().as_count(),
+            Some(50_000)
+        );
+        assert_eq!(
+            "unlimited".parse::<ArchiveFileLimit>().unwrap().as_count(),
+            None
+        );
+        assert_eq!("NONE".parse::<ArchiveFileLimit>().unwrap().as_count(), None);
+        assert_eq!("0".parse::<ArchiveFileLimit>().unwrap().as_count(), None);
+        assert!("abc".parse::<ArchiveFileLimit>().is_err());
+        assert!("-5".parse::<ArchiveFileLimit>().is_err());
+
+        // Verify unified size limit enforces both HTTP download and archive extraction.
+        let server = ServeStaticFiles::from("tests/test_data").unwrap();
+        let remote_zip: VirtualDirectoryPath = format!(
+            "{}[model]",
+            server.relative_path_to_url("semconv_registry_v1.26.0.zip")
+        )
+        .parse()
+        .unwrap();
+        let too_small = VdirLimits {
+            max_size_bytes: Some(1024),
+            max_archive_files: Some(50_000),
+        };
+        let small_loader = VirtualDirectoryLoader::new().with_limits(too_small);
+        assert_eq!(small_loader.limits(), too_small);
+        assert!(small_loader.open(&remote_zip).is_err());
+        assert!(small_loader.open_opt(None).unwrap().is_none());
+        assert!(small_loader.open_opt(Some(&remote_zip)).is_err());
+
+        let unlimited = VdirLimits {
+            max_size_bytes: None,
+            max_archive_files: None,
+        };
+        let unlimited_loader = VirtualDirectoryLoader::new()
+            .with_auth(HttpAuthResolver::empty())
+            .with_limits(unlimited);
+        assert_eq!(unlimited_loader.limits(), unlimited);
+        assert!(unlimited_loader.open(&remote_zip).is_ok());
+        assert!(unlimited_loader
+            .open_opt(Some(&remote_zip))
+            .unwrap()
+            .is_some());
+
+        // Custom file count limit through VirtualDirectoryLoader
+        let too_few_files = VdirLimits {
+            max_size_bytes: None,
+            max_archive_files: Some(1),
+        };
+        assert!(VirtualDirectoryLoader::new()
+            .with_limits(too_few_files)
+            .open(&remote_zip)
+            .is_err());
     }
 }
