@@ -12,7 +12,7 @@ use crate::error::Error;
 use jaq_core::{
     data,
     load::{self, parse::Def, Arena, File, Import, Loader},
-    val::unwrap_valr,
+    val::{ValR, ValX},
     Ctx, Vars,
 };
 use jaq_json::Val;
@@ -37,6 +37,13 @@ fn serde_to_val(v: serde_json::Value) -> Result<Val, Error> {
 
 fn val_to_serde(v: Val) -> serde_json::Value {
     serde_json::from_str(&v.to_string()).unwrap_or(serde_json::Value::Null)
+}
+
+fn unwrap_filter_result(result: ValX<'_, Val>) -> ValR<Val> {
+    result.map_err(|exn| {
+        exn.get_err()
+            .unwrap_or_else(|_| jaq_core::Error::str("halt is not supported"))
+    })
 }
 
 fn prepare_jq_context(
@@ -172,7 +179,11 @@ pub fn execute_jq_input(
     // Bundle Results
     let mut errs = Vec::new();
     let mut values = Vec::new();
-    for r in filter.id.run((ctx, input.0.clone())).map(unwrap_valr) {
+    for r in filter
+        .id
+        .run((ctx, input.0.clone()))
+        .map(unwrap_filter_result)
+    {
         match r {
             Ok(v) => values.push(val_to_serde(v)),
             Err(e) => errs.push(e),
@@ -778,6 +789,27 @@ mod tests {
         assert_eq!(
             execute_jq(&json!({"k": "v"}), "debug", &params).expect("debug should work"),
             json!({"k": "v"})
+        );
+    }
+
+    #[test]
+    fn test_unwrap_filter_result_maps_halt_to_error() {
+        let input_val = super::serde_to_val(json!(42)).expect("valid val");
+        let ok = super::unwrap_filter_result(Ok(input_val.clone()));
+        assert_eq!(ok.expect("ok value"), input_val);
+
+        let err =
+            super::unwrap_filter_result(Err(jaq_core::Exn::from(jaq_core::Error::str("boom"))));
+        assert_eq!(
+            err.expect_err("error exn should remain Err").to_string(),
+            "\"boom\""
+        );
+
+        let halt = super::unwrap_filter_result(Err(jaq_core::Exn::halt(5)));
+        assert_eq!(
+            halt.expect_err("halt exn should map to error without exiting")
+                .to_string(),
+            "\"halt is not supported\""
         );
     }
 }
