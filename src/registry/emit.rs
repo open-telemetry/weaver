@@ -12,7 +12,7 @@ use weaver_emit::{emit, ExporterConfig, RegistryVersion};
 use crate::registry::{load_config, PolicyArgs, RegistryArgs};
 use crate::weaver::WeaverEngine;
 use crate::{DiagnosticArgs, ExitDirectives};
-use weaver_common::http_auth::HttpAuthResolver;
+use weaver_common::vdir::VirtualDirectoryLoader;
 use weaver_config::{WeaverCommand, WeaverConfig};
 use weaver_macros::weaver_command;
 
@@ -52,7 +52,7 @@ pub struct RegistryEmitArgs {
 pub(crate) fn command(
     args: &RegistryEmitArgs,
     cfg: Option<&WeaverConfig>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
     info!("Weaver Registry Emit");
@@ -71,7 +71,7 @@ pub(crate) fn command(
         &cmd_config.registry,
         &cmd_config.policy,
         &cmd_config.resolve,
-        auth,
+        vdir_loader,
     );
     let resolved = weaver.load_and_resolve_main(&mut diag_msgs)?;
     match resolved {
@@ -131,6 +131,8 @@ mod tests {
             future: false,
             allow_git_credentials: false,
             config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Emit(RegistryEmitArgs {
                     registry: RegistryArgs {
