@@ -25,11 +25,12 @@ use check::RegistryCheckArgs;
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
 use weaver_common::http_auth::HttpAuthResolver;
 use weaver_common::log_warn;
-use weaver_common::vdir::VirtualDirectoryPath;
+use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_config::{
     CliOverrides, CommandConfig, EffectivePolicyConfig, EffectiveRegistryConfig,
     EffectiveResolveConfig,
 };
+use weaver_live_check::advice::AdvicePolicySource;
 
 mod check;
 mod diff;
@@ -86,6 +87,14 @@ pub enum Error {
     #[error("Matcher `{id}` applied to no samples.")]
     #[diagnostic(severity(warning))]
     MatcherNeverFired { id: String },
+
+    /// The registry coverage is below `coverage.fail_below`.
+    #[error("Registry coverage {coverage:.3} is below {threshold}. Not seen: {unseen}")]
+    CoverageBelowThreshold {
+        coverage: f32,
+        threshold: f32,
+        unseen: String,
+    },
 
     /// Configuration error (loading or parsing `.weaver.toml`)
     #[error("{error}")]
@@ -424,67 +433,91 @@ pub(crate) fn apply_template_config(
 /// Manage a semantic convention registry and return the exit code.
 ///
 /// The dispatcher in `main.rs` loads `.weaver.toml` (via the global
-/// `--config` flag or cwd discovery) and the [`HttpAuthResolver`]; both are
+/// `--config` flag or cwd discovery) and the [`VirtualDirectoryLoader`]; both are
 /// threaded into every subcommand here.
 pub fn semconv_registry(
     command: &RegistryCommand,
     cfg: Option<&weaver_config::WeaverConfig>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> CmdResult {
     match &command.command {
         RegistrySubCommand::Check(args) => CmdResult::new(
-            check::command(args, cfg, auth),
+            check::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Generate(args) => CmdResult::new(
-            generate::command(args, cfg, auth),
+            generate::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Stats(args) => CmdResult::new(
-            stats::command(args, cfg, auth),
+            stats::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Resolve(args) => CmdResult::new(
-            resolve::command(args, cfg, auth),
+            resolve::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Search(args) => CmdResult::new(
-            search::command(args, cfg, auth),
+            search::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::UpdateMarkdown(args) => CmdResult::new(
-            update_markdown::command(args, cfg, auth),
+            update_markdown::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::JsonSchema(args) => CmdResult::new(
-            json_schema::command(args, cfg, auth),
+            json_schema::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Diff(args) => CmdResult::new(
-            diff::command(args, cfg, auth),
+            diff::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::LiveCheck(args) => CmdResult::new(
-            live_check::command(args, cfg, auth),
+            live_check::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Emit(args) => CmdResult::new(
-            emit::command(args, cfg, auth),
+            emit::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Mcp(args) => CmdResult::new(
-            mcp::command(args, cfg, auth),
+            mcp::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Infer(args) => CmdResult::new(
-            infer::command(args, cfg, auth),
+            infer::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Package(args) => CmdResult::new(
-            package::command(args, cfg, auth),
+            package::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
     }
+}
+
+/// Resolves `--advice-policies` values to policy sources. The returned virtual
+/// directories own the files the sources point to.
+pub(crate) fn resolve_advice_policies(
+    paths: &[VirtualDirectoryPath],
+    vdir_loader: &VirtualDirectoryLoader,
+) -> Result<(Vec<AdvicePolicySource>, Vec<VirtualDirectory>), DiagnosticMessages> {
+    let mut dirs = Vec::with_capacity(paths.len());
+    let sources = paths
+        .iter()
+        .map(|path| {
+            if let Some(builtin) = AdvicePolicySource::builtin(&path.to_string())? {
+                return Ok(builtin);
+            }
+            let dir = vdir_loader
+                .open(path)
+                .map_err(DiagnosticMessages::from_error)?;
+            let source = AdvicePolicySource::Path(dir.path_buf());
+            dirs.push(dir);
+            Ok(source)
+        })
+        .collect::<Result<Vec<_>, DiagnosticMessages>>()?;
+    Ok((sources, dirs))
 }
 
 #[cfg(test)]

@@ -181,11 +181,11 @@ fn run_command(cli: &Cli) -> ExitDirectives {
         }
     };
     let cfg = weaver_config.as_ref();
-    let auth = registry::auth_resolver_from_config(cfg);
+    let vdir_loader = resolve_vdir_loader(cli, cfg);
     let cmd_result = match &cli.command {
-        Some(Commands::Registry(params)) => semconv_registry(params, cfg, &auth),
+        Some(Commands::Registry(params)) => semconv_registry(params, cfg, &vdir_loader),
         Some(Commands::Diagnostic(params)) => diagnostic::diagnostic(params),
-        Some(Commands::Serve(params)) => serve::command(params, cfg, &auth),
+        Some(Commands::Serve(params)) => serve::command(params, cfg, &vdir_loader),
         Some(Commands::Completion(completions)) => {
             if let Err(e) = generate_completion(&completions.shell, &completions.completion_file) {
                 log_error(&e);
@@ -281,6 +281,37 @@ fn process_diagnostics(cmd_result: CmdResult) -> ExitDirectives {
     exit_directives
 }
 
+fn resolve_vdir_loader(
+    cli: &Cli,
+    cfg: Option<&weaver_config::WeaverConfig>,
+) -> weaver_common::vdir::VirtualDirectoryLoader {
+    weaver_common::vdir::VirtualDirectoryLoader::new()
+        .with_auth(registry::auth_resolver_from_config(cfg))
+        .with_limits(resolve_vdir_limits(cli, cfg))
+}
+
+fn resolve_vdir_limits(
+    cli: &Cli,
+    cfg: Option<&weaver_config::WeaverConfig>,
+) -> weaver_common::vdir::VdirLimits {
+    let mut limits = weaver_common::vdir::VdirLimits::default();
+    if let Some(wc) = cfg {
+        if let Some(max_size) = wc.vdir.max_size {
+            limits.max_size_bytes = max_size.as_bytes();
+        }
+        if let Some(max_files) = wc.vdir.max_archive_files {
+            limits.max_archive_files = max_files.as_count();
+        }
+    }
+    if let Some(max_size) = cli.vdir_max_size {
+        limits.max_size_bytes = max_size.as_bytes();
+    }
+    if let Some(max_files) = cli.vdir_max_archive_files {
+        limits.max_archive_files = max_files.as_count();
+    }
+    limits
+}
+
 fn generate_completion(shell: &Shell, output_file: &Option<PathBuf>) -> Result<(), String> {
     let mut app = Cli::command();
     let bin_name = app.get_name().to_owned();
@@ -295,4 +326,46 @@ fn generate_completion(shell: &Shell, output_file: &Option<PathBuf>) -> Result<(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+    use weaver_common::vdir::{DEFAULT_MAX_ARCHIVE_FILES, DEFAULT_MAX_VDIR_SIZE_BYTES};
+
+    #[test]
+    fn test_cli_parses_vdir_limits_and_layers_over_config() {
+        let cli_default = Cli::try_parse_from(["weaver", "registry", "check"]).unwrap();
+        assert_eq!(cli_default.vdir_max_size, None);
+        assert_eq!(cli_default.vdir_max_archive_files, None);
+
+        let limits = resolve_vdir_limits(&cli_default, None);
+        assert_eq!(limits.max_size_bytes, Some(DEFAULT_MAX_VDIR_SIZE_BYTES));
+        assert_eq!(limits.max_archive_files, Some(DEFAULT_MAX_ARCHIVE_FILES));
+
+        let mut cfg = weaver_config::WeaverConfig::default();
+        cfg.vdir.max_size = Some("1GiB".parse().unwrap());
+        cfg.vdir.max_archive_files = Some("unlimited".parse().unwrap());
+        let layered = resolve_vdir_limits(&cli_default, Some(&cfg));
+        assert_eq!(layered.max_size_bytes, Some(1024 * 1024 * 1024));
+        assert_eq!(layered.max_archive_files, None);
+
+        let cli_override = Cli::try_parse_from([
+            "weaver",
+            "--vdir-max-size",
+            "unlimited",
+            "--vdir-max-archive-files",
+            "123",
+            "registry",
+            "check",
+        ])
+        .unwrap();
+        let overridden = resolve_vdir_limits(&cli_override, Some(&cfg));
+        assert_eq!(overridden.max_size_bytes, None);
+        assert_eq!(overridden.max_archive_files, Some(123));
+
+        let loader = resolve_vdir_loader(&cli_override, Some(&cfg));
+        assert_eq!(loader.limits(), overridden);
+    }
 }

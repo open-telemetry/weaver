@@ -12,12 +12,17 @@ use crate::error::Error;
 use jaq_core::{
     data,
     load::{self, parse::Def, Arena, File, Import, Loader},
-    val::unwrap_valr,
+    val::{ValR, ValX},
     Ctx, Vars,
 };
 use jaq_json::Val;
+use serde::Serialize;
 
 type JqFileType = PathBuf;
+
+/// Builtins omitted from `jaq_std` so filter evaluation remains hermetic and
+/// cannot inspect host environment variables or trigger abrupt halt exceptions.
+const BLOCKED_STD_BUILTINS: &[&str] = &["env", "halt", "halt_error"];
 
 fn semconv_prelude() -> impl Iterator<Item = Def<&'static str>> {
     load::parse(crate::SEMCONV_JQ, |p| p.defs())
@@ -34,6 +39,13 @@ fn val_to_serde(v: Val) -> serde_json::Value {
     serde_json::from_str(&v.to_string()).unwrap_or(serde_json::Value::Null)
 }
 
+fn unwrap_filter_result(result: ValX<'_, Val>) -> ValR<Val> {
+    result.map_err(|exn| {
+        exn.get_err()
+            .unwrap_or_else(|_| jaq_core::Error::str("halt is not supported"))
+    })
+}
+
 fn prepare_jq_context(
     params: &BTreeMap<String, serde_json::Value>,
 ) -> Result<(Vec<String>, Vec<Val>), Error> {
@@ -42,6 +54,21 @@ fn prepare_jq_context(
         .map(|(k, v)| Ok((format!("${k}"), serde_to_val(v.clone())?)))
         .collect::<Result<Vec<_>, _>>()
         .map(|pairs: Vec<_>| pairs.into_iter().unzip())
+}
+
+/// A JSON value converted to jq's representation once, so many filters can
+/// run on it without converting it again. Cloning is cheap.
+#[derive(Clone)]
+pub struct JqInput(Val);
+
+impl JqInput {
+    /// Converts a serializable value to jq input.
+    pub fn new<T: Serialize>(value: &T) -> Result<Self, Error> {
+        let json = serde_json::to_value(value).map_err(|e| Error::ContextSerializationFailed {
+            error: e.to_string(),
+        })?;
+        serde_to_val(json).map(Self)
+    }
 }
 
 /// This is our single entry point for calling into the jaq library to run jq filters.
@@ -69,8 +96,23 @@ pub fn execute_jq_with_modules(
     module_base: &Path,
     modules: &[PathBuf],
 ) -> Result<serde_json::Value, Error> {
+    let input = JqInput(serde_to_val(input.clone())?);
+    execute_jq_input(&input, filter_expr, params, module_base, modules)
+}
+
+/// Same as [`execute_jq_with_modules`], for input already converted with [`JqInput::new`].
+pub fn execute_jq_input(
+    input: &JqInput,
+    filter_expr: &str,
+    params: &BTreeMap<String, serde_json::Value>,
+    module_base: &Path,
+    modules: &[PathBuf],
+) -> Result<serde_json::Value, Error> {
     if log::log_enabled!(log::Level::Trace) {
-        log::trace!("Executing JQ filter: {filter_expr} with params {params:#?}, input {input:#?}");
+        log::trace!(
+            "Executing JQ filter: {filter_expr} with params {params:#?}, input {}",
+            input.0
+        );
     } else if log::log_enabled!(log::Level::Debug) {
         log::debug!("Executing JQ filter: {filter_expr} with params {params:#?}");
     }
@@ -79,7 +121,7 @@ pub fn execute_jq_with_modules(
     let main_path = PathBuf::new();
     let loader = Loader::new(
         jaq_core::defs()
-            .chain(jaq_std::defs())
+            .chain(jaq_std::defs().filter(|def| !BLOCKED_STD_BUILTINS.contains(&def.name)))
             .chain(jaq_json::defs())
             .chain(semconv_prelude()),
     )
@@ -120,7 +162,7 @@ pub fn execute_jq_with_modules(
 
     let (names, values) = prepare_jq_context(params)?;
     let funs = jaq_core::funs()
-        .chain(jaq_std::funs())
+        .chain(jaq_std::funs().filter(|(name, _, _)| !BLOCKED_STD_BUILTINS.contains(name)))
         .chain(jaq_json::funs());
     #[allow(clippy::map_identity)]
     let filter = jaq_core::Compiler::default()
@@ -139,8 +181,8 @@ pub fn execute_jq_with_modules(
     let mut values = Vec::new();
     for r in filter
         .id
-        .run((ctx, serde_to_val(input.clone())?))
-        .map(unwrap_valr)
+        .run((ctx, input.0.clone()))
+        .map(unwrap_filter_result)
     {
         match r {
             Ok(v) => values.push(val_to_serde(v)),
@@ -410,7 +452,24 @@ mod tests {
     use serde_json::json;
     use std::{collections::BTreeMap, fs};
 
-    use super::{execute_jq, execute_jq_with_modules};
+    use super::{execute_jq, execute_jq_input, execute_jq_with_modules, JqInput};
+
+    #[test]
+    fn updating_filter_leaves_reused_input_unchanged() {
+        let original = json!({"x": 1, "y": [1]});
+        let input = JqInput::new(&original).unwrap();
+        let run = |filter| execute_jq_input(&input, filter, &BTreeMap::new(), ".".as_ref(), &[]);
+
+        assert_eq!(
+            run(".x = 2 | .y += [2]").unwrap(),
+            json!({"x": 2, "y": [1, 2]})
+        );
+        assert_eq!(run(".").unwrap(), original);
+        assert_eq!(
+            run(".").unwrap(),
+            execute_jq(&original, ".", &BTreeMap::new()).unwrap()
+        );
+    }
 
     #[test]
     fn default_jq_execution_is_unchanged() {
@@ -685,5 +744,72 @@ mod tests {
         let input = json!({});
         let values = BTreeMap::new();
         let _ = execute_jq(&input, "00.0", &values);
+    }
+
+    #[test]
+    fn test_hermetic_eval_rejects_env_halt_and_halt_error() {
+        let input = json!({"a": 1});
+        let params = BTreeMap::new();
+
+        for expr in ["env", "halt", "halt(1)", "halt_error", "halt_error(1)"] {
+            let err = execute_jq(&input, expr, &params)
+                .expect_err(&format!("{expr} should be rejected in hermetic jq mode"));
+            let msg = format!("{err}");
+            assert!(
+                msg.contains("undefined filter"),
+                "expected undefined filter error for `{expr}`, got: {msg}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_safe_stdlib_builtins_remain_available() {
+        let params = BTreeMap::new();
+
+        assert_eq!(
+            execute_jq(&json!([1, 2, 3]), "map(. + 1) | length", &params)
+                .expect("map and length should work"),
+            json!(3)
+        );
+        assert_eq!(
+            execute_jq(&json!("weaver"), "@base64", &params).expect("@base64 should work"),
+            json!("d2VhdmVy")
+        );
+        assert_eq!(
+            execute_jq(&json!("otel-123"), "test(\"^otel-[0-9]+$\")", &params)
+                .expect("regex test should work"),
+            json!(true)
+        );
+        assert_eq!(
+            execute_jq(&json!(3.7), "floor", &params).expect("floor should work"),
+            json!(3)
+        );
+        let now_val = execute_jq(&json!(null), "now", &params).expect("now should work");
+        assert!(now_val.as_f64().is_some_and(|ts| ts > 0.0));
+        assert_eq!(
+            execute_jq(&json!({"k": "v"}), "debug", &params).expect("debug should work"),
+            json!({"k": "v"})
+        );
+    }
+
+    #[test]
+    fn test_unwrap_filter_result_maps_halt_to_error() {
+        let input_val = super::serde_to_val(json!(42)).expect("valid val");
+        let ok = super::unwrap_filter_result(Ok(input_val.clone()));
+        assert_eq!(ok.expect("ok value"), input_val);
+
+        let err =
+            super::unwrap_filter_result(Err(jaq_core::Exn::from(jaq_core::Error::str("boom"))));
+        assert_eq!(
+            err.expect_err("error exn should remain Err").to_string(),
+            "\"boom\""
+        );
+
+        let halt = super::unwrap_filter_result(Err(jaq_core::Exn::halt(5)));
+        assert_eq!(
+            halt.expect_err("halt exn should map to error without exiting")
+                .to_string(),
+            "\"halt is not supported\""
+        );
     }
 }

@@ -1,5 +1,5 @@
 # The build image
-FROM docker.io/rust:1.99.1@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS weaver-build
+FROM docker.io/rust:1.100.1@sha256:a3bc561ec852be20425a44271bb91b77669b42e6a46e6798b3e1d4d7f4666674 AS weaver-build
 WORKDIR /build
 
 # Install Node.js and musl build dependencies

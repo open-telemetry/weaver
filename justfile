@@ -1,14 +1,15 @@
 default: pre-push
 
 install:
-    rustup update 1.93.0
-    cargo install cargo-machete@0.9.2 --locked
+    rustup update 1.100.1
+    rustup toolchain install nightly-2026-03-20
+    cargo install cargo-machete@0.10.1 --locked
     cargo install cargo-depgraph@1.6.0 --locked
     cargo install cargo-edit@0.13.14 --locked
     cargo install cargo-check-external-types@0.5.0 --locked
     cargo install git-cliff@2.14.2 --locked
     cargo install cargo-tarpaulin@0.37.6 --locked
-    cargo install cargo-nextest@0.9.151 --locked
+    cargo install cargo-nextest@0.9.152 --locked
     cargo install typos-cli@1.51.1 --locked
 
 pre-push-check:

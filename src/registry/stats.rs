@@ -11,7 +11,7 @@ use log::info;
 use serde::Serialize;
 use std::path::PathBuf;
 use weaver_common::diagnostic::DiagnosticMessages;
-use weaver_common::http_auth::HttpAuthResolver;
+use weaver_common::vdir::VirtualDirectoryLoader;
 use weaver_config::{WeaverCommand, WeaverConfig};
 use weaver_forge::config::Params;
 use weaver_forge::{OutputProcessor, OutputTarget};
@@ -65,7 +65,7 @@ struct StatsContext<T> {
 pub(crate) fn command(
     args: &RegistryStatsArgs,
     cfg: Option<&WeaverConfig>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
     info!("Weaver Registry Stats");
@@ -79,7 +79,7 @@ pub(crate) fn command(
         &cmd_config.registry,
         &cmd_config.policy,
         &cmd_config.resolve,
-        auth,
+        vdir_loader,
     );
     let resolved = weaver.load_and_resolve_main(&mut diag_msgs)?;
 

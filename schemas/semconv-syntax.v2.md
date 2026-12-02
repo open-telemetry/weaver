@@ -174,7 +174,7 @@ and another example of an int enum attribute:
 Enum members have the following properties:
 
 - `id` - Required. Identifies the enum member within this enum.
-- `value` - Required. String, int, or boolean value of the enum entry.
+- `value` - Optional. String, int, or boolean value of the enum entry. Defaults to the `id` when omitted.
 - `brief` - Optional. A short description of what this enum member represents.
 - `note` - Optional. A more elaborate description of the member.
 - `stability` - Required. Specifies the [stability](#stability-levels) of the enum member.
@@ -285,7 +285,7 @@ metrics:
       ...
 ```
 
-The `ref_group` identifies the attribute group by its `id` and does not have any properties.
+The `ref_group` identifies the attribute group by its `id` and does not have any properties. A `ref_group` must reference an `attribute_group` by `id`; referencing a signal via `ref_group` is deprecated and emits a warning.
 
 Attribute refinements can be applied along with group references:
 
@@ -303,6 +303,8 @@ spans:
 > Collisions between attribute groups are not allowed: semantic
 > conventions cannot be resolved if two groups included on the
 > same signal (or group) reference the same attribute key.
+> Furthermore, duplicate inline `- ref:` entries for the same attribute key
+> within a single signal, attribute group, entity, or refinement are rejected.
 
 > [!NOTE]
 > It's NOT RECOMMENDED to use `ref_groups` on other attribute groups
@@ -353,6 +355,7 @@ The spans section contains a list of span definitions. A span definition consist
 - `name` - Required. Specification of how the [span name](#span-name) should be formatted.
 - `deprecated` - Optional. When present, marks the span as deprecated. See [deprecated](#deprecated-structure) for details
 - `attributes` - Optional. List of [attribute references](#attribute-reference) applicable to this span.
+- `links` - Optional. List of [span links](#span-links) expected on this span.
 - `entity_associations` - Optional. List of [entity association expressions](#entity-associations) describing which entities this span type can be associated with.
 - `annotations` - Optional. Map of annotations. Annotations are key-value pairs that provide additional information about the span. See [annotations](#annotations) for details
 
@@ -388,7 +391,7 @@ A span refinement definition consists of the following properties:
 - `ref` - Required. The type of the span being refined.
 - `name` - Optional. Overrides the [span name](#span-name) specification from the referenced base span. If set, the entire `name` structure from the refinement replaces the base span's `name`; otherwise, the base span's `name` is inherited.
 - `attributes` - Optional. List of attribute references, group references, or [`unref` entries](#removing-inherited-attributes).
-- `entity_associations` - Optional. [Entity association expressions](#entity-associations) describing which entities this span should be associated with.
+- `entity_associations` - Optional. [Entity association expressions](#entity-associations) describing which entities this span should be associated with. Inherited from the refined signal when omitted; replaces it when set (an empty list `[]` clears inherited associations).
 - `brief` - Optional. Refines the brief description of the signal.
 - `note` - Optional. Refines the more elaborate description of the signal.
 - `stability` - Optional. Refines the stability of the signal.
@@ -404,6 +407,35 @@ The `name` field specifies how the span name should be formatted. It supports:
 OpenTelemetry semantic conventions use `{action} {target}` format where action and target match attributes on that span. For example, HTTP client span names match `{http.request.method} {url.template}` falling back to `{http.request.method}` and finally `HTTP` if `{http.request.method}` resolves to `_OTHER`.
 
 For enum attributes, `_OTHER` is treated in the same way as a missing value.
+
+#### Span links
+
+The `links` field lists the links expected on spans of this type. Each entry consists of the following properties:
+
+- `ref` - Required. The span type the link points to. The target must be a span defined in the registry or one of its dependencies.
+- `brief` - Optional. A short description of the link.
+- `note` - Optional. A more elaborate description of the link.
+- `attributes` - Optional. List of attributes expected on the link itself. Each entry is a single [attribute reference](#attribute-reference) and supports the same overrides. Attribute group references are not supported on links. `requirement_level` defaults to `recommended`.
+
+Example:
+
+```yaml
+spans:
+  - type: messaging.process
+    kind: consumer
+    brief: Represents the processing of a batch of messages
+    stability: stable
+    name:
+      note: "{messaging.operation.name}"
+    links:
+      - ref: messaging.produce
+        brief: Links to the produce span that created each processed message.
+        attributes:
+          - ref: messaging.message.id
+            requirement_level: required
+```
+
+Span refinements inherit the base span's links; they cannot declare, replace, or extend links.
 
 ### `entities` definition
 
@@ -578,7 +610,7 @@ An event refinement definition consists of the following properties:
 - `id` - Required. Uniquely identifies the event refinement.
 - `ref` - Required. The name of the event being refined.
 - `attributes` - Optional. List of attribute references, group references, or [`unref` entries](#removing-inherited-attributes).
-- `entity_associations` - Optional. [Entity association expressions](#entity-associations) describing which entities this event should be associated with.
+- `entity_associations` - Optional. [Entity association expressions](#entity-associations) describing which entities this event should be associated with. Inherited from the refined signal when omitted; replaces it when set (an empty list `[]` clears inherited associations).
 - `brief` - Optional. Refines the brief description of the signal.
 - `note` - Optional. Refines the more elaborate description of the signal.
 - `stability` - Optional. Refines the stability of the signal.
@@ -635,7 +667,7 @@ A metric refinement definition consists of the following properties:
 - `id` - Required. Uniquely identifies the metric refinement.
 - `ref` - Required. The name of the metric being refined.
 - `attributes` - Optional. List of attribute references, group references, or [`unref` entries](#removing-inherited-attributes).
-- `entity_associations` - Optional. [Entity association expressions](#entity-associations) describing which entities this metric should be associated with.
+- `entity_associations` - Optional. [Entity association expressions](#entity-associations) describing which entities this metric should be associated with. Inherited from the refined signal when omitted; replaces it when set (an empty list `[]` clears inherited associations).
 - `brief` - Optional. Refines the brief description of the signal.
 - `note` - Optional. Refines the more elaborate description of the signal.
 - `stability` - Optional. Refines the stability of the signal.
@@ -756,6 +788,7 @@ Additional properties depending on the reason:
 Used when a component has been renamed. Requires an additional property:
 
 - `renamed_to` - Required. The new name of the telemetry object.
+  It must name a definition of the same signal or attribute.
 
 Example:
 
@@ -853,9 +886,11 @@ attributes:
 #### Dependency Resolution Annotations
 
 The `dependency_resolution` annotation hides an attribute, group, or signal from
-registries that consume this one as a dependency. Any dependent registry that
-references the item (via `ref`, `extends`, `include_groups`, `imports`,
-`entity_associations`, or a v2 refinement) fails to resolve.
+registries that consume this one as a dependency. In V2 resolution, excluded items
+are completely hidden across dependency boundaries: wildcard imports silently skip
+them, explicit references (via `ref`, `ref_group`, `entity_associations`, or
+signal/entity refinements) fail as unresolved, and explicit `imports` patterns emit
+an `UnmatchedImport` warning without exposing internal exclusion state.
 
 The owning registry still sees the item — resolution, codegen, and docs are
 unaffected — with one restriction: only a definition that is itself excluded may
