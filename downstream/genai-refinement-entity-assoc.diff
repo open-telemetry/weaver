@@ -1,0 +1,48 @@
+diff --git a/docs/gen-ai/execute-tool.md b/docs/gen-ai/execute-tool.md
+index 57bd144..7b106d6 100644
+--- a/docs/gen-ai/execute-tool.md
++++ b/docs/gen-ai/execute-tool.md
+@@ -210,6 +210,10 @@ Semantic conventions for individual frameworks MAY specify different span name f
+ 
+ **Span status** SHOULD follow the [Recording Errors](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/general/recording-errors.md) document.
+ 
++**Entity Associations** The span SHOULD be associated with one of the following entities:
++
++- [`gen_ai.main_agent`](/docs/registry/entities/gen-ai.md#gen-ai-main-agent)
++
+ **Requirement level:** [Recommended](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/general/signal-requirement-level.md).
+ 
+ **Attributes:**
+@@ -372,6 +376,10 @@ otherwise.
+ 
+ **Span status** SHOULD follow the [Recording Errors](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/general/recording-errors.md) document.
+ 
++**Entity Associations** The span SHOULD be associated with one of the following entities:
++
++- [`gen_ai.main_agent`](/docs/registry/entities/gen-ai.md#gen-ai-main-agent)
++
+ **Requirement level:** [Recommended](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/general/signal-requirement-level.md).
+ 
+ **Attributes:**
+@@ -530,6 +538,10 @@ The skill name SHOULD NOT be appended by itself.
+ 
+ **Span status** SHOULD follow the [Recording Errors](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/general/recording-errors.md) document.
+ 
++**Entity Associations** The span SHOULD be associated with one of the following entities:
++
++- [`gen_ai.main_agent`](/docs/registry/entities/gen-ai.md#gen-ai-main-agent)
++
+ **Requirement level:** [Recommended](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/general/signal-requirement-level.md).
+ 
+ **Attributes:**
+@@ -708,6 +720,10 @@ The skill name SHOULD NOT be appended without the resource name.
+ 
+ **Span status** SHOULD follow the [Recording Errors](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/general/recording-errors.md) document.
+ 
++**Entity Associations** The span SHOULD be associated with one of the following entities:
++
++- [`gen_ai.main_agent`](/docs/registry/entities/gen-ai.md#gen-ai-main-agent)
++
+ **Requirement level:** [Recommended](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/general/signal-requirement-level.md).
+ 
+ **Attributes:**
