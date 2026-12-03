@@ -29,7 +29,7 @@ minijinja = { version = "2.12.0", features = [
     "loop_controls",
 ] }
 minijinja-contrib = { version = "2.12.0", features = ["pycompat"] }
-jaq-core = "3.0.0"
+jaq-core = "3.1.2"
 jaq-std = "3.0.0"
 jaq-json = { version = "2.0.0", features = ["serde"] }
 indexmap = "2.11.4"
