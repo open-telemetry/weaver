@@ -15,7 +15,7 @@ use weaver_forge::{OutputProcessor, OutputTarget};
 use crate::registry::{PolicyArgs, RegistryArgs};
 use crate::weaver::WeaverEngine;
 use crate::{DiagnosticArgs, ExitDirectives};
-use weaver_common::http_auth::HttpAuthResolver;
+use weaver_common::vdir::VirtualDirectoryLoader;
 use weaver_config::{
     EffectivePolicyConfig, EffectiveRegistryConfig, EffectiveResolveConfig, WeaverConfig,
 };
@@ -64,7 +64,7 @@ pub struct RegistryResolveArgs {
 pub(crate) fn command(
     args: &RegistryResolveArgs,
     cfg: Option<&WeaverConfig>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     // Display deprecation warning
     if is_future_mode_enabled() {
@@ -93,7 +93,7 @@ pub(crate) fn command(
 
     info!("Resolving registry `{}`", registry.registry);
     let mut diag_msgs = DiagnosticMessages::empty();
-    let weaver = WeaverEngine::new(&registry, &policy, &resolve, auth);
+    let weaver = WeaverEngine::new(&registry, &policy, &resolve, vdir_loader);
     let resolved = weaver.load_and_resolve_main(&mut diag_msgs)?;
 
     let target = OutputTarget::from_optional_file(args.output.as_ref());
@@ -140,6 +140,8 @@ mod tests {
             future: false,
             allow_git_credentials: false,
             config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Resolve(RegistryResolveArgs {
                     registry: RegistryArgs {
@@ -171,6 +173,8 @@ mod tests {
             future: false,
             allow_git_credentials: false,
             config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Resolve(RegistryResolveArgs {
                     registry: RegistryArgs {

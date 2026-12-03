@@ -12,6 +12,21 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use weaver_checker::{Error as CheckerError, FindingMatcher};
+use weaver_common::vdir::{ArchiveFileLimit, ByteSizeLimit};
+
+/// Virtual directory download and archive extraction limits (`[vdir]` in `.weaver.toml`).
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+#[schemars(inline)]
+pub struct VdirConfig {
+    /// Maximum size in bytes for HTTP downloads and total uncompressed archive extraction.
+    /// Accepts non-negative integers, byte-size strings (e.g. `"512MiB"`, `"1GiB"`), or
+    /// `"unlimited"` / `0` to disable.
+    pub max_size: Option<ByteSizeLimit>,
+    /// Maximum number of entries allowed when extracting `.tar.gz` or `.zip` archives.
+    /// Accepts non-negative integers or `"unlimited"` / `0` to disable.
+    pub max_archive_files: Option<ArchiveFileLimit>,
+}
 
 /// Registry configuration — where to load the semantic convention registry from.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, JsonSchema)]
@@ -184,5 +199,53 @@ v2 = true
         assert!(config.registry.path.is_none());
         assert!(config.policy.paths.is_none());
         assert!(config.diagnostics.format.is_none());
+        assert!(config.vdir.max_size.is_none());
+        assert!(config.vdir.max_archive_files.is_none());
+    }
+
+    #[test]
+    fn test_parse_vdir_limits_config() {
+        let toml = r#"
+[vdir]
+max_size = "1GiB"
+max_archive_files = 100000
+"#;
+        let config: WeaverConfig = toml::from_str(toml).expect("Failed to parse TOML");
+        assert_eq!(
+            config.vdir.max_size.and_then(|l| l.as_bytes()),
+            Some(1024 * 1024 * 1024)
+        );
+        assert_eq!(
+            config.vdir.max_archive_files.and_then(|l| l.as_count()),
+            Some(100_000)
+        );
+
+        let unlimited_toml = r#"
+[vdir]
+max_size = "unlimited"
+max_archive_files = 0
+"#;
+        let unlimited_cfg: WeaverConfig =
+            toml::from_str(unlimited_toml).expect("Failed to parse unlimited TOML");
+        assert_eq!(
+            unlimited_cfg.vdir.max_size.map(|l| l.as_bytes()),
+            Some(None)
+        );
+        assert_eq!(
+            unlimited_cfg.vdir.max_archive_files.map(|l| l.as_count()),
+            Some(None)
+        );
+
+        let int_toml = r#"
+[vdir]
+max_size = 2048
+max_archive_files = "unlimited"
+"#;
+        let int_cfg: WeaverConfig = toml::from_str(int_toml).expect("Failed to parse int TOML");
+        assert_eq!(int_cfg.vdir.max_size.and_then(|l| l.as_bytes()), Some(2048));
+        assert_eq!(
+            int_cfg.vdir.max_archive_files.map(|l| l.as_count()),
+            Some(None)
+        );
     }
 }

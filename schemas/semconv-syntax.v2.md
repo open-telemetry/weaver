@@ -788,6 +788,7 @@ Additional properties depending on the reason:
 Used when a component has been renamed. Requires an additional property:
 
 - `renamed_to` - Required. The new name of the telemetry object.
+  It must name a definition of the same signal or attribute.
 
 Example:
 

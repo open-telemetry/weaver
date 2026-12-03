@@ -25,7 +25,7 @@ use ratatui::{
 };
 use ratatui_textarea::TextArea;
 use std::io::{stdout, IsTerminal};
-use weaver_common::http_auth::HttpAuthResolver;
+use weaver_common::vdir::VirtualDirectoryLoader;
 use weaver_config::{
     EffectivePolicyConfig, EffectiveRegistryConfig, EffectiveResolveConfig, WeaverConfig,
 };
@@ -376,7 +376,7 @@ fn run_command_line_search(schema: &ResolvedTelemetrySchema, pattern: &str) {
 pub(crate) fn command(
     args: &RegistrySearchArgs,
     cfg: Option<&WeaverConfig>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let mut registry = EffectiveRegistryConfig::default();
     if let Some(wc) = cfg {
@@ -392,7 +392,7 @@ pub(crate) fn command(
     if let Some(wc) = cfg {
         resolve.layer_config(&wc.resolve);
     }
-    let weaver = WeaverEngine::new(&registry, &policy_config, &resolve, auth);
+    let weaver = WeaverEngine::new(&registry, &policy_config, &resolve, vdir_loader);
     // Load the semantic convention registry into a local cache.
     let resolved = weaver.load_and_resolve_main(&mut diag_msgs)?;
 

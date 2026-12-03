@@ -780,7 +780,7 @@ impl TemplateEngine {
 
     /// Create a new template engine based on the target configuration.
     fn template_engine(&self, auto_escape: &AutoEscapeMode) -> Result<Environment<'_>, Error> {
-        let mut env = Environment::new();
+        let mut env = new_bounded_jinja_env();
         // Set the auto-escape mode based on the per-template configuration.
         // Within a template, `{% autoescape false %}` blocks can selectively
         // disable escaping for sections.
@@ -890,6 +890,20 @@ impl TemplateEngine {
 
         Ok(output_file_path)
     }
+}
+
+/// Maximum VM fuel per Jinja template render to prevent unbounded loops or macro expansion.
+pub(crate) const DEFAULT_MINIJINJA_FUEL: u64 = 10_000_000;
+
+/// Maximum call-stack depth for Jinja template recursion (macros, includes, blocks).
+pub(crate) const DEFAULT_MINIJINJA_RECURSION_LIMIT: usize = 256;
+
+/// Creates a [`minijinja::Environment`] with fuel and recursion limits configured.
+pub(crate) fn new_bounded_jinja_env<'source>() -> Environment<'source> {
+    let mut env = Environment::new();
+    env.set_fuel(Some(DEFAULT_MINIJINJA_FUEL));
+    env.set_recursion_limit(DEFAULT_MINIJINJA_RECURSION_LIMIT);
+    env
 }
 
 /// Install all the Weaver extensions into the Jinja environment.
@@ -2210,5 +2224,70 @@ mod tests {
         let result =
             ForgeResolvedRegistry::try_from_resolved_schema(root_schema, &mut mock_resolver);
         assert!(matches!(result, WResult::FatalErr(Error::SchemaError(_))));
+    }
+
+    fn render_template_from_str(template_src: &str) -> Result<String, Error> {
+        let dir = tempfile::tempdir().expect("create tempdir");
+        let target_dir = dir.path().join("test");
+        fs::create_dir_all(&target_dir).expect("create target dir");
+        fs::write(target_dir.join("test.j2"), template_src).expect("write template");
+
+        let loader = FileSystemFileLoader::try_new(dir.path().to_path_buf(), "test")?;
+        let engine = TemplateEngine::try_new(WeaverConfig::default(), loader, Params::default())?;
+        let (output, _) = engine.render_template(
+            serde_json::json!({}),
+            &BTreeMap::new(),
+            Path::new("test.j2"),
+            None,
+            &AutoEscapeMode::None,
+        )?;
+        Ok(output)
+    }
+
+    #[test]
+    fn test_jinja_fuel_limit_stops_unbounded_loop() {
+        // Nested range loops exceed DEFAULT_MINIJINJA_FUEL without needing recursion.
+        let template =
+            "{% for i in range(10000) %}{% for j in range(10000) %}x{% endfor %}{% endfor %}";
+        let err = render_template_from_str(template).expect_err("expected fuel exhaustion");
+        let msg = format!("{err}");
+        assert!(
+            msg.contains("out of fuel"),
+            "expected out of fuel error, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn test_jinja_fuel_limit_stops_exponential_macro_expansion() {
+        let template = concat!(
+            "{% macro expand(n) %}",
+            "{% if n > 0 %}{{ expand(n - 1) }}{{ expand(n - 1) }}{% else %}x{% endif %}",
+            "{% endmacro %}",
+            "{{ expand(26) }}"
+        );
+        let err = render_template_from_str(template).expect_err("expected fuel exhaustion");
+        let msg = format!("{err}");
+        assert!(
+            msg.contains("out of fuel"),
+            "expected out of fuel error, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn test_jinja_recursion_limit_stops_infinite_macro_recursion() {
+        let template = "{% macro recurse(n) %}{{ recurse(n + 1) }}{% endmacro %}{{ recurse(0) }}";
+        let err = render_template_from_str(template).expect_err("expected recursion limit");
+        let msg = format!("{err}");
+        assert!(
+            msg.contains("recursion limit"),
+            "expected recursion limit error, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn test_jinja_normal_template_succeeds_with_limits() {
+        let template = "{% macro greet(name) %}Hello {{ name }}{% endmacro %}{{ greet('world') }}";
+        let out = render_template_from_str(template).expect("normal template should succeed");
+        assert_eq!(out, "Hello world");
     }
 }

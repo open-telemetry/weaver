@@ -157,6 +157,19 @@ pub(crate) enum DepSignalPayload {
     },
 }
 
+impl DepSignalPayload {
+    /// Returns the base signal id (metric/event name, span/entity type).
+    #[must_use]
+    pub fn id(&self) -> &SignalId {
+        match self {
+            DepSignalPayload::Metric { name, .. } | DepSignalPayload::Event { name, .. } => name,
+            DepSignalPayload::Span { r#type, .. } | DepSignalPayload::Entity { r#type, .. } => {
+                r#type
+            }
+        }
+    }
+}
+
 /// Signal definition looked up from a dependency schema for refinement inheritance.
 #[derive(Debug, Clone)]
 pub(crate) struct DepSignal {

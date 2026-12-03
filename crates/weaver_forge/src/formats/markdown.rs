@@ -5,7 +5,6 @@ use crate::config::{RenderFormat, WeaverConfig};
 use crate::error::Error;
 use crate::install_weaver_extensions;
 use markdown::mdast::{Delete, Emphasis, Node, Strong};
-use minijinja::Environment;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -212,7 +211,7 @@ impl RenderContext {
 
 impl MarkdownRenderer {
     pub(crate) fn try_new(config: &WeaverConfig) -> Result<MarkdownRenderer, Error> {
-        let mut env = Environment::new();
+        let mut env = crate::new_bounded_jinja_env();
         minijinja_contrib::add_to_environment(&mut env);
         // Add minijinja py-compat support to improve compatibility with Python Jinja2
         env.set_unknown_method_callback(minijinja_contrib::pycompat::unknown_method_callback);

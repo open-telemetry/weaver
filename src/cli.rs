@@ -7,6 +7,7 @@ use crate::registry::RegistryCommand;
 use crate::serve::ServeCommand;
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
+use weaver_common::vdir::{ArchiveFileLimit, ByteSizeLimit};
 
 /// Command line arguments.
 #[derive(Parser)]
@@ -45,6 +46,17 @@ pub struct Cli {
     /// upward-walk discovery from the current working directory.
     #[arg(long, global = true)]
     pub config: Option<PathBuf>,
+
+    /// Maximum size for HTTP downloads and total uncompressed archive extraction.
+    /// Accepts integer bytes, unit suffixes (e.g. `512MiB`, `1GiB`, `100MB`),
+    /// or `unlimited` / `0` to disable. [default: 512MiB]
+    #[arg(long, global = true, value_name = "SIZE")]
+    pub vdir_max_size: Option<ByteSizeLimit>,
+
+    /// Maximum number of entries allowed when extracting `.tar.gz` or `.zip` archives.
+    /// Accepts a positive integer or `unlimited` / `0` to disable. [default: 50000]
+    #[arg(long, global = true, value_name = "COUNT")]
+    pub vdir_max_archive_files: Option<ArchiveFileLimit>,
 
     /// List of supported commands
     #[command(subcommand)]

@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 # Unreleased
 
 - Report unresolved attribute refs in unused internal attribute groups under native V2 resolution, as the V1 path does. Fixes [#1930](https://github.com/open-telemetry/weaver/issues/1930)
+- Bound MiniJinja template execution with a `10,000,000` fuel limit and a `256`-frame recursion limit in `weaver_forge`.
+- 💥 BREAKING CHANGE 💥 v2: fail resolution when `deprecated.renamed_to` on an attribute, signal, or refinement does not name a definition of the same signal or attribute in the registry or its dependencies (`RenamedToTargetNotFound`, `RenamedToItself`). Fixes [#673](https://github.com/open-telemetry/weaver/issues/673)
+- Enforce hermetic `jaq` filter evaluation in `weaver_forge` by removing the `env`, `halt`, and `halt_error` standard library builtins.
+- Enforce unified configurable size (`--vdir-max-size` / `[vdir].max_size`, default `512MiB`) and archive entry-count (`--vdir-max-archive-files` / `[vdir].max_archive_files`, default `50000`) limits for virtual directory HTTP downloads and `.zip` / `.tar.gz` archive extraction, accepting `"unlimited"`, `"none"`, or `0` to disable bounds.
+  - 💥 BREAKING CHANGE 💥 (`weaver_common`, `weaver_semconv`, `weaver_resolver` library APIs) Remove direct `VirtualDirectory::*` constructors (`try_new`, `try_from_opt`, `try_new_with_auth`, `try_from_opt_with_auth`) in favor of `VirtualDirectoryLoader` (`open`, `open_opt`, `with_auth`, `with_limits`), replace `RegistryRepo::{try_new_with_auth, try_new_dependency_with_auth}` with `RegistryRepo::{try_new_with_loader, try_new_dependency_with_loader}`, and replace `WeaverResolverConfig::{auth, vdir_limits}` with `WeaverResolverConfig::vdir_loader` (plus `with_vdir_limits` and `with_vdir_loader`).
+- `weaver serve` runs `/api/v1/registry/filter` filters on the blocking thread pool, so slow filters no longer stop the server from answering other requests.
 - Optimize `registry update-markdown --v2` by caching the registry. Fixes [#1938](https://github.com/open-telemetry/weaver/issues/1938)
 - 💥 BREAKING CHANGE 💥 v2: `stability` is required on enum members, in both the parser and the JSON schemas. v1 members without `stability` convert to `development`. Fixes [#1146](https://github.com/open-telemetry/weaver/issues/1146)
 - Resolve pure `definition/2` registries directly into V2 schemas under `--v2` without lowering through V1.
@@ -33,7 +39,7 @@ All notable changes to this project will be documented in this file.
   - **Block scalar trailing newlines at EOF & strict YAML 1.2 booleans**: Clipped block scalars (`>` and `|`) at the end of a file without a trailing newline now consistently preserve the trailing `\n`, and YAML 1.1 boolean literals (such as `yes`/`no`/`on`/`off`) are no longer coerced to booleans.
   - Drop support for `open-telemetry/semantic-conventions` `v1.26.0` and `v1.27.0` (which contained non-compliant multiline quoted scalar indentation in `exception.yaml`, fixed in `v1.28.0`). The minimum supported semantic-conventions version is now `v1.28.0`.
 - Fix explicitly empty notes on V2 signal refinements inheriting the parent note. Omitted notes still inherit. Fixes [#1840](https://github.com/open-telemetry/weaver/issues/1840).
-- 💥 BREAKING CHANGE 💥 v2: entities and entity refinements must have at least one identity attribute. Converting a v1 registry to v2 now fails for entities without identifying attributes, and reports all of them at once. Refinements can no longer promote descriptive attributes to identity. Fixes [#1752](https://github.com/open-telemetry/weaver/issues/1752) - ([#1759](https://github.com/open-telemetry/weaver/pull/1759) by @lmolkova)
+- 💥 BREAKING CHANGE 💥 v2: entities and entity refinements must have at least one identity attribute. When resolving for v2, v1 entities without identifying attributes become public attribute groups with a warning, so they can't be refined or used in entity associations. Refinements can no longer promote descriptive attributes to identity. Fixes [#1752](https://github.com/open-telemetry/weaver/issues/1752) - ([#1759](https://github.com/open-telemetry/weaver/pull/1759), [#1885](https://github.com/open-telemetry/weaver/pull/1885) by @lmolkova)
 
 # [0.28.0] - 2026-10-14
 
