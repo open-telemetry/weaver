@@ -27,6 +27,7 @@
 ///
 /// When new fields are added into this message, the OTLP request MUST be updated
 /// as well.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct MetricsData {
     /// An array of ResourceMetrics.
@@ -38,6 +39,7 @@ pub struct MetricsData {
     pub resource_metrics: ::prost::alloc::vec::Vec<ResourceMetrics>,
 }
 /// A collection of ScopeMetrics from a Resource.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ResourceMetrics {
     /// The resource for the metrics in this message.
@@ -57,6 +59,7 @@ pub struct ResourceMetrics {
     pub schema_url: ::prost::alloc::string::String,
 }
 /// A collection of Metrics produced by an Scope.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ScopeMetrics {
     /// The instrumentation scope information for the metrics in this message.
@@ -71,7 +74,8 @@ pub struct ScopeMetrics {
     /// is recorded in. Notably, the last part of the URL path is the version number of the
     /// schema: http\[s\]://server\[:port\]/path/<version>. To learn more about Schema URL see
     /// <https://opentelemetry.io/docs/specs/otel/schemas/#schema-url>
-    /// This schema_url applies to all metrics in the "metrics" field.
+    /// This schema_url applies to the data in the "scope" field and all metrics in the
+    /// "metrics" field.
     #[prost(string, tag = "3")]
     pub schema_url: ::prost::alloc::string::String,
 }
@@ -163,16 +167,17 @@ pub struct ScopeMetrics {
 /// to support correct rate calculation.  Although it may be omitted
 /// when the start time is truly unknown, setting StartTimeUnixNano is
 /// strongly encouraged.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Metric {
-    /// name of the metric.
+    /// The name of the metric.
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
-    /// description of the metric, which can be used in documentation.
+    /// A description of the metric, which can be used in documentation.
     #[prost(string, tag = "2")]
     pub description: ::prost::alloc::string::String,
-    /// unit in which the metric value is reported. Follows the format
-    /// described by <https://unitsofmeasure.org/ucum.html.>
+    /// The unit in which the metric value is reported. Follows the format
+    /// described by <https://ucum.org/ucum> and <https://units-of-measurement.org/>
     #[prost(string, tag = "3")]
     pub unit: ::prost::alloc::string::String,
     /// Additional metadata attributes that describe the metric. \[Optional\].
@@ -182,10 +187,13 @@ pub struct Metric {
     /// for lossless roundtrip translation to / from another data model.
     /// Attribute keys MUST be unique (it is not allowed to have more than one
     /// attribute with the same key).
+    /// The behavior of software that receives duplicated keys can be unpredictable.
+    ///
+    /// \[Since v1.2.0\]
     #[prost(message, repeated, tag = "12")]
     pub metadata: ::prost::alloc::vec::Vec<super::super::common::v1::KeyValue>,
     /// Data determines the aggregation type (if any) of the metric, what is the
-    /// reported value type for the data points, as well as the relatationship to
+    /// reported value type for the data points, as well as the relationship to
     /// the time interval over which they are reported.
     #[prost(oneof = "metric::Data", tags = "5, 7, 9, 10, 11")]
     pub data: ::core::option::Option<metric::Data>,
@@ -193,8 +201,9 @@ pub struct Metric {
 /// Nested message and enum types in `Metric`.
 pub mod metric {
     /// Data determines the aggregation type (if any) of the metric, what is the
-    /// reported value type for the data points, as well as the relatationship to
+    /// reported value type for the data points, as well as the relationship to
     /// the time interval over which they are reported.
+    #[allow(clippy::all)]
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Data {
         #[prost(message, tag = "5")]
@@ -218,29 +227,38 @@ pub mod metric {
 /// aggregation, regardless of aggregation temporalities. Therefore,
 /// AggregationTemporality is not included. Consequently, this also means
 /// "StartTimeUnixNano" is ignored for all data points.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Gauge {
+    /// The time series data points.
+    /// Note: Multiple time series may be included (same timestamp, different attributes).
     #[prost(message, repeated, tag = "1")]
     pub data_points: ::prost::alloc::vec::Vec<NumberDataPoint>,
 }
 /// Sum represents the type of a scalar metric that is calculated as a sum of all
 /// reported measurements over a time interval.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Sum {
+    /// The time series data points.
+    /// Note: Multiple time series may be included (same timestamp, different attributes).
     #[prost(message, repeated, tag = "1")]
     pub data_points: ::prost::alloc::vec::Vec<NumberDataPoint>,
     /// aggregation_temporality describes if the aggregator reports delta changes
     /// since last report time, or cumulative changes since a fixed start time.
     #[prost(enumeration = "AggregationTemporality", tag = "2")]
     pub aggregation_temporality: i32,
-    /// If "true" means that the sum is monotonic.
+    /// Represents whether the sum is monotonic.
     #[prost(bool, tag = "3")]
     pub is_monotonic: bool,
 }
 /// Histogram represents the type of a metric that is calculated by aggregating
 /// as a Histogram of all reported measurements over a time interval.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Histogram {
+    /// The time series data points.
+    /// Note: Multiple time series may be included (same timestamp, different attributes).
     #[prost(message, repeated, tag = "1")]
     pub data_points: ::prost::alloc::vec::Vec<HistogramDataPoint>,
     /// aggregation_temporality describes if the aggregator reports delta changes
@@ -250,8 +268,11 @@ pub struct Histogram {
 }
 /// ExponentialHistogram represents the type of a metric that is calculated by aggregating
 /// as a ExponentialHistogram of all reported double measurements over a time interval.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ExponentialHistogram {
+    /// The time series data points.
+    /// Note: Multiple time series may be included (same timestamp, different attributes).
     #[prost(message, repeated, tag = "1")]
     pub data_points: ::prost::alloc::vec::Vec<ExponentialHistogramDataPoint>,
     /// aggregation_temporality describes if the aggregator reports delta changes
@@ -268,19 +289,24 @@ pub struct ExponentialHistogram {
 /// Summary metrics do not have an aggregation temporality field. This is
 /// because the count and sum fields of a SummaryDataPoint are assumed to be
 /// cumulative values.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Summary {
+    /// The time series data points.
+    /// Note: Multiple time series may be included (same timestamp, different attributes).
     #[prost(message, repeated, tag = "1")]
     pub data_points: ::prost::alloc::vec::Vec<SummaryDataPoint>,
 }
 /// NumberDataPoint is a single data point in a timeseries that describes the
 /// time-varying scalar value of a metric.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct NumberDataPoint {
     /// The set of key/value pairs that uniquely identify the timeseries from
     /// where this point belongs. The list may be empty (may contain 0 elements).
     /// Attribute keys MUST be unique (it is not allowed to have more than one
     /// attribute with the same key).
+    /// The behavior of software that receives duplicated keys can be unpredictable.
     #[prost(message, repeated, tag = "7")]
     pub attributes: ::prost::alloc::vec::Vec<super::super::common::v1::KeyValue>,
     /// StartTimeUnixNano is optional but strongly encouraged, see the
@@ -313,6 +339,7 @@ pub struct NumberDataPoint {
 pub mod number_data_point {
     /// The value itself.  A point is considered invalid when one of the recognized
     /// value fields is not present inside this oneof.
+    #[allow(clippy::all)]
     #[derive(Clone, Copy, PartialEq, ::prost::Oneof)]
     pub enum Value {
         #[prost(double, tag = "4")]
@@ -331,12 +358,14 @@ pub mod number_data_point {
 /// If the histogram does not contain the distribution of values, then both
 /// "explicit_bounds" and "bucket_counts" must be omitted and only "count" and
 /// "sum" are known.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HistogramDataPoint {
     /// The set of key/value pairs that uniquely identify the timeseries from
     /// where this point belongs. The list may be empty (may contain 0 elements).
     /// Attribute keys MUST be unique (it is not allowed to have more than one
     /// attribute with the same key).
+    /// The behavior of software that receives duplicated keys can be unpredictable.
     #[prost(message, repeated, tag = "9")]
     pub attributes: ::prost::alloc::vec::Vec<super::super::common::v1::KeyValue>,
     /// StartTimeUnixNano is optional but strongly encouraged, see the
@@ -415,12 +444,14 @@ pub struct HistogramDataPoint {
 /// time-varying values of a ExponentialHistogram of double values. A ExponentialHistogram contains
 /// summary statistics for a population of values, it may optionally contain the
 /// distribution of those values across a set of buckets.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ExponentialHistogramDataPoint {
     /// The set of key/value pairs that uniquely identify the timeseries from
     /// where this point belongs. The list may be empty (may contain 0 elements).
     /// Attribute keys MUST be unique (it is not allowed to have more than one
     /// attribute with the same key).
+    /// The behavior of software that receives duplicated keys can be unpredictable.
     #[prost(message, repeated, tag = "1")]
     pub attributes: ::prost::alloc::vec::Vec<super::super::common::v1::KeyValue>,
     /// StartTimeUnixNano is optional but strongly encouraged, see the
@@ -436,12 +467,12 @@ pub struct ExponentialHistogramDataPoint {
     /// 1970.
     #[prost(fixed64, tag = "3")]
     pub time_unix_nano: u64,
-    /// count is the number of values in the population. Must be
+    /// The number of values in the population. Must be
     /// non-negative. This value must be equal to the sum of the "bucket_counts"
     /// values in the positive and negative Buckets plus the "zero_count" field.
     #[prost(fixed64, tag = "4")]
     pub count: u64,
-    /// sum of the values in the population. If count is zero then this field
+    /// The sum of the values in the population. If count is zero then this field
     /// must be zero.
     ///
     /// Note: Sum should only be filled out when measuring non-negative discrete
@@ -468,7 +499,7 @@ pub struct ExponentialHistogramDataPoint {
     /// values depend on the range of the data.
     #[prost(sint32, tag = "6")]
     pub scale: i32,
-    /// zero_count is the count of values that are either exactly zero or
+    /// The count of values that are either exactly zero or
     /// within the region considered zero by the instrumentation at the
     /// tolerated degree of precision.  This bucket stores values that
     /// cannot be expressed using the standard exponential formula as
@@ -492,10 +523,10 @@ pub struct ExponentialHistogramDataPoint {
     /// measurements that were used to form the data point
     #[prost(message, repeated, tag = "11")]
     pub exemplars: ::prost::alloc::vec::Vec<Exemplar>,
-    /// min is the minimum value over (start_time, end_time\].
+    /// The minimum value over (start_time, end_time\].
     #[prost(double, optional, tag = "12")]
     pub min: ::core::option::Option<f64>,
-    /// max is the maximum value over (start_time, end_time\].
+    /// The maximum value over (start_time, end_time\].
     #[prost(double, optional, tag = "13")]
     pub max: ::core::option::Option<f64>,
     /// ZeroThreshold may be optionally set to convey the width of the zero
@@ -511,14 +542,15 @@ pub struct ExponentialHistogramDataPoint {
 pub mod exponential_histogram_data_point {
     /// Buckets are a set of bucket counts, encoded in a contiguous array
     /// of counts.
+    #[allow(clippy::all)]
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct Buckets {
-        /// Offset is the bucket index of the first entry in the bucket_counts array.
+        /// The bucket index of the first entry in the bucket_counts array.
         ///
         /// Note: This uses a varint encoding as a simple form of compression.
         #[prost(sint32, tag = "1")]
         pub offset: i32,
-        /// bucket_counts is an array of count values, where bucket_counts\[i\] carries
+        /// An array of count values, where bucket_counts\[i\] carries
         /// the count of the bucket at index (offset+i). bucket_counts\[i\] is the count
         /// of values greater than base^(offset+i) and less than or equal to
         /// base^(offset+i+1).
@@ -534,12 +566,14 @@ pub mod exponential_histogram_data_point {
 /// SummaryDataPoint is a single data point in a timeseries that describes the
 /// time-varying values of a Summary metric. The count and sum fields represent
 /// cumulative values.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SummaryDataPoint {
     /// The set of key/value pairs that uniquely identify the timeseries from
     /// where this point belongs. The list may be empty (may contain 0 elements).
     /// Attribute keys MUST be unique (it is not allowed to have more than one
     /// attribute with the same key).
+    /// The behavior of software that receives duplicated keys can be unpredictable.
     #[prost(message, repeated, tag = "7")]
     pub attributes: ::prost::alloc::vec::Vec<super::super::common::v1::KeyValue>,
     /// StartTimeUnixNano is optional but strongly encouraged, see the
@@ -588,6 +622,7 @@ pub mod summary_data_point {
     ///
     /// See the following issue for more context:
     /// <https://github.com/open-telemetry/opentelemetry-proto/issues/125>
+    #[allow(clippy::all)]
     #[derive(Clone, Copy, PartialEq, ::prost::Message)]
     pub struct ValueAtQuantile {
         /// The quantile of a distribution. Must be in the interval
@@ -605,6 +640,7 @@ pub mod summary_data_point {
 /// Exemplars also hold information about the environment when the measurement
 /// was recorded, for example the span and trace ID of the active span when the
 /// exemplar was recorded.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Exemplar {
     /// The set of key/value pairs that were filtered out by the aggregator, but
@@ -639,6 +675,7 @@ pub mod exemplar {
     /// The value of the measurement that was recorded. An exemplar is
     /// considered invalid when one of the recognized value fields is not present
     /// inside this oneof.
+    #[allow(clippy::all)]
     #[derive(Clone, Copy, PartialEq, ::prost::Oneof)]
     pub enum Value {
         #[prost(double, tag = "3")]
@@ -650,6 +687,7 @@ pub mod exemplar {
 /// AggregationTemporality defines how a metric aggregator reports aggregated
 /// values. It describes how those values relate to the time interval over
 /// which they are aggregated.
+#[allow(clippy::all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum AggregationTemporality {
@@ -745,6 +783,7 @@ impl AggregationTemporality {
 /// a data point, for example, use an expression like:
 ///
 /// (point.flags & DATA_POINT_FLAGS_NO_RECORDED_VALUE_MASK) == DATA_POINT_FLAGS_NO_RECORDED_VALUE_MASK
+#[allow(clippy::all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum DataPointFlags {
