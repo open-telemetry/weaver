@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Memoize registry dependency DAG loads in `weaver_resolver` and cap propagated dependency non-fatal errors (default `10000`, configurable via `--max-dependency-nfes` or `[resolve].max_dependency_nfes` in `.weaver.toml`, accepting `unlimited` / `0` to disable) to avoid redundant re-traversal on diamond dependency graphs.
+
 # [0.29.0] - 2026-12-03
 
 - Bound MiniJinja template execution with a `10,000,000` fuel limit and a `256`-frame recursion limit in `weaver_forge`. ([#1959](https://github.com/open-telemetry/weaver/pull/1959) by @jsuereth)

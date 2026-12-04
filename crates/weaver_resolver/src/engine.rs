@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use weaver_common::http_auth::HttpAuthResolver;
+use weaver_common::limits::DEFAULT_MAX_DEPENDENCY_NFES;
 use weaver_common::result::WResult;
 use weaver_common::vdir::{VdirLimits, VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_resolved_schema::error::Error as ResolvedSchemaError;
@@ -125,6 +126,9 @@ pub struct WeaverResolverConfig {
 
     /// Target schema version for resolution.
     pub target: ResolutionTarget,
+
+    /// Maximum number of non-fatal errors propagated across dependency loading (`None` = unlimited).
+    pub max_dependency_nfes: Option<usize>,
 }
 
 impl Default for WeaverResolverConfig {
@@ -136,6 +140,7 @@ impl Default for WeaverResolverConfig {
             vdir_loader: VirtualDirectoryLoader::default(),
             schema_url_overrides: BTreeMap::new(),
             target: ResolutionTarget::default(),
+            max_dependency_nfes: Some(DEFAULT_MAX_DEPENDENCY_NFES),
         }
     }
 }
@@ -203,6 +208,14 @@ impl WeaverResolverConfig {
     #[must_use]
     pub fn with_target(mut self, target: ResolutionTarget) -> Self {
         self.target = target;
+        self
+    }
+
+    /// Sets the maximum number of non-fatal errors propagated across dependency loading
+    /// (`None` disables the limit).
+    #[must_use]
+    pub fn with_max_dependency_nfes(mut self, max_dependency_nfes: Option<usize>) -> Self {
+        self.max_dependency_nfes = max_dependency_nfes;
         self
     }
 }
@@ -276,6 +289,7 @@ impl WeaverResolver {
             self.config.follow_symlinks,
             self.config.vdir_loader(),
             &self.config.schema_url_overrides,
+            self.config.max_dependency_nfes,
         )
     }
 

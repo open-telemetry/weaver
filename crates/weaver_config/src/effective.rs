@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use weaver_common::limits::DEFAULT_MAX_DEPENDENCY_NFES;
 use weaver_common::vdir::VirtualDirectoryPath;
 use weaver_semconv::schema_url::SchemaUrl;
 
@@ -153,16 +154,30 @@ impl EffectiveDiagnosticConfig {
 
 /// Effective resolution settings — every field has a concrete value.
 ///
-/// Built by layering: defaults → `.weaver.toml`.
-#[derive(Debug, Clone, Default)]
+/// Built by layering: defaults → `.weaver.toml` → CLI overrides.
+#[derive(Debug, Clone)]
 pub struct EffectiveResolveConfig {
     /// Explicit overrides mapping a requested SchemaUrl to an alternative VirtualDirectoryPath.
     pub schema_url_overrides: BTreeMap<SchemaUrl, VirtualDirectoryPath>,
+    /// Maximum number of non-fatal errors propagated across dependency loading (`None` = unlimited).
+    pub max_dependency_nfes: Option<usize>,
+}
+
+impl Default for EffectiveResolveConfig {
+    fn default() -> Self {
+        Self {
+            schema_url_overrides: BTreeMap::new(),
+            max_dependency_nfes: Some(DEFAULT_MAX_DEPENDENCY_NFES),
+        }
+    }
 }
 
 impl EffectiveResolveConfig {
     /// Apply `.weaver.toml` resolve section onto this effective config (layer 2).
     pub fn layer_config(&mut self, cfg: &ResolveConfig) {
+        if let Some(limit) = cfg.max_dependency_nfes {
+            self.max_dependency_nfes = limit.as_count();
+        }
         for (url_str, path_str) in &cfg.schema_url_overrides {
             let schema_url = match SchemaUrl::try_from(url_str.as_str()) {
                 Ok(url) => url,
@@ -199,6 +214,7 @@ mod tests {
     fn test_resolve_default_values() {
         let cfg = EffectiveResolveConfig::default();
         assert!(cfg.schema_url_overrides.is_empty());
+        assert_eq!(cfg.max_dependency_nfes, Some(DEFAULT_MAX_DEPENDENCY_NFES));
     }
 
     #[test]
@@ -211,8 +227,10 @@ mod tests {
         );
         cfg.layer_config(&ResolveConfig {
             schema_url_overrides: overrides,
+            max_dependency_nfes: Some("unlimited".parse().unwrap()),
         });
         assert_eq!(cfg.schema_url_overrides.len(), 1);
+        assert_eq!(cfg.max_dependency_nfes, None);
         let url = SchemaUrl::try_from("https://opentelemetry.io/schemas/1.25.0").unwrap();
         assert!(cfg.schema_url_overrides.contains_key(&url));
     }
@@ -224,8 +242,10 @@ mod tests {
         _ = overrides.insert("invalid-url".to_owned(), "path/to/local".to_owned());
         cfg.layer_config(&ResolveConfig {
             schema_url_overrides: overrides,
+            max_dependency_nfes: None,
         });
         assert!(cfg.schema_url_overrides.is_empty());
+        assert_eq!(cfg.max_dependency_nfes, Some(DEFAULT_MAX_DEPENDENCY_NFES));
     }
 
     // ── EffectiveRegistryConfig ───────────────────────────────────────────────

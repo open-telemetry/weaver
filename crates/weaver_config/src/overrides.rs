@@ -93,6 +93,9 @@ pub trait CliOverrides {
     /// Apply CLI overrides for registry args onto an effective registry config.
     fn apply_registry_overrides(&self, _config: &mut EffectiveRegistryConfig) {}
 
+    /// Apply CLI overrides for resolution args onto an effective resolution config.
+    fn apply_resolve_overrides(&self, _config: &mut EffectiveResolveConfig) {}
+
     /// Apply CLI overrides for policy args onto an effective policy config.
     fn apply_policy_overrides(&self, _config: &mut EffectivePolicyConfig) {}
 

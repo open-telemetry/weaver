@@ -444,6 +444,18 @@
       "description": "Resolution configuration — how dependencies and schema URLs are resolved.",
       "type": "object",
       "properties": {
+        "max_dependency_nfes": {
+          "description": "Maximum number of non-fatal errors propagated across dependency loading.\nAccepts a positive integer or `\"unlimited\"` / `\"none\"` / `0` to disable.\nDefaults to `10000`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DependencyNfeLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "schema_url_overrides": {
           "description": "Explicit overrides mapping a requested schema URL to an alternative\ndirectory, Git repository, or archive path.\n\n```toml\n[resolve.schema_url_overrides]\n\"https://opentelemetry.io/schemas/1.25.0\" = \"path/to/local/1.25.0\"\n\"https://opentelemetry.io/schemas/1.26.0\" = \"https://github.com/my-fork/semconv.git[model]\"\n```",
           "type": "object",
@@ -624,6 +636,17 @@
       ]
     },
     "ByteSizeLimit": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "DependencyNfeLimit": {
       "oneOf": [
         {
           "type": "integer",
