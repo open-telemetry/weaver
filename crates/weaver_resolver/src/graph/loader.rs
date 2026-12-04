@@ -245,6 +245,7 @@ pub(crate) fn load_semconv_repository(
         follow_symlinks,
         vdir_loader,
         &BTreeMap::new(),
+        Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
     )
 }
 
@@ -279,6 +280,7 @@ pub(crate) fn load_semconv_repository_with_cache(
     follow_symlinks: bool,
     vdir_loader: &VirtualDirectoryLoader,
     schema_url_overrides: &BTreeMap<SchemaUrl, VirtualDirectoryPath>,
+    max_yaml_file_size: Option<u64>,
 ) -> WResult<LoadedSemconvRegistry, Error> {
     let mut visited_registries = HashSet::new();
     let mut chosen_versions = HashMap::new();
@@ -302,6 +304,7 @@ pub(crate) fn load_semconv_repository_with_cache(
         &mut dependency_chain,
         vdir_loader,
         schema_url_overrides,
+        max_yaml_file_size,
     );
 
     if let WResult::Ok(_) | WResult::OkWithNFEs(_, _) = result {
@@ -334,6 +337,7 @@ pub(crate) fn find_pre_resolved(
 
 /// Recursively loads a repository and its dependencies while enforcing depth limits and cycle
 /// detection.
+#[allow(clippy::too_many_arguments)]
 fn load_semconv_repository_recursive(
     cache: Option<&LruCache<SchemaUrl, Arc<WeaverResolvedSchema>>>,
     registry_repo: RegistryRepo,
@@ -344,6 +348,7 @@ fn load_semconv_repository_recursive(
     dependency_chain: &mut Vec<String>,
     vdir_loader: &VirtualDirectoryLoader,
     schema_url_overrides: &BTreeMap<SchemaUrl, VirtualDirectoryPath>,
+    max_yaml_file_size: Option<u64>,
 ) -> WResult<LoadedSemconvRegistry, Error> {
     // Make sure we don't go past our max dependency depth.
     if max_dependency_depth == 0 {
@@ -489,6 +494,7 @@ fn load_semconv_repository_recursive(
                             dependency_chain,
                             vdir_loader,
                             schema_url_overrides,
+                            max_yaml_file_size,
                         ) {
                             WResult::Ok(d) => loaded_dependencies.push(d),
                             WResult::OkWithNFEs(d, nfes) => {
@@ -509,16 +515,21 @@ fn load_semconv_repository_recursive(
             }
             // Now load the raw repository.
             // TODO - Allow ignoring dependency warnings - https://github.com/open-telemetry/weaver/issues/1126.
-            let res =
-                load_definition_repository(registry_repo, follow_symlinks, loaded_dependencies)
-                    .extend_non_fatal_errors(non_fatal_errors);
+            let res = load_definition_repository(
+                registry_repo,
+                follow_symlinks,
+                loaded_dependencies,
+                max_yaml_file_size,
+            )
+            .extend_non_fatal_errors(non_fatal_errors);
             let _ = dependency_chain.pop();
             res
         }
     } else {
         // This is a raw repository with *no* manifest.
         // TODO - issue a warning that manifest will be required w/ 2.0 to allow publishing.
-        let res = load_definition_repository(registry_repo, follow_symlinks, vec![]);
+        let res =
+            load_definition_repository(registry_repo, follow_symlinks, vec![], max_yaml_file_size);
         let _ = dependency_chain.pop();
         res
     }
@@ -801,6 +812,7 @@ fn load_definition_repository(
     registry_repo: RegistryRepo,
     follow_symlinks: bool,
     dependencies: Vec<LoadedSemconvRegistry>,
+    max_yaml_file_size: Option<u64>,
 ) -> WResult<LoadedSemconvRegistry, Error> {
     /// Returns `true` if `entry` has a dot-prefixed file name.
     fn is_hidden(entry: &DirEntry) -> bool {
@@ -824,11 +836,14 @@ fn load_definition_repository(
                 }
 
                 let mapped_path = registry_repo.map_entry_path(entry.path());
-                vec![SemConvSpecWithProvenance::from_file_with_mapped_path(
-                    registry_repo.schema_url().clone(),
-                    entry.path(),
-                    move |_| mapped_path.clone(),
-                )]
+                vec![
+                    SemConvSpecWithProvenance::from_file_with_mapped_path_and_limit(
+                        registry_repo.schema_url().clone(),
+                        entry.path(),
+                        move |_| mapped_path.clone(),
+                        max_yaml_file_size,
+                    ),
+                ]
                 .into_par_iter()
             }
             Err(e) => vec![WResult::FatalErr(weaver_semconv::Error::SemConvSpecError {
@@ -979,6 +994,7 @@ mod tests {
             &mut dependency_chain,
             &VirtualDirectoryLoader::new(),
             &BTreeMap::new(),
+            Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
         );
 
         match result {

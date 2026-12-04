@@ -125,6 +125,9 @@ pub struct WeaverResolverConfig {
 
     /// Target schema version for resolution.
     pub target: ResolutionTarget,
+
+    /// Maximum size in bytes accepted when reading a single YAML file (`None` disables the limit).
+    pub max_yaml_file_size: Option<u64>,
 }
 
 impl Default for WeaverResolverConfig {
@@ -136,6 +139,7 @@ impl Default for WeaverResolverConfig {
             vdir_loader: VirtualDirectoryLoader::default(),
             schema_url_overrides: BTreeMap::new(),
             target: ResolutionTarget::default(),
+            max_yaml_file_size: Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
         }
     }
 }
@@ -203,6 +207,13 @@ impl WeaverResolverConfig {
     #[must_use]
     pub fn with_target(mut self, target: ResolutionTarget) -> Self {
         self.target = target;
+        self
+    }
+
+    /// Sets the maximum size in bytes accepted when reading a single YAML file (`None` disables the limit).
+    #[must_use]
+    pub fn with_max_yaml_file_size(mut self, max_yaml_file_size: Option<u64>) -> Self {
+        self.max_yaml_file_size = max_yaml_file_size;
         self
     }
 }
@@ -276,6 +287,7 @@ impl WeaverResolver {
             self.config.follow_symlinks,
             self.config.vdir_loader(),
             &self.config.schema_url_overrides,
+            self.config.max_yaml_file_size,
         )
     }
 
@@ -1520,5 +1532,59 @@ dependencies: []
             &mut vec![],
         )
         .is_ok());
+    }
+
+    #[test]
+    fn test_configurable_max_yaml_file_size() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let reg_dir = temp_dir.path().join("registry");
+        std::fs::create_dir_all(&reg_dir).expect("create reg dir");
+        std::fs::write(
+            reg_dir.join("manifest.yaml"),
+            "file_format: definition_manifest/2.0\nschema_url: https://example.com/schemas/1.0.0\ndescription: test\n",
+        )
+        .expect("write manifest");
+        std::fs::write(
+            reg_dir.join("model.yaml"),
+            "file_format: definition/2\nattributes:\n  - key: test.attr\n    type: string\n    stability: stable\n    brief: A test attribute.\n    examples: [\"x\"]\n",
+        )
+        .expect("write model");
+
+        let path = VirtualDirectoryPath::LocalFolder {
+            path: reg_dir.display().to_string(),
+        };
+        let repo = RegistryRepo::try_new(None, &path, &mut vec![]).expect("repo");
+
+        // Tight custom limit rejects the YAML file.
+        let mut tight_resolver = WeaverResolver::new(
+            WeaverResolverConfig::default()
+                .with_target(ResolutionTarget::V2)
+                .with_max_yaml_file_size(Some(16)),
+        );
+        let tight_err = tight_resolver
+            .load_and_resolve_schema(repo.clone(), DefaultSchemaVisitor)
+            .into_result_failing_non_fatal()
+            .expect_err("tight max_yaml_file_size should fail");
+        assert!(
+            tight_err.to_string().contains("--max-yaml-file-size"),
+            "error: {tight_err}"
+        );
+
+        // Default and unlimited (`None`) both resolve cleanly.
+        for limit in [Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES), None] {
+            let mut resolver = WeaverResolver::new(
+                WeaverResolverConfig::default()
+                    .with_target(ResolutionTarget::V2)
+                    .with_max_yaml_file_size(limit),
+            );
+            let (resolved, _) = resolver
+                .load_and_resolve_schema(repo.clone(), DefaultSchemaVisitor)
+                .into_result_with_non_fatal()
+                .expect("default or unlimited max_yaml_file_size should resolve");
+            assert_eq!(
+                resolved.schema_url_str(),
+                "https://example.com/schemas/1.0.0"
+            );
+        }
     }
 }

@@ -3,7 +3,10 @@
 //! JSON Schema validator for semantic convention files.
 
 use crate::Error::{CompoundError, InvalidSemConvSpec, InvalidXPath};
-use crate::{Error, InvalidSemConvSpecError};
+use crate::{
+    read_bounded_yaml_file, yaml_size_limit_error, BoundedReadError, Error,
+    InvalidSemConvSpecError, MAX_YAML_FILE_BYTES,
+};
 use itertools::Itertools;
 use jsonschema::error::{TypeKind, ValidationErrorKind};
 use jsonschema::{JsonType, JsonTypeSet, ValidationError, Validator};
@@ -12,7 +15,7 @@ use saphyr::{LoadableYamlNode, MarkedYaml};
 use schemars::{schema_for, JsonSchema};
 use serde_json::Value;
 use std::borrow::Cow;
-use std::fs;
+use std::path::Path;
 
 /// Parsed simple XPath components.
 #[derive(Debug, Clone)]
@@ -47,7 +50,18 @@ impl JsonSchemaValidator {
 
     /// Validates `json` against the schema, reading source spans from the file at `provenance`.
     pub fn validate_yaml(&self, json: &Value, provenance: &str) -> Result<(), Error> {
-        let yaml_doc = YamlDoc::try_from_file(provenance)?;
+        self.validate_yaml_with_limit(json, provenance, Some(MAX_YAML_FILE_BYTES))
+    }
+
+    /// Validates `json` against the schema, reading source spans from the file at `provenance`
+    /// with an optional YAML byte size limit (`None` disables the limit).
+    pub fn validate_yaml_with_limit(
+        &self,
+        json: &Value,
+        provenance: &str,
+        max_bytes: Option<u64>,
+    ) -> Result<(), Error> {
+        let yaml_doc = YamlDoc::try_from_file(provenance, max_bytes)?;
         self.validate_yaml_doc(json, yaml_doc, provenance)
     }
 
@@ -57,8 +71,9 @@ impl JsonSchemaValidator {
         json: &Value,
         raw_yaml: &str,
         provenance: &str,
+        max_bytes: Option<u64>,
     ) -> Result<(), Error> {
-        let yaml_doc = YamlDoc::try_from_string(raw_yaml, provenance)?;
+        let yaml_doc = YamlDoc::try_from_string(raw_yaml, provenance, max_bytes)?;
         self.validate_yaml_doc(json, yaml_doc, provenance)
     }
 
@@ -368,19 +383,35 @@ struct YamlDoc {
 }
 
 impl YamlDoc {
-    /// Loads and parses a YAML document from a file path.
-    fn try_from_file(path_or_url: &str) -> Result<Self, Error> {
-        let raw_yaml =
-            fs::read_to_string(path_or_url).map_err(|e| Error::DeserializationError {
-                path_or_url: path_or_url.to_owned(),
-                error: e.to_string(),
-            })?;
+    /// Loads and parses a YAML document from a file path, enforcing `max_bytes` when `Some`.
+    fn try_from_file(path_or_url: &str, max_bytes: Option<u64>) -> Result<Self, Error> {
+        let raw_yaml = match read_bounded_yaml_file(Path::new(path_or_url), max_bytes) {
+            Ok(content) => content,
+            Err(BoundedReadError::Io(e)) => {
+                return Err(Error::DeserializationError {
+                    path_or_url: path_or_url.to_owned(),
+                    error: e.to_string(),
+                });
+            }
+            Err(BoundedReadError::TooLarge { max_bytes }) => {
+                return Err(yaml_size_limit_error("YAML file", max_bytes, path_or_url));
+            }
+        };
 
-        Self::try_from_string(&raw_yaml, path_or_url)
+        Self::try_from_string(&raw_yaml, path_or_url, max_bytes)
     }
 
     /// Parses a single YAML document from `yaml` and indexes its character byte offsets.
-    fn try_from_string(yaml: &str, path_or_url: &str) -> Result<Self, Error> {
+    fn try_from_string(
+        yaml: &str,
+        path_or_url: &str,
+        max_bytes: Option<u64>,
+    ) -> Result<Self, Error> {
+        if let Some(max_bytes) = max_bytes {
+            if yaml.len() as u64 > max_bytes {
+                return Err(yaml_size_limit_error("YAML input", max_bytes, path_or_url));
+            }
+        }
         let raw_yaml: Cow<'static, str> = Cow::Owned(yaml.to_owned());
 
         let yaml_docs =
@@ -507,7 +538,7 @@ mod tests {
   # Second group
   - name: group2
 "##;
-        let yaml = YamlDoc::try_from_string(yaml, "test.yaml").unwrap();
+        let yaml = YamlDoc::try_from_string(yaml, "test.yaml", Some(MAX_YAML_FILE_BYTES)).unwrap();
 
         let block_pos = yaml.xpath_to_block_position("/").unwrap();
         assert_eq!(block_pos.start.line, 1);
@@ -551,5 +582,36 @@ mod tests {
         assert!(yaml
             .xpath_to_block_position("/groups/2/attributes/1")
             .is_err());
+    }
+
+    #[test]
+    fn test_try_from_file_rejects_oversized_yaml() {
+        let temp_file = tempfile::NamedTempFile::new().expect("temp file");
+        temp_file
+            .as_file()
+            .set_len(MAX_YAML_FILE_BYTES + 1)
+            .expect("set_len");
+
+        let path = temp_file.path().to_string_lossy().into_owned();
+        let err = YamlDoc::try_from_file(&path, Some(MAX_YAML_FILE_BYTES))
+            .err()
+            .expect("oversized YAML file should be rejected");
+        assert!(
+            matches!(
+                err,
+                Error::DeserializationError { ref error, .. }
+                    if error.contains("exceeds maximum supported size")
+                        && error.contains("--max-yaml-file-size")
+                        && error.contains("unlimited")
+            ),
+            "unexpected error: {err:?}"
+        );
+
+        // Custom bound rejects oversized YAML, while `None` (unlimited) loads it cleanly.
+        let valid_file = tempfile::NamedTempFile::new().expect("valid temp file");
+        std::fs::write(valid_file.path(), "groups:\n  - id: test.group\n").expect("write yaml");
+        let valid_path = valid_file.path().to_string_lossy().into_owned();
+        assert!(YamlDoc::try_from_file(&valid_path, Some(8)).is_err());
+        assert!(YamlDoc::try_from_file(&valid_path, None).is_ok());
     }
 }

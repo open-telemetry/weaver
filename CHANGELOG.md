@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Bound semantic convention YAML file reads and input parsing in `weaver_semconv` to a configurable `--max-yaml-file-size` / `[registry].max_yaml_file_size` limit (default `64MiB` per document, accepting `"unlimited"`, `"none"`, or `0` to disable; threaded through `SemConvSpecWithProvenance`, `JsonSchemaValidator`, and `WeaverResolverConfig::with_max_yaml_file_size`).
+
 # [0.29.0] - 2026-12-03
 
 - Bound MiniJinja template execution with a `10,000,000` fuel limit and a `256`-frame recursion limit in `weaver_forge`. ([#1959](https://github.com/open-telemetry/weaver/pull/1959) by @jsuereth)
