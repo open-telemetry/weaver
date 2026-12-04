@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
-- Update vendored OTLP protos to v1.12.0. Live check now records the OTLP span `type` (development) on span samples, so custom policies can read it. ([#TBD](https://github.com/open-telemetry/weaver/pull/TBD) by @lmolkova)
+- Update vendored OTLP protos to v1.12.0. Live check now records the OTLP span `type` (development) on span samples, so custom policies can read it. ([#1978](https://github.com/open-telemetry/weaver/pull/1978) by @lmolkova)
 
 # [0.29.0] - 2026-12-03
 
