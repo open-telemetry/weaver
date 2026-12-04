@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Report unresolved attribute refs in unused internal attribute groups under native V2 resolution, as the V1 path does. Fixes [#1930](https://github.com/open-telemetry/weaver/issues/1930)
+
 # [0.29.0] - 2026-12-03
 
 - Bound MiniJinja template execution with a `10,000,000` fuel limit and a `256`-frame recursion limit in `weaver_forge`. ([#1959](https://github.com/open-telemetry/weaver/pull/1959) by @jsuereth)
