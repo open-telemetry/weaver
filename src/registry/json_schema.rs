@@ -87,6 +87,10 @@ pub enum JsonSchemaType {
     DefinitionManifestV2,
     /// The JSON schema of a policy finding returned by Rego policies.
     PolicyFinding,
+    /// The JSON schema of the `input` of `live_check_advice` Rego policies for a v1 registry.
+    LiveCheckAdviceInput,
+    /// The JSON schema of the `input` of `live_check_advice` Rego policies for a v2 registry.
+    LiveCheckAdviceInputV2,
     /// The JSON schema of the `.weaver.toml` configuration file.
     WeaverConfig,
 }
@@ -117,6 +121,12 @@ pub(crate) fn command(
             schema_for!(weaver_semconv::v2::manifest::PublicationRegistryManifest)
         }
         JsonSchemaType::PolicyFinding => schema_for!(weaver_checker::PolicyFinding),
+        JsonSchemaType::LiveCheckAdviceInput => {
+            weaver_live_check::advice::LiveCheckAdviceInputV1::json_schema()
+        }
+        JsonSchemaType::LiveCheckAdviceInputV2 => {
+            weaver_live_check::advice::LiveCheckAdviceInputV2::json_schema()
+        }
         JsonSchemaType::WeaverConfig => schema_for!(WeaverConfigSchema),
     };
 

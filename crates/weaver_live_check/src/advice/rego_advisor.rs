@@ -2,6 +2,7 @@
 
 //! Rego policy-based advisor
 
+use schemars::{generate::SchemaSettings, JsonSchema, Schema};
 use serde::Serialize;
 use serde_json::{to_value, Map, Value};
 use std::{
@@ -11,14 +12,17 @@ use std::{
 };
 use weaver_checker::{Engine, InputValue, PolicyFinding};
 use weaver_forge::jq;
+use weaver_forge::v1::registry::ResolvedGroup;
+use weaver_forge::v2::attribute::Attribute as AttributeV2;
+use weaver_resolved_schema::v1::attribute::Attribute as AttributeV1;
 
 use super::{emit_findings, Advisor};
 use crate::{
     live_checker::LiveChecker, otlp_logger::OtlpEmitter,
     sample_instrumentation_scope::SampleInstrumentationScope, sample_resource::SampleResource,
-    Error, Sample, SampleRef, VersionedAttribute, VersionedSignal, DEFAULT_LIVE_CHECK_JQ,
-    DEFAULT_LIVE_CHECK_REGO, DEFAULT_LIVE_CHECK_REGO_HELPERS, DEFAULT_LIVE_CHECK_REGO_HELPERS_PATH,
-    DEFAULT_LIVE_CHECK_REGO_POLICY_PATH,
+    Error, MatchedSignalV2, Sample, SampleRef, VersionedAttribute, VersionedSignal,
+    DEFAULT_LIVE_CHECK_JQ, DEFAULT_LIVE_CHECK_REGO, DEFAULT_LIVE_CHECK_REGO_HELPERS,
+    DEFAULT_LIVE_CHECK_REGO_HELPERS_PATH, DEFAULT_LIVE_CHECK_REGO_POLICY_PATH,
 };
 
 /// The `--advice-policies` value that names the built-in policies.
@@ -236,6 +240,54 @@ fn shared_input_value<T: Serialize>(
     Ok(input)
 }
 
+/// The `input` of a `live_check_advice` policy, as built by [`RegoAdvisor::advise`],
+/// with `A` and `S` the attribute and signal definitions of the registry version.
+/// Used only to generate its JSON schema.
+#[derive(JsonSchema)]
+#[schemars(
+    rename = "LiveCheckAdviceInput",
+    description = "The `input` of a `live_check_advice` Rego policy. Every key is always present, `null` when absent."
+)]
+pub struct LiveCheckAdviceInput<'a, A, S> {
+    /// The sample under assessment, keyed by its type, e.g. `span` or `attribute`.
+    pub sample: SampleRef<'a>,
+    /// The resource of the signal, or `null` when there is none.
+    pub resource: Option<SampleResource>,
+    /// The instrumentation scope of the signal, or `null` when there is none.
+    pub instrumentation_scope: Option<SampleInstrumentationScope>,
+    /// The attribute definition matched to the sample, or `null` when there is none.
+    pub registry_attribute: Option<A>,
+    /// The signal definition matched to the sample or to the signal it belongs to, or `null` when there is none.
+    pub registry_group: Option<S>,
+}
+
+/// The `live_check_advice` policy input for a v1 registry.
+pub type LiveCheckAdviceInputV1<'a> = LiveCheckAdviceInput<'a, AttributeV1, ResolvedGroup>;
+
+/// The `live_check_advice` policy input for a v2 registry.
+pub type LiveCheckAdviceInputV2<'a> = LiveCheckAdviceInput<'a, AttributeV2, MatchedSignalV2>;
+
+/// The keys of the `live_check_advice` policy input, in the order `advise` builds them.
+/// Must match the fields of [`LiveCheckAdviceInput`].
+const ADVICE_INPUT_KEYS: [&str; 5] = [
+    "sample",
+    "resource",
+    "instrumentation_scope",
+    "registry_attribute",
+    "registry_group",
+];
+
+impl<A: JsonSchema, S: JsonSchema> LiveCheckAdviceInput<'static, A, S> {
+    /// The JSON schema of the input as sent to policies, so `null` fields are required.
+    #[must_use]
+    pub fn json_schema() -> Schema {
+        SchemaSettings::default()
+            .for_serialize()
+            .into_generator()
+            .into_root_schema_for::<Self>()
+    }
+}
+
 impl Advisor for RegoAdvisor {
     fn advise(
         &mut self,
@@ -259,19 +311,13 @@ impl Advisor for RegoAdvisor {
             Some(shared) => shared_input_value(&mut self.instrumentation_scope, shared)?,
             None => InputValue::null(),
         };
-        let input = InputValue::object([
-            ("sample", input_value(&sample, sample_maps)?),
-            ("resource", resource),
-            ("instrumentation_scope", instrumentation_scope),
-            (
-                "registry_attribute",
-                input_value(&registry_attribute, AttributeMaps::Omit)?,
-            ),
-            (
-                "registry_group",
-                input_value(&registry_group, AttributeMaps::Omit)?,
-            ),
-        ]);
+        let input = InputValue::object(ADVICE_INPUT_KEYS.into_iter().zip([
+            input_value(&sample, sample_maps)?,
+            resource,
+            instrumentation_scope,
+            input_value(&registry_attribute, AttributeMaps::Omit)?,
+            input_value(&registry_group, AttributeMaps::Omit)?,
+        ]));
         let mut findings = self.check(input)?;
 
         // Populate signal_type and signal_name from the parent signal if not already set
@@ -295,6 +341,35 @@ impl Advisor for RegoAdvisor {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn input_schema_requires_every_input_key() {
+        for schema in [
+            LiveCheckAdviceInputV1::json_schema(),
+            LiveCheckAdviceInputV2::json_schema(),
+        ] {
+            let mut properties: Vec<&str> = schema
+                .get("properties")
+                .and_then(Value::as_object)
+                .expect("properties")
+                .keys()
+                .map(String::as_str)
+                .collect();
+            let mut required: Vec<&str> = schema
+                .get("required")
+                .and_then(Value::as_array)
+                .expect("required")
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            let mut keys = ADVICE_INPUT_KEYS.to_vec();
+            properties.sort_unstable();
+            required.sort_unstable();
+            keys.sort_unstable();
+            assert_eq!(properties, keys);
+            assert_eq!(required, keys);
+        }
+    }
 
     #[test]
     fn builtin_source_is_parsed_from_its_uri() {

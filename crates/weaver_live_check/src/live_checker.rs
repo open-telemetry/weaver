@@ -17,8 +17,8 @@ use crate::{
     finding_modifier::FindingModifier,
     matcher::{Matchers, SampleMatch, SignalKind},
     otlp_logger::OtlpEmitter,
-    CoverageScope, Error, SampleType, VersionedAttribute, VersionedEntity, VersionedRegistry,
-    VersionedSignal,
+    CoverageScope, Error, MatchedSignalV2, SampleType, VersionedAttribute, VersionedEntity,
+    VersionedRegistry, VersionedSignal,
 };
 use weaver_config::live_check::{LiveCheckCoverageConfig, MatcherConfig};
 use weaver_forge::v2::attribute::Attribute as V2Attribute;
@@ -226,7 +226,8 @@ impl LiveChecker {
                         metric_name.clone(),
                         index_attributes(metric.attributes.iter().map(|a| &a.base)),
                     );
-                    let metric_rc = Rc::new(VersionedSignal::Metric(metric.clone()));
+                    let metric_rc =
+                        Rc::new(VersionedSignal::V2(MatchedSignalV2::Metric(metric.clone())));
                     let _ = semconv_metrics.insert(metric_name, metric_rc);
                 }
                 for event in &registry.registry.events {
@@ -235,7 +236,8 @@ impl LiveChecker {
                         event_name.clone(),
                         index_attributes(event.attributes.iter().map(|a| &a.base)),
                     );
-                    let event_rc = Rc::new(VersionedSignal::Event(event.clone()));
+                    let event_rc =
+                        Rc::new(VersionedSignal::V2(MatchedSignalV2::Event(event.clone())));
                     let _ = semconv_events.insert(event_name, event_rc);
                 }
                 for span in &registry.registry.spans {
@@ -244,7 +246,7 @@ impl LiveChecker {
                         span_type.clone(),
                         index_attributes(span.attributes.iter().map(|a| &a.base)),
                     );
-                    let span_rc = Rc::new(VersionedSignal::Span(span.clone()));
+                    let span_rc = Rc::new(VersionedSignal::V2(MatchedSignalV2::Span(span.clone())));
                     let _ = semconv_spans.insert(span_type, span_rc);
                 }
                 for attribute_group in &registry.registry.attribute_groups {
@@ -435,9 +437,15 @@ impl LiveChecker {
     /// The attributes a signal declares, keyed by attribute key
     fn refined_index(&self, signal: &VersionedSignal) -> Option<&AttributeIndex> {
         let (index, id) = match signal {
-            VersionedSignal::Span(span) => (&self.refined_span_attributes, &*span.r#type),
-            VersionedSignal::Metric(metric) => (&self.refined_metric_attributes, &*metric.name),
-            VersionedSignal::Event(event) => (&self.refined_event_attributes, &*event.name),
+            VersionedSignal::V2(MatchedSignalV2::Span(span)) => {
+                (&self.refined_span_attributes, &*span.r#type)
+            }
+            VersionedSignal::V2(MatchedSignalV2::Metric(metric)) => {
+                (&self.refined_metric_attributes, &*metric.name)
+            }
+            VersionedSignal::V2(MatchedSignalV2::Event(event)) => {
+                (&self.refined_event_attributes, &*event.name)
+            }
             VersionedSignal::Group(_) => return None,
         };
         index.get(id)

@@ -196,14 +196,23 @@ impl VersionedAttribute {
 /// Versioned enum for the signal
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(untagged)]
+#[allow(clippy::large_enum_variant, reason = "always held in an Rc")]
 pub enum VersionedSignal {
     /// v1 ResolvedGroup
     Group(Box<ResolvedGroup>),
-    /// v2 Signal Metric
+    /// v2 signal
+    V2(MatchedSignalV2),
+}
+
+/// A v2 signal definition matched to a sample.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum MatchedSignalV2 {
+    /// A materialized metric.
     Metric(weaver_forge::v2::metric::Metric),
-    /// v2 Signal Span
+    /// A materialized span.
     Span(weaver_forge::v2::span::Span),
-    /// v2 Signal Event
+    /// A materialized event.
     Event(weaver_forge::v2::event::Event),
 }
 
@@ -214,9 +223,9 @@ impl VersionedSignal {
     pub fn name(&self) -> &str {
         match self {
             VersionedSignal::Group(group) => &group.as_ref().id,
-            VersionedSignal::Metric(metric) => &metric.name,
-            VersionedSignal::Span(span) => &span.r#type,
-            VersionedSignal::Event(event) => &event.name,
+            VersionedSignal::V2(MatchedSignalV2::Metric(metric)) => &metric.name,
+            VersionedSignal::V2(MatchedSignalV2::Span(span)) => &span.r#type,
+            VersionedSignal::V2(MatchedSignalV2::Event(event)) => &event.name,
         }
     }
 
@@ -224,10 +233,20 @@ impl VersionedSignal {
     #[must_use]
     pub fn deprecated(&self) -> Option<Cow<'_, Deprecated>> {
         match self {
-            VersionedSignal::Group(group) => group.deprecated.clone().map(|d| Cow::Owned(d.into())),
-            VersionedSignal::Metric(metric) => metric.common.deprecated.as_ref().map(Cow::Borrowed),
-            VersionedSignal::Span(span) => span.common.deprecated.as_ref().map(Cow::Borrowed),
-            VersionedSignal::Event(event) => event.common.deprecated.as_ref().map(Cow::Borrowed),
+            VersionedSignal::Group(group) => group
+                .as_ref()
+                .deprecated
+                .clone()
+                .map(|d| Cow::Owned(d.into())),
+            VersionedSignal::V2(MatchedSignalV2::Metric(metric)) => {
+                metric.common.deprecated.as_ref().map(Cow::Borrowed)
+            }
+            VersionedSignal::V2(MatchedSignalV2::Span(span)) => {
+                span.common.deprecated.as_ref().map(Cow::Borrowed)
+            }
+            VersionedSignal::V2(MatchedSignalV2::Event(event)) => {
+                event.common.deprecated.as_ref().map(Cow::Borrowed)
+            }
         }
     }
 
@@ -236,9 +255,15 @@ impl VersionedSignal {
     pub fn stability(&self) -> Option<Stability> {
         match self {
             VersionedSignal::Group(group) => group.as_ref().stability.clone(),
-            VersionedSignal::Metric(metric) => Some(metric.common.stability.clone().into()),
-            VersionedSignal::Span(span) => Some(span.common.stability.clone().into()),
-            VersionedSignal::Event(event) => Some(event.common.stability.clone().into()),
+            VersionedSignal::V2(MatchedSignalV2::Metric(metric)) => {
+                Some(metric.common.stability.clone().into())
+            }
+            VersionedSignal::V2(MatchedSignalV2::Span(span)) => {
+                Some(span.common.stability.clone().into())
+            }
+            VersionedSignal::V2(MatchedSignalV2::Event(event)) => {
+                Some(event.common.stability.clone().into())
+            }
         }
     }
 
@@ -247,11 +272,11 @@ impl VersionedSignal {
     pub fn instrument(&self) -> Option<InstrumentSpec> {
         match self {
             VersionedSignal::Group(group) => group.as_ref().instrument.clone(),
-            VersionedSignal::Metric(metric) => Some(weaver_semconv::convert::v2_instrument_to_v1(
-                metric.instrument,
-            )),
-            VersionedSignal::Span(_) => None,
-            VersionedSignal::Event(_) => None,
+            VersionedSignal::V2(MatchedSignalV2::Metric(metric)) => Some(
+                weaver_semconv::convert::v2_instrument_to_v1(metric.instrument),
+            ),
+            VersionedSignal::V2(MatchedSignalV2::Span(_)) => None,
+            VersionedSignal::V2(MatchedSignalV2::Event(_)) => None,
         }
     }
 
@@ -260,9 +285,9 @@ impl VersionedSignal {
     pub fn unit(&self) -> Option<&String> {
         match self {
             VersionedSignal::Group(group) => group.as_ref().unit.as_ref(),
-            VersionedSignal::Metric(metric) => Some(&metric.unit),
-            VersionedSignal::Span(_) => None,
-            VersionedSignal::Event(_) => None,
+            VersionedSignal::V2(MatchedSignalV2::Metric(metric)) => Some(&metric.unit),
+            VersionedSignal::V2(MatchedSignalV2::Span(_)) => None,
+            VersionedSignal::V2(MatchedSignalV2::Event(_)) => None,
         }
     }
 }
@@ -424,7 +449,7 @@ pub enum Sample {
 
 /// Represents a sample entity with a reference to the inner type.
 /// These entities can all be augmented with a live check result.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SampleRef<'a> {
     /// A sample attribute
