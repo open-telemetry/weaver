@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Document the Rego `input` and `data` of each policy stage and add a JSON schema for live-check advice policy input (`weaver registry json-schema -j live-check-advice-input-v2`). Fixes [#694](https://github.com/open-telemetry/weaver/issues/694) - ([#1975](https://github.com/open-telemetry/weaver/pull/1975) by @lmolkova)
+
 # [0.29.0] - 2026-12-03
 
 - Bound MiniJinja template execution with a `10,000,000` fuel limit and a `256`-frame recursion limit in `weaver_forge`. ([#1959](https://github.com/open-telemetry/weaver/pull/1959) by @jsuereth)

@@ -6,7 +6,6 @@
 - [Implementation](#implementation)
   - [Policy Definition and Verification](#policy-definition-and-verification)
   - [Usage](#usage)
-  - [Policy Examples](#policy-examples)
 - [Creating Rules for Findings](#creating-rules-for-findings)
   - [Understanding the `deny` Rule](#understanding-the-deny-rule)
   - [Key Concepts for Rule Development](#key-concepts-for-rule-development)
@@ -69,230 +68,101 @@ The following diagram illustrates the policy verification process:
 ![Policy Verification Process](images/policy-verification-process.svg)
 
 ## Policy Stages
-Policies can be applied at two different stages of the resolution process.
-1) To apply policies before the resolution process, simply group the policies
-   into a package named `before_resolution`. 
-2) To apply them after the resolution process, the `after_resolution` package
-   should be used
+The Rego package name decides when a policy runs and what it can read:
+`input` is what the policy checks, `data` holds extra context such as the
+baseline registry.
 
-The example below presents a set of violation detection rules that will apply
-before the validation process.
+### v2
+
+| Package | Properties |
+|---------|------------|
+| `after_resolution` | `input`: [materialized registry](/schemas/semconv-schemas.md#materialized-resolved-schema) |
+| `comparison_after_resolution` | `input`: [materialized registry](/schemas/semconv-schemas.md#materialized-resolved-schema)<br>`data`: baseline [materialized registry](/schemas/semconv-schemas.md#materialized-resolved-schema) (`--baseline-registry`) |
+| `live_check_advice` | `input`: [sample and the registry definitions it matched](/schemas/live-check.advice-input.v2.json)<br>`data`: [preprocessed registry](/crates/weaver_live_check/README.md#policy-data), same for every sample |
+
+> [!NOTE]
+> `before_resolution` policies are skipped for v2 registries, with a warning.
+> Use `after_resolution` instead.
+
+### v1
+
+| Package | Properties |
+|---------|------------|
+| `before_resolution` | `input`: unresolved [semconv files](/schemas/semconv-syntax.md) |
+| `after_resolution` | `input`: resolved registry (`groups`) |
+| `comparison_after_resolution` | `input`: resolved registry (`groups`)<br>`data`: baseline resolved registry |
+| `live_check_advice` | Same as v2, with v1 resolved definitions |
+
+### Example
+The following `after_resolution` rule runs on the materialized v2 registry.
 
 ```rego
-package before_resolution
+package after_resolution
 
-deny[attr_registry_violation("registry_with_ref_attr", group.id, attr.ref)] {
-    group := input.groups[_]
-    startswith(group.id, "registry.")
-    attr := group.attributes[_]
-    attr.ref != null
-}
+import rego.v1
 
-# An attribute whose stability is not `deprecated` but has the deprecated field
-# set to true is invalid.
-deny[attr_violation("attr_stability_deprecated", group.id, attr.id)] {
-    group := input.groups[_]
-    attr := group.attributes[_]
-    attr.stability != "deprecated"
-    attr.deprecated
-}
-
-# An attribute cannot be removed from a group that has already been released.
-deny[schema_evolution_violation("attr_removed", old_group.id, old_attr.id)] {
-    old_group := data.groups[_]
-    old_attr := old_group.attributes[_]
-    not attr_exists_in_new_group(old_group.id, old_attr.id)
+# A stable metric must only have stable attributes.
+deny contains finding if {
+    some metric in input.registry.metrics
+    metric.stability == "stable"
+    some attr in metric.attributes
+    attr.stability != "stable"
+    finding := {
+        "id": "stable_metric_with_unstable_attr",
+        "context": {"metric": metric.name, "attr": attr.key},
+        "message": sprintf("Stable metric '%s' has unstable attribute '%s'.", [metric.name, attr.key]),
+        "level": "violation",
+        "signal_type": "metric",
+        "signal_name": metric.name,
+    }
 }
 ```
 
-> [!NOTE]
-> Note 1: The after_resolution stage is not yet fully supported by Weaver. 
+The following `comparison_after_resolution` rule reads the baseline registry from `data`.
 
-> [!NOTE]
-> Note 2: An upcoming version of Weaver will also allow applying rules on two
-> distinct versions of the registries (before or after resolution). This will
-> enable the definition of schema evolution rules.
+```rego
+package comparison_after_resolution
+
+import rego.v1
+
+# A stable metric cannot be removed.
+deny contains finding if {
+    some old in data.registry.metrics
+    old.stability == "stable"
+    not metric_exists(old.name)
+    finding := {
+        "id": "stable_metric_removed",
+        "context": {"metric": old.name},
+        "message": sprintf("Stable metric '%s' was removed.", [old.name]),
+        "level": "violation",
+        "signal_type": "metric",
+        "signal_name": old.name,
+    }
+}
+
+metric_exists(name) if {
+    some metric in input.registry.metrics
+    metric.name == name
+}
+```
 
 ### Usage
 To verify policies, the command `weaver registry check` can be invoked with one
 or more Rego files as parameters. This allows for the specific context-based
 verification of policies against semantic conventions and telemetry schemas.
 
-### Policy Examples
+Pass `--v2` (or set `v2 = true` under `[registry]` in `.weaver.toml`) so policies
+receive the v2 materialized registry. Without it, policies get the v1 resolved
+registry, even for `definition/2` files.
 
-Example of a policy expressed in `Rego`:
-```rego
-package otel
+Ready-to-use policies (backwards compatibility, naming conventions, stability, entity
+associations) live in [opentelemetry-weaver-packages](https://github.com/open-telemetry/opentelemetry-weaver-packages/tree/main/policies/check).
+Pass them directly, without copying, as a [virtual directory](/docs/vdir.md):
 
-# Conventions for OTel:
-# - `data` holds the current released semconv, which is known to be valid.
-# - `input` holds the new candidate semconv version, whose validity is unknown.
-#
-# Note: `data` and `input` are predefined variables in Rego.
-
-# ========= Violation rules applied on unresolved semconv files =========
-
-# A registry `attribute_group` containing at least one `ref` attribute is
-# considered invalid.
-deny[attr_registry_violation("registry_with_ref_attr", group.id, attr.ref)] {
-    group := input.groups[_]
-    startswith(group.id, "registry.")
-    attr := group.attributes[_]
-    attr.ref != null
-}
-
-# An attribute whose stability is not `deprecated` but has the deprecated field
-# set to true is invalid.
-deny[attr_violation("attr_stability_deprecated", group.id, attr.id)] {
-    group := input.groups[_]
-    attr := group.attributes[_]
-    attr.stability != "deprecated"
-    attr.deprecated
-}
-
-# An attribute cannot be removed from a group that has already been released.
-deny[schema_evolution_violation("attr_removed", old_group.id, old_attr.id)] {
-    old_group := data.groups[_]
-    old_attr := old_group.attributes[_]
-    not attr_exists_in_new_group(old_group.id, old_attr.id)
-}
-
-
-# ========= Helper functions =========
-
-# Check if an attribute from the old group exists in the new
-# group's attributes
-attr_exists_in_new_group(group_id, attr_id) {
-    new_group := input.groups[_]
-    new_group.id == group_id
-    attr := new_group.attributes[_]
-    attr.id == attr_id
-}
-
-# Build an attribute registry violation
-attr_registry_violation(violation_id, group_id, attr_id) = violation {
-    violation := {
-        "id": violation_id,
-        "type": "semconv_attribute",
-        "category": "attribute_registry",
-        "group": group_id,
-        "attr": attr_id,
-    }
-}
-
-# Build an attribute violation
-attr_violation(violation_id, group_id, attr_id) = violation {
-    violation := {
-        "id": violation_id,
-        "type": "semconv_attribute",
-        "category": "attribute",
-        "group": group_id,
-        "attr": attr_id,
-    }
-}
-
-# Build a schema evolution violation
-schema_evolution_violation(violation_id, group_id, attr_id) = violation {
-    violation := {
-        "id": violation_id,
-        "type": "semconv_attribute",
-        "category": "schema_evolution",
-        "group": group_id,
-        "attr": attr_id,
-    }
-}
-```
-
-These policies applied to the following semconv file...
-
-The already released version (data):
-```yaml
-groups:
-  - id: registry.network1
-    prefix: network
-    type: attribute_group
-    brief: >
-      These attributes may be used for any network related operation.
-    attributes:
-      - id: protocol.name
-        stability: stable
-        type: string
-        brief: '[OSI application layer](https://osi-model.com/application-layer/) or non-OSI equivalent.'
-        note: The value SHOULD be normalized to lowercase.
-        examples: ['amqp', 'http', 'mqtt']
-        deprecated: true
-      - id: protocol.name.3
-        stability: stable
-        type: string
-        brief: '[OSI application layer](https://osi-model.com/application-layer/) or non-OSI equivalent.'
-        note: The value SHOULD be normalized to lowercase.
-        examples: ['amqp', 'http', 'mqtt']
-```
-
-The unreleased version (input):
-```yaml
-groups:
-  - id: registry.network
-    prefix: network
-    type: attribute_group
-    brief: >
-      These attributes may be used for any network related operation.
-    attributes:
-      - id: protocol.name.1
-        stability: stable
-        type: string
-        brief: '[OSI application layer](https://osi-model.com/application-layer/) or non-OSI equivalent.'
-        note: The value SHOULD be normalized to lowercase.
-        examples: ['amqp', 'http', 'mqtt']
-        deprecated: true
-      - id: protocol.name.2
-        stability: stable
-        type: string
-        brief: '[OSI application layer](https://osi-model.com/application-layer/) or non-OSI equivalent.'
-        note: The value SHOULD be normalized to lowercase.
-        examples: ['amqp', 'http', 'mqtt']
-      - ref: protocol.port
-        deprecated: true
-```
-
-... will generate the following findings.
-
-```json
-[
-  {
-    "type": "semconv_attribute",
-    "context": {
-      "id": "attr_stability_deprecated",
-      "category": "attribute",
-      "group": "registry.network1",
-      "attr": "protocol.name",
-    },
-    "message": "...",
-    "level": "violation",
-  },
-  {
-    "id": "semconv_attribute",
-    "context": {
-      "id": "attr_stability_deprecated",
-      "category": "attribute",
-      "group": "registry.network1",
-      "attr": "protocol.name",
-    },
-    "message": "...",
-    "level": "violation",
-  },
-  {
-    "id": "semconv_attribute",
-    "context": {
-      "id": "attr_stability_deprecated",
-      "category": "attribute",
-      "group": "registry.network1",
-      "attr": "protocol.name",
-    },
-    "message": "...",
-    "level": "violation",
-  }
-]
+```sh
+weaver registry check --v2 -r ./model --baseline-registry <baseline> \
+  -p "https://github.com/open-telemetry/opentelemetry-weaver-packages.git[policies/check/backwards-compatibility]" \
+  -p "https://github.com/open-telemetry/opentelemetry-weaver-packages.git[policies/check/naming_conventions]"
 ```
 
 ## The `semconv` Library

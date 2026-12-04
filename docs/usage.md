@@ -376,6 +376,10 @@ The produced JSON Schema can be used to generate documentation of the resolved r
     Definition manifest describing unpublished registry
   - `policy-finding`:
     The JSON schema of a policy finding returned by Rego policies
+  - `live-check-advice-input`:
+    The JSON schema of the `input` of `live_check_advice` Rego policies for a v1 registry
+  - `live-check-advice-input-v2`:
+    The JSON schema of the `input` of `live_check_advice` Rego policies for a v2 registry
   - `weaver-config`:
     The JSON schema of the `.weaver.toml` configuration file
 
