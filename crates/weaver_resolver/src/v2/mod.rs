@@ -17,6 +17,7 @@ use crate::graph::loader::LoadedSemconvRegistry;
 
 pub(crate) mod attributes;
 pub(crate) mod dependency;
+pub(crate) mod deprecations;
 pub(crate) mod emit;
 pub(crate) mod entities;
 pub(crate) mod groups;
@@ -157,6 +158,10 @@ pub(crate) fn resolve(
         &v2_deps,
         &lookup_ctx,
     ) {
+        return WResult::FatalErr(e);
+    }
+
+    if let Err(e) = deprecations::validate_renamed_to_targets(&local_index, &v2_deps, &lookup_ctx) {
         return WResult::FatalErr(e);
     }
 

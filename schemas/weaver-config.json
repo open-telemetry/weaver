@@ -578,9 +578,62 @@
           "default": "templates"
         }
       }
+    },
+    "vdir": {
+      "description": "Virtual directory download and archive extraction limits (`[vdir]` in `.weaver.toml`).",
+      "type": "object",
+      "properties": {
+        "max_archive_files": {
+          "description": "Maximum number of entries allowed when extracting `.tar.gz` or `.zip` archives.\nAccepts non-negative integers or `\"unlimited\"` / `0` to disable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArchiveFileLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "max_size": {
+          "description": "Maximum size in bytes for HTTP downloads and total uncompressed archive extraction.\nAccepts non-negative integers, byte-size strings (e.g. `\"512MiB\"`, `\"1GiB\"`), or\n`\"unlimited\"` / `0` to disable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ByteSizeLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
     }
   },
   "$defs": {
+    "ArchiveFileLimit": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "ByteSizeLimit": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
     "FailOnLevel": {
       "description": "Severity gate controlling when `registry live-check` exits non-zero.\n\nSupported thresholds (highest → lowest severity): `Violation`,\n`Improvement`, `Information`, `None`. A finding whose level is at or above\nthe chosen threshold causes a non-zero exit code. `None` disables the gate.",
       "oneOf": [

@@ -28,9 +28,9 @@ miette.workspace = true
 itertools.workspace = true
 globset.workspace = true
 log.workspace = true
-rand.workspace = true
 lru.workspace = true
 
 [dev-dependencies]
 glob.workspace = true
+rand.workspace = true
 tempfile.workspace = true

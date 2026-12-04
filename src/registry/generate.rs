@@ -17,9 +17,7 @@ use weaver_forge::{OutputProcessor, OutputTarget};
 use crate::registry::{load_config, Error, PolicyArgs, RegistryArgs};
 use crate::weaver::WeaverEngine;
 use crate::{DiagnosticArgs, ExitDirectives};
-use weaver_common::http_auth::HttpAuthResolver;
-use weaver_common::vdir::VirtualDirectory;
-use weaver_common::vdir::VirtualDirectoryPath;
+use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_config::{WeaverCommand, WeaverConfig as ProjectWeaverConfig};
 use weaver_macros::weaver_command;
 
@@ -94,7 +92,7 @@ pub(crate) fn parse_key_val(s: &str) -> Result<(String, Value), Error> {
 pub(crate) fn command(
     args: &RegistryGenerateArgs,
     cfg: Option<&ProjectWeaverConfig>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
     info!(
@@ -107,7 +105,7 @@ pub(crate) fn command(
         &cmd_config.registry,
         &cmd_config.policy,
         &cmd_config.resolve,
-        auth,
+        vdir_loader,
     );
     let config = cmd_config.config;
     let resolved = weaver.load_and_resolve_main(&mut diag_msgs)?;
@@ -123,12 +121,12 @@ pub(crate) fn command(
         })?;
     let target = config.target;
     let output_path = config.output;
-    let templates_dir = VirtualDirectory::try_new_with_auth(&templates, auth).map_err(|e| {
-        Error::InvalidParams {
+    let templates_dir = vdir_loader
+        .open(&templates)
+        .map_err(|e| Error::InvalidParams {
             params_file: PathBuf::from(templates.to_string()),
             error: e.to_string(),
-        }
-    })?;
+        })?;
     let loader = FileSystemFileLoader::try_new(resolve_templates_root(&templates_dir), &target)?;
     let mut config = if let Some(paths) = &args.config {
         WeaverConfig::try_from_config_files(paths)
@@ -245,6 +243,8 @@ mod tests {
             future: false,
             allow_git_credentials: false,
             config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Generate(RegistryGenerateArgs {
                     target: Some("rust".to_owned()),
@@ -321,6 +321,8 @@ mod tests {
             future: false,
             allow_git_credentials: false,
             config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Generate(RegistryGenerateArgs {
                     target: Some("rust".to_owned()),
@@ -360,6 +362,8 @@ mod tests {
             future: false,
             allow_git_credentials: false,
             config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Generate(RegistryGenerateArgs {
                     target: Some("rust".to_owned()),
@@ -473,6 +477,8 @@ mod tests {
                 future: false,
                 allow_git_credentials: false,
                 config: None,
+                vdir_max_size: None,
+                vdir_max_archive_files: None,
                 command: Some(Commands::Registry(RegistryCommand {
                     command: RegistrySubCommand::Generate(RegistryGenerateArgs {
                         target: Some("rust".to_owned()),
@@ -548,6 +554,8 @@ mod tests {
             future: false,
             allow_git_credentials: false,
             config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Generate(RegistryGenerateArgs {
                     target: Some("markdown".to_owned()),

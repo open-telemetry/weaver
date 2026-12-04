@@ -3292,15 +3292,6 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lru"
-version = "0.16.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f66e8d5d03f609abc3a39e6f08e4164ebf1447a732906d39eb9b99b7919ef39"
-dependencies = [
- "hashbrown 0.16.1",
-]
-
-[[package]]
-name = "lru"
 version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a860605968fce16869fd239cf4237a82f3ac470723415db603b0e8b6c8d4fb9"
@@ -3829,11 +3820,10 @@ dependencies = [
 
 [[package]]
 name = "opentelemetry-stdout"
-version = "0.33.1"
+version = "0.33.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2afbc6661934787ce79bef1e35d0ffe9d62e945f07f664dc1283ce83292b908a"
+checksum = "f308f6226f5e0c99a07d2e254eff2b494e89f858490232cb1c474e7d7b740817"
 dependencies = [
- "chrono",
  "opentelemetry",
  "opentelemetry_sdk",
 ]
@@ -3915,12 +3905,6 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
-
-[[package]]
-name = "paris"
-version = "1.5.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8fecab3723493c7851f292cb060f3ee1c42f19b8d749345d0d7eaf3fd19aa62d"
 
 [[package]]
 name = "parking_lot"
@@ -4463,10 +4447,10 @@ dependencies = [
  "hashbrown 0.17.1",
  "itertools 0.14.0",
  "kasuari",
- "lru 0.18.0",
+ "lru",
  "palette",
  "serde",
- "strum 0.28.0",
+ "strum",
  "thiserror 2.0.21",
  "unicode-segmentation",
  "unicode-truncate",
@@ -4530,9 +4514,9 @@ dependencies = [
 
 [[package]]
 name = "ratatui-textarea"
-version = "0.9.4"
+version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6cf7263fbb7f37caa4bcfd00fc604ff1409f70456a833fbdff99282e88fdfe92"
+checksum = "81f352556099c227d581a48fc7791c8f8569ad9a472a85fa8e4910c33fe1b19a"
 dependencies = [
  "ratatui-core",
  "ratatui-crossterm",
@@ -4555,7 +4539,7 @@ dependencies = [
  "line-clipping",
  "ratatui-core",
  "serde",
- "strum 0.28.0",
+ "strum",
  "time",
  "unicode-segmentation",
  "unicode-width 0.2.2",
@@ -4733,7 +4717,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tower",
- "tower-http 0.6.10",
+ "tower-http",
  "tower-service",
  "url",
  "wasm-bindgen",
@@ -4757,9 +4741,9 @@ dependencies = [
 
 [[package]]
 name = "rmcp"
-version = "3.12.0"
+version = "3.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc4fa9a7558c480e1817c0f02e9a73782001ac1f47fb9d26cc073915963282ea"
+checksum = "cd5a841e76c67fd1268613d8117baaf6b021019b07bc152b2dca77865865fc2d"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -4787,9 +4771,9 @@ dependencies = [
 
 [[package]]
 name = "rmcp-macros"
-version = "3.12.0"
+version = "3.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43c1bf063ba32333267a8bc282ec33ae0edf56bf74890118cb0c7bf910a7a1c0"
+checksum = "770b1a7541a18229dcd4a79c60ef01b0ac44b6559cc93bb1b379df1eaf6cffa4"
 dependencies = [
  "darling 0.24.1",
  "proc-macro2",
@@ -4841,9 +4825,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.46"
+version = "0.23.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
+checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
 dependencies = [
  "aws-lc-rs",
  "log",
@@ -5113,7 +5097,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a253edfdea34032da21af84e16fcc94f4c7a6ba237f9f3bc2dbf43cea8535c44"
 dependencies = [
  "annotate-snippets",
- "base64 0.23.1",
+ "base64 0.22.1",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
@@ -5404,32 +5388,11 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "strum"
-version = "0.27.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af23d6f6c1a224baef9d3f61e287d2761385a5b88fdab4eb4c6f11aeb54c4bcf"
-dependencies = [
- "strum_macros 0.27.2",
-]
-
-[[package]]
-name = "strum"
 version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9628de9b8791db39ceda2b119bbe13134770b56c138ec1d3af810d045c04f9bd"
 dependencies = [
- "strum_macros 0.28.0",
-]
-
-[[package]]
-name = "strum_macros"
-version = "0.27.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7695ce3845ea4b33927c055a39dc438a45b059f7c1b3d91d38d10355fb8cbca7"
-dependencies = [
- "heck",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
+ "strum_macros",
 ]
 
 [[package]]
@@ -5994,23 +5957,6 @@ dependencies = [
 
 [[package]]
 name = "tower-http"
-version = "0.5.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e9cd434a998747dd2c4276bc96ee2e0c7a2eadf3cae88e52be55a05fa9053f5"
-dependencies = [
- "bitflags 2.13.0",
- "bytes",
- "http",
- "http-body",
- "http-body-util",
- "pin-project-lite",
- "tower-layer",
- "tower-service",
- "tracing",
-]
-
-[[package]]
-name = "tower-http"
 version = "0.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68d6fdd9f81c2819c9a8b0e0cd91660e7746a8e6ea2ba7c6b2b057985f6bcb51"
@@ -6033,6 +5979,7 @@ dependencies = [
  "tower",
  "tower-layer",
  "tower-service",
+ "tracing",
  "url",
 ]
 
@@ -6482,7 +6429,7 @@ dependencies = [
 
 [[package]]
 name = "weaver"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "assert_cmd",
  "axum",
@@ -6516,7 +6463,7 @@ dependencies = [
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
- "tower-http 0.5.2",
+ "tower-http",
  "ureq",
  "utoipa",
  "walkdir",
@@ -6542,7 +6489,7 @@ dependencies = [
 
 [[package]]
 name = "weaver_checker"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "globset",
  "log",
@@ -6560,7 +6507,7 @@ dependencies = [
 
 [[package]]
 name = "weaver_codegen_test"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "dirs",
  "log",
@@ -6575,7 +6522,7 @@ dependencies = [
 
 [[package]]
 name = "weaver_common"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "axum",
  "dirs",
@@ -6584,7 +6531,6 @@ dependencies = [
  "log",
  "miette",
  "once_cell",
- "paris",
  "regex",
  "reqwest",
  "rustls",
@@ -6595,7 +6541,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
- "tower-http 0.6.10",
+ "tower-http",
  "ureq",
  "url",
  "walkdir",
@@ -6604,7 +6550,7 @@ dependencies = [
 
 [[package]]
 name = "weaver_config"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "log",
  "schemars",
@@ -6621,7 +6567,7 @@ dependencies = [
 
 [[package]]
 name = "weaver_diff"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "serde_json",
  "similar",
@@ -6630,7 +6576,7 @@ dependencies = [
 
 [[package]]
 name = "weaver_emit"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "futures-util",
  "miette",
@@ -6649,7 +6595,7 @@ dependencies = [
 
 [[package]]
 name = "weaver_forge"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "convert_case 0.12.0",
  "dirs",
@@ -6689,7 +6635,7 @@ dependencies = [
 
 [[package]]
 name = "weaver_infer"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "convert_case 0.12.0",
  "log",
@@ -6702,7 +6648,7 @@ dependencies = [
 
 [[package]]
 name = "weaver_live_check"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "cel",
  "globset",
@@ -6716,7 +6662,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serial_test",
- "strum 0.27.2",
+ "strum",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -6733,7 +6679,7 @@ dependencies = [
 
 [[package]]
 name = "weaver_macros"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -6742,7 +6688,7 @@ dependencies = [
 
 [[package]]
 name = "weaver_mcp"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "log",
  "miette",
@@ -6771,7 +6717,7 @@ dependencies = [
 
 [[package]]
 name = "weaver_resolved_schema"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "log",
  "schemars",
@@ -6786,13 +6732,13 @@ dependencies = [
 
 [[package]]
 name = "weaver_resolver"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "glob",
  "globset",
  "itertools 0.15.0",
  "log",
- "lru 0.16.4",
+ "lru",
  "miette",
  "rand 0.10.4",
  "rayon",
@@ -6811,7 +6757,7 @@ dependencies = [
 
 [[package]]
 name = "weaver_search"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "schemars",
  "serde",
@@ -6823,7 +6769,7 @@ dependencies = [
 
 [[package]]
 name = "weaver_semconv"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "glob",
  "globset",
@@ -6849,7 +6795,7 @@ dependencies = [
 
 [[package]]
 name = "weaver_semconv_gen"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "miette",
  "nom 8.0.0",
@@ -6866,11 +6812,11 @@ dependencies = [
 
 [[package]]
 name = "weaver_test_support"
-version = "0.28.0"
+version = "0.29.0"
 
 [[package]]
 name = "weaver_version"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "schemars",
  "semver",
