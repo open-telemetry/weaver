@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 - Fix the Prometheus name filters keeping a non-ASCII letter that comes before the first character they replace. Names holding a non-ASCII letter now sanitize each such character to `_` (`naïve.x` gives `na_ve_x`, was `naïve_x`). Fixes [#1893](https://github.com/open-telemetry/weaver/issues/1893) - ([#1894](https://github.com/open-telemetry/weaver/pull/1894) by @chrikrah)
 - Update vendored OTLP protos to v1.12.0. Live check now records the OTLP span `type` (development) on span samples, so custom policies can read it. ([#1978](https://github.com/open-telemetry/weaver/pull/1978) by @lmolkova)
+- Add `weaver registry json-schema -j live-check-advice-input` (v1) and `-j live-check-advice-input-v2` (committed as `schemas/live-check.advice-input.v2.json`), the schemas of the `input` passed to `live_check_advice` Rego policies, and document the `input` and `data` of each policy stage. Part of [#694](https://github.com/open-telemetry/weaver/issues/694)
 
 # [0.29.0] - 2026-12-03
 

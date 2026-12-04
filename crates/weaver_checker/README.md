@@ -69,14 +69,33 @@ The following diagram illustrates the policy verification process:
 ![Policy Verification Process](images/policy-verification-process.svg)
 
 ## Policy Stages
-Policies can be applied at two different stages of the resolution process.
-1) To apply policies before the resolution process, simply group the policies
-   into a package named `before_resolution`. 
-2) To apply them after the resolution process, the `after_resolution` package
-   should be used
+The Rego package name decides when a policy runs and what it can read:
+`input` is what the policy checks, `data` holds extra context such as the
+baseline registry.
 
-The example below presents a set of violation detection rules that will apply
-before the validation process.
+### v2
+
+| Package | Properties |
+|---------|------------|
+| `after_resolution` | `input`: [materialized registry](/schemas/semconv-schemas.md#materialized-resolved-schema) |
+| `comparison_after_resolution` | `input`: [materialized registry](/schemas/semconv-schemas.md#materialized-resolved-schema)<br>`data`: baseline [materialized registry](/schemas/semconv-schemas.md#materialized-resolved-schema) (`--baseline-registry`) |
+| `live_check_advice` | `input`: [sample and the registry definitions it matched](/schemas/live-check.advice-input.v2.json)<br>`data`: [preprocessed registry](/crates/weaver_live_check/README.md#policy-data), same for every sample |
+
+> [!NOTE]
+> `before_resolution` policies are skipped for v2 registries, with a warning.
+> Use `after_resolution` instead.
+
+### v1
+
+| Package | Properties |
+|---------|------------|
+| `before_resolution` | `input`: unresolved [semconv files](/schemas/semconv-syntax.md) |
+| `after_resolution` | `input`: resolved registry (`groups`) |
+| `comparison_after_resolution` | `input`: resolved registry (`groups`)<br>`data`: baseline resolved registry |
+| `live_check_advice` | Same as v2, with v1 resolved definitions |
+
+### v1 example
+The following `before_resolution` rules run on unresolved v1 files.
 
 ```rego
 package before_resolution
@@ -96,6 +115,12 @@ deny[attr_violation("attr_stability_deprecated", group.id, attr.id)] {
     attr.stability != "deprecated"
     attr.deprecated
 }
+```
+
+The following `comparison_after_resolution` rule reads the baseline registry from `data`.
+
+```rego
+package comparison_after_resolution
 
 # An attribute cannot be removed from a group that has already been released.
 deny[schema_evolution_violation("attr_removed", old_group.id, old_attr.id)] {
@@ -104,14 +129,6 @@ deny[schema_evolution_violation("attr_removed", old_group.id, old_attr.id)] {
     not attr_exists_in_new_group(old_group.id, old_attr.id)
 }
 ```
-
-> [!NOTE]
-> Note 1: The after_resolution stage is not yet fully supported by Weaver. 
-
-> [!NOTE]
-> Note 2: An upcoming version of Weaver will also allow applying rules on two
-> distinct versions of the registries (before or after resolution). This will
-> enable the definition of schema evolution rules.
 
 ### Usage
 To verify policies, the command `weaver registry check` can be invoked with one
