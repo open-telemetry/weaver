@@ -19,7 +19,8 @@ use crate::v2::{
     Imports as V2Imports, SemConvSpecV2,
 };
 use crate::{
-    read_bounded_yaml_file, yaml_size_limit_error, BoundedReadError, Error, MAX_YAML_FILE_BYTES,
+    read_bounded_yaml_file, yaml_size_limit_error, BoundedReadError, Error,
+    DEFAULT_MAX_YAML_FILE_BYTES,
 };
 use schemars::JsonSchema;
 use serde::de::IgnoredAny;
@@ -209,13 +210,12 @@ fn better_error(
     provenance: &str,
     validator: &JsonSchemaValidator,
     e: serde_saphyr::Error,
-    max_bytes: Option<u64>,
 ) -> Error {
     let fallback = Error::DeserializationError {
         path_or_url: provenance.to_owned(),
         error: e.to_string(),
     };
-    match validator.validate_yaml_str(value, raw_yaml, provenance, max_bytes) {
+    match validator.validate_yaml_str(value, raw_yaml, provenance) {
         Ok(()) => fallback,
         Err(better_err) => better_err,
     }
@@ -301,15 +301,9 @@ fn from_yaml_str(
     raw_yaml: &str,
     provenance: &str,
     warnings: &mut Vec<Error>,
-    max_bytes: Option<u64>,
 ) -> Result<Versioned, Error> {
     let normalized_provenance = provenance.replace('\\', "/");
     let provenance = normalized_provenance.as_str();
-    if let Some(max_bytes) = max_bytes {
-        if raw_yaml.len() as u64 > max_bytes {
-            return Err(yaml_size_limit_error("YAML input", max_bytes, provenance));
-        }
-    }
     let yaml_value: Value = serde_saphyr::from_str_with_options(
         raw_yaml,
         serde_saphyr::options! { strict_booleans: true },
@@ -327,12 +321,12 @@ fn from_yaml_str(
         FileFormat::V2 => serde_saphyr::from_str_with_options::<RawSemConvSpecV2>(raw_yaml, opts)
             .map(SemConvSpecV2::from)
             .map(Versioned::V2)
-            .map_err(|e| better_error(&cleaned, raw_yaml, provenance, validator, e, max_bytes)),
+            .map_err(|e| better_error(&cleaned, raw_yaml, provenance, validator, e)),
         FileFormat::V1 | FileFormat::Unversioned => {
             serde_saphyr::from_str_with_options::<RawSemConvSpecV1>(raw_yaml, opts)
                 .map(SemConvSpecV1::from)
                 .map(Versioned::V1)
-                .map_err(|e| better_error(&cleaned, raw_yaml, provenance, validator, e, max_bytes))
+                .map_err(|e| better_error(&cleaned, raw_yaml, provenance, validator, e))
         }
     }
 }
@@ -357,7 +351,7 @@ impl SemConvSpecWithProvenance {
         schema_url: SchemaUrl,
         path: P,
     ) -> WResult<SemConvSpecWithProvenance, Error> {
-        Self::from_file_with_limit(schema_url, path, Some(MAX_YAML_FILE_BYTES))
+        Self::from_file_with_limit(schema_url, path, Some(DEFAULT_MAX_YAML_FILE_BYTES))
     }
 
     /// Creates a semantic convention spec with provenance from a file with an optional YAML byte size limit (`None` disables the limit).
@@ -383,7 +377,7 @@ impl SemConvSpecWithProvenance {
             schema_url,
             path,
             path_fixer,
-            Some(MAX_YAML_FILE_BYTES),
+            Some(DEFAULT_MAX_YAML_FILE_BYTES),
         )
     }
 
@@ -418,7 +412,7 @@ impl SemConvSpecWithProvenance {
         };
         let mut warnings = Vec::new();
 
-        let raw_spec = match from_yaml_str(&raw_yaml, &provenance.path, &mut warnings, max_bytes) {
+        let raw_spec = match from_yaml_str(&raw_yaml, &provenance.path, &mut warnings) {
             Ok(semconv_spec) => semconv_spec.validate(&provenance.path),
             Err(e) => WResult::FatalErr(e),
         };
@@ -802,7 +796,7 @@ mod tests {
         let temp_file = tempfile::NamedTempFile::new().expect("temp file");
         temp_file
             .as_file()
-            .set_len(MAX_YAML_FILE_BYTES + 1)
+            .set_len(DEFAULT_MAX_YAML_FILE_BYTES + 1)
             .expect("set_len");
 
         let result =
@@ -877,7 +871,7 @@ h: &h [*g, *g, *g, *g, *g, *g, *g, *g, *g]
 i: [*h, *h, *h, *h, *h, *h, *h, *h, *h]
 ";
         let mut warnings = Vec::new();
-        let result = from_yaml_str(bomb, "bomb.yaml", &mut warnings, Some(MAX_YAML_FILE_BYTES));
+        let result = from_yaml_str(bomb, "bomb.yaml", &mut warnings);
         assert!(
             matches!(result, Err(Error::DeserializationError { .. })),
             "Expected DeserializationError for YAML alias bomb, got {result:?}"
@@ -897,12 +891,7 @@ i: [*h, *h, *h, *h, *h, *h, *h, *h, *h]
         }
 
         let mut warnings = Vec::new();
-        let result = from_yaml_str(
-            &nested,
-            "deep.yaml",
-            &mut warnings,
-            Some(MAX_YAML_FILE_BYTES),
-        );
+        let result = from_yaml_str(&nested, "deep.yaml", &mut warnings);
         assert!(
             matches!(result, Err(Error::DeserializationError { .. })),
             "Expected DeserializationError for deeply nested YAML, got {result:?}"

@@ -30,11 +30,9 @@ pub mod v2;
 /// Default maximum size in bytes accepted when reading a single YAML file into memory (64 MiB).
 pub const DEFAULT_MAX_YAML_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Default maximum YAML file size in bytes.
-pub(crate) const MAX_YAML_FILE_BYTES: u64 = DEFAULT_MAX_YAML_FILE_BYTES;
-
 /// Error returned when reading a YAML file with a byte size limit.
-pub(crate) enum BoundedReadError {
+#[derive(Debug)]
+pub enum BoundedReadError {
     /// Underlying filesystem or UTF-8 validation failure.
     Io(std::io::Error),
     /// Input exceeded `max_bytes`.
@@ -44,19 +42,26 @@ pub(crate) enum BoundedReadError {
     },
 }
 
-/// Builds an actionable size-limit error for oversized YAML inputs or files.
-pub(crate) fn yaml_size_limit_error(kind: &str, max_bytes: u64, path_or_url: &str) -> Error {
+/// Formats an actionable size-limit message for oversized YAML files.
+#[must_use]
+pub fn yaml_size_limit_message(kind: &str, max_bytes: u64) -> String {
+    format!(
+        "{kind} exceeds maximum supported size of {max_bytes} bytes. \
+         Increase it with `--max-yaml-file-size <SIZE>` or `[registry].max_yaml_file_size` in `.weaver.toml` (use `unlimited` or `0` to disable)"
+    )
+}
+
+/// Builds an actionable size-limit error for oversized YAML files.
+#[must_use]
+pub fn yaml_size_limit_error(kind: &str, max_bytes: u64, path_or_url: &str) -> Error {
     Error::DeserializationError {
         path_or_url: path_or_url.to_owned(),
-        error: format!(
-            "{kind} exceeds maximum supported size of {max_bytes} bytes. \
-             Increase it with `--max-yaml-file-size <SIZE>` or `[registry].max_yaml_file_size` in `.weaver.toml` (use `unlimited` or `0` to disable)"
-        ),
+        error: yaml_size_limit_message(kind, max_bytes),
     }
 }
 
 /// Reads at most `max_bytes` UTF-8 bytes from `path`, or the entire file when `max_bytes` is `None`.
-pub(crate) fn read_bounded_yaml_file(
+pub fn read_bounded_yaml_file(
     path: &std::path::Path,
     max_bytes: Option<u64>,
 ) -> Result<String, BoundedReadError> {
@@ -114,6 +119,33 @@ mod bounded_read_tests {
         // Unlimited (`None`) disables the byte bound.
         let unlimited = read_bounded_utf8(&b"hello world!"[..], None);
         assert_eq!(unlimited.ok().as_deref(), Some("hello world!"));
+    }
+
+    #[test]
+    fn read_bounded_yaml_file_reports_io_and_size_limit_errors() {
+        let missing = read_bounded_yaml_file(
+            std::path::Path::new("tests/test_data/definitely_does_not_exist.yaml"),
+            Some(DEFAULT_MAX_YAML_FILE_BYTES),
+        );
+        assert!(matches!(missing, Err(BoundedReadError::Io(_))));
+
+        let tmp = tempfile::NamedTempFile::new().expect("temp file");
+        std::fs::write(tmp.path(), "schema_url: https://example.com/1.0.0\n").expect("write");
+        let over = read_bounded_yaml_file(tmp.path(), Some(4));
+        assert!(matches!(
+            over,
+            Err(BoundedReadError::TooLarge { max_bytes: 4 })
+        ));
+
+        let ok = read_bounded_yaml_file(tmp.path(), None).expect("unlimited read");
+        assert!(ok.contains("schema_url"));
+
+        let err = yaml_size_limit_error("YAML file", 4, "manifest.yaml");
+        assert!(matches!(
+            err,
+            Error::DeserializationError { ref error, .. }
+                if error.contains("--max-yaml-file-size") && error.contains("[registry].max_yaml_file_size")
+        ));
     }
 }
 

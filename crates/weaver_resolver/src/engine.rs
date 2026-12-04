@@ -743,12 +743,14 @@ impl WeaverResolver {
 
         let mut nfes = vec![];
         let vdir_loader = self.config.vdir_loader();
+        let max_yaml_file_size = self.config.max_yaml_file_size;
         let repo = if let Some(override_path) = self.config.schema_url_overrides.get(schema_url) {
             match graph::loader::open_overridden_repo(
                 schema_url,
                 override_path,
                 vdir_loader,
                 &mut nfes,
+                max_yaml_file_size,
             ) {
                 Ok(r) => r,
                 Err(e) => return WResult::FatalErr(e),
@@ -758,7 +760,12 @@ impl WeaverResolver {
                 schema_url: schema_url.clone(),
                 registry_path: None,
             };
-            match RegistryRepo::try_new_dependency_with_loader(&dep, &mut nfes, vdir_loader) {
+            match RegistryRepo::try_new_dependency_with_loader_and_limit(
+                &dep,
+                &mut nfes,
+                vdir_loader,
+                max_yaml_file_size,
+            ) {
                 Ok(r) => r,
                 Err(e) => return WResult::FatalErr(Error::FailToResolveDefinition(e)),
             }
@@ -1522,6 +1529,7 @@ dependencies: []
                 &archive_override,
                 &tight_archive_loader,
                 &mut vec![],
+                Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
             ),
             Err(Error::FailToResolveDefinition(_))
         ));
@@ -1530,6 +1538,7 @@ dependencies: []
             &archive_override,
             &unlimited_loader,
             &mut vec![],
+            Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
         )
         .is_ok());
     }

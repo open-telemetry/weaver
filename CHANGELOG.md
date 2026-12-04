@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
-- Bound semantic convention YAML file reads and input parsing in `weaver_semconv` to a configurable `--max-yaml-file-size` / `[registry].max_yaml_file_size` limit (default `64MiB` per document, accepting `"unlimited"`, `"none"`, or `0` to disable; threaded through `SemConvSpecWithProvenance`, `JsonSchemaValidator`, and `WeaverResolverConfig::with_max_yaml_file_size`).
+- Limit the size of semantic convention YAML files read by weaver (default `64MiB`). Configure with `--max-yaml-file-size` or `[registry].max_yaml_file_size`; use `unlimited` or `0` to disable.
 
 # [0.29.0] - 2026-12-03
 

@@ -83,8 +83,13 @@ impl<'a> WeaverEngine<'a> {
     ) -> Result<Resolved, Error> {
         let registry_path = &self.registry_config.registry;
         let mut nfes = vec![];
-        let main_registry_repo =
-            RegistryRepo::try_new_with_loader(None, registry_path, &mut nfes, self.vdir_loader)?;
+        let main_registry_repo = RegistryRepo::try_new_with_loader_and_limit(
+            None,
+            registry_path,
+            &mut nfes,
+            self.vdir_loader,
+            self.registry_config.max_yaml_file_size.as_bytes(),
+        )?;
         diag_msgs.extend_from_vec(nfes.into_iter().map(DiagnosticMessage::new).collect());
 
         self.load_and_resolve_repo(main_registry_repo, diag_msgs)
