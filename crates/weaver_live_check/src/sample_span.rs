@@ -50,6 +50,9 @@ pub struct SampleSpan {
     pub name: String,
     /// The kind of the span
     pub kind: SpanKindSpec,
+    /// The semantic convention span type reported by the OTLP span (development).
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub r#type: Option<String>,
     /// Status
     pub status: Option<Status>,
     /// The span's attributes

@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Update vendored OTLP protos to v1.12.0. Live check now records the OTLP span `type` (development) on span samples, so custom policies can read it. ([#1978](https://github.com/open-telemetry/weaver/pull/1978) by @lmolkova)
+
 # [0.29.0] - 2026-12-03
 
 - Bound MiniJinja template execution with a `10,000,000` fuel limit and a `256`-frame recursion limit in `weaver_forge`. ([#1959](https://github.com/open-telemetry/weaver/pull/1959) by @jsuereth)

@@ -300,6 +300,7 @@ mod tests {
         SampleSpan {
             name: name.to_owned(),
             kind: SpanKindSpec::Internal,
+            r#type: None,
             status: Some(Status {
                 code: StatusCode::Ok,
                 message: String::new(),
