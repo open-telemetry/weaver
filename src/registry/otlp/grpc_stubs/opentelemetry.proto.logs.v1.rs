@@ -9,6 +9,7 @@
 ///
 /// When new fields are added into this message, the OTLP request MUST be updated
 /// as well.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct LogsData {
     /// An array of ResourceLogs.
@@ -20,6 +21,7 @@ pub struct LogsData {
     pub resource_logs: ::prost::alloc::vec::Vec<ResourceLogs>,
 }
 /// A collection of ScopeLogs from a Resource.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ResourceLogs {
     /// The resource for the logs in this message.
@@ -39,6 +41,7 @@ pub struct ResourceLogs {
     pub schema_url: ::prost::alloc::string::String,
 }
 /// A collection of Logs produced by a Scope.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ScopeLogs {
     /// The instrumentation scope information for the logs in this message.
@@ -53,12 +56,14 @@ pub struct ScopeLogs {
     /// is recorded in. Notably, the last part of the URL path is the version number of the
     /// schema: http\[s\]://server\[:port\]/path/<version>. To learn more about Schema URL see
     /// <https://opentelemetry.io/docs/specs/otel/schemas/#schema-url>
-    /// This schema_url applies to all logs in the "logs" field.
+    /// This schema_url applies to the data in the "scope" field and all logs in the
+    /// "log_records" field.
     #[prost(string, tag = "3")]
     pub schema_url: ::prost::alloc::string::String,
 }
 /// A log record according to OpenTelemetry Log Data Model:
 /// <https://github.com/open-telemetry/oteps/blob/main/text/logs/0097-log-data-model.md>
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct LogRecord {
     /// time_unix_nano is the time when the event occurred.
@@ -100,6 +105,7 @@ pub struct LogRecord {
     /// Additional attributes that describe the specific event occurrence. \[Optional\].
     /// Attribute keys MUST be unique (it is not allowed to have more than one
     /// attribute with the same key).
+    /// The behavior of software that receives duplicated keys can be unpredictable.
     #[prost(message, repeated, tag = "6")]
     pub attributes: ::prost::alloc::vec::Vec<super::super::common::v1::KeyValue>,
     #[prost(uint32, tag = "7")]
@@ -150,14 +156,16 @@ pub struct LogRecord {
     /// as an event.
     ///
     /// \[Optional\].
+    ///
+    /// \[Since v1.5.0\]
     #[prost(string, tag = "12")]
     pub event_name: ::prost::alloc::string::String,
 }
 /// Possible values for LogRecord.SeverityNumber.
+#[allow(clippy::all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum SeverityNumber {
-    /// UNSPECIFIED is the default SeverityNumber, it MUST NOT be used.
     Unspecified = 0,
     Trace = 1,
     Trace2 = 2,
@@ -257,6 +265,7 @@ impl SeverityNumber {
 /// expression like:
 ///
 /// (logRecord.flags & LOG_RECORD_FLAGS_TRACE_FLAGS_MASK)
+#[allow(clippy::all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum LogRecordFlags {
