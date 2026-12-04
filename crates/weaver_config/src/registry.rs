@@ -11,8 +11,9 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use weaver_checker::{DurationLimit, Error as CheckerError, FindingMatcher};
+use weaver_checker::{Error as CheckerError, FindingMatcher};
 use weaver_common::vdir::{ArchiveFileLimit, ByteSizeLimit};
+use weaver_common::DurationLimit;
 
 /// Virtual directory download and archive extraction limits (`[vdir]` in `.weaver.toml`).
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq, JsonSchema)]

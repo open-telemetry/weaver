@@ -296,7 +296,7 @@ pub struct PolicyArgs {
     /// Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds,
     /// or `unlimited` / `0` to disable. [default: 30s]
     #[arg(long, value_name = "DURATION")]
-    pub policy_timeout: Option<weaver_checker::DurationLimit>,
+    pub policy_timeout: Option<weaver_common::DurationLimit>,
 }
 
 impl PolicyArgs {

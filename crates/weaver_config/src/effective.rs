@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use weaver_checker::DurationLimit;
 use weaver_common::vdir::VirtualDirectoryPath;
+use weaver_common::DurationLimit;
 use weaver_semconv::schema_url::SchemaUrl;
 
 use crate::registry::{DiagnosticsConfig, PolicyConfig, PolicyFindingFilter, RegistryConfig};

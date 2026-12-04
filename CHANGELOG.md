@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
-- Enforce a configurable execution time limit (`--policy-timeout` / `[policy].timeout`, default `30s`, accepting `"unlimited"`, `"none"`, or `0` to disable; `DurationLimit` and `Engine::set_execution_timer(Option<Duration>)`) on Rego policy evaluation in `weaver_checker`.
+- Enforce a configurable execution time limit on Rego policy evaluation (default `30s`). Configure with `--policy-timeout` or `[policy].timeout`; use `unlimited`, `none`, or `0` to disable.
 
 # [0.29.0] - 2026-12-03
 

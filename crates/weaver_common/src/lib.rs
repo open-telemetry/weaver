@@ -5,11 +5,14 @@
 pub mod diagnostic;
 pub mod error;
 pub mod http_auth;
+pub mod limits;
 pub mod ordered_float;
 pub mod result;
 #[cfg(test)]
 pub mod test;
 pub mod vdir;
+
+pub use limits::DurationLimit;
 
 use crate::diagnostic::{DiagnosticMessage, DiagnosticMessages};
 use crate::error::{format_errors, WeaverError};
