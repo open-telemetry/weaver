@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
-- Add `weaver registry json-schema -j live-check-advice-input` (v1) and `-j live-check-advice-input-v2` (committed as `schemas/live-check.advice-input.v2.json`), the schemas of the `input` passed to `live_check_advice` Rego policies, and document the `input` and `data` of each policy stage. Fixes [#694](https://github.com/open-telemetry/weaver/issues/694) - ([#1975](https://github.com/open-telemetry/weaver/pull/1975) by @lmolkova)
+- Document the Rego `input` and `data` of each policy stage and add a JSON schema for live-check advice policy input (`weaver registry json-schema -j live-check-advice-input-v2`). Fixes [#694](https://github.com/open-telemetry/weaver/issues/694) - ([#1975](https://github.com/open-telemetry/weaver/pull/1975) by @lmolkova)
 
 # [0.29.0] - 2026-12-03
 
