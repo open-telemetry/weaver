@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use weaver_checker::{Error as CheckerError, FindingMatcher};
+use weaver_checker::{DurationLimit, Error as CheckerError, FindingMatcher};
 use weaver_common::vdir::{ArchiveFileLimit, ByteSizeLimit};
 
 /// Virtual directory download and archive extraction limits (`[vdir]` in `.weaver.toml`).
@@ -55,6 +55,10 @@ pub struct PolicyConfig {
     pub skip: Option<bool>,
     /// Display the policy coverage report.
     pub display_policy_coverage: Option<bool>,
+    /// Maximum wall-clock execution duration for Rego policy evaluation.
+    /// Accepts duration strings (e.g. `"30s"`, `"500ms"`, `"2m"`), integer seconds,
+    /// or `"unlimited"` / `0` to disable.
+    pub timeout: Option<DurationLimit>,
     /// Finding filters scoped by signal type, signal name, or context.
     pub finding_filters: Option<Vec<PolicyFindingFilter>>,
 }
@@ -247,5 +251,35 @@ max_archive_files = "unlimited"
             int_cfg.vdir.max_archive_files.map(|l| l.as_count()),
             Some(None)
         );
+    }
+
+    #[test]
+    fn test_parse_policy_timeout_config() {
+        let dur_toml = r#"
+[policy]
+timeout = "500ms"
+"#;
+        let dur_cfg: WeaverConfig = toml::from_str(dur_toml).expect("valid policy duration");
+        assert_eq!(
+            dur_cfg.policy.timeout.and_then(|l| l.as_duration()),
+            Some(std::time::Duration::from_millis(500))
+        );
+
+        let secs_toml = r#"
+[policy]
+timeout = 45
+"#;
+        let secs_cfg: WeaverConfig =
+            toml::from_str(secs_toml).expect("valid policy integer seconds");
+        assert_eq!(
+            secs_cfg.policy.timeout.and_then(|l| l.as_duration()),
+            Some(std::time::Duration::from_secs(45))
+        );
+
+        for raw in ["\"unlimited\"", "\"none\"", "0", "\"0\""] {
+            let toml = format!("[policy]\ntimeout = {raw}\n");
+            let cfg: WeaverConfig = toml::from_str(&toml).expect("valid unlimited policy timeout");
+            assert_eq!(cfg.policy.timeout.map(|l| l.as_duration()), Some(None));
+        }
     }
 }

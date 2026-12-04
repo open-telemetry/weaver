@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use weaver_checker::DurationLimit;
 use weaver_common::vdir::VirtualDirectoryPath;
 use weaver_semconv::schema_url::SchemaUrl;
 
@@ -82,6 +83,8 @@ pub struct EffectivePolicyConfig {
     pub skip_policies: bool,
     /// Whether to display the policy coverage report.
     pub display_policy_coverage: bool,
+    /// Maximum wall-clock execution duration for Rego policy evaluation (`None` disables the limit).
+    pub timeout: DurationLimit,
     /// Finding filters scoped by signal type, signal name, or context.
     pub finding_filters: Vec<PolicyFindingFilter>,
 }
@@ -109,6 +112,9 @@ impl EffectivePolicyConfig {
         }
         if let Some(v) = cfg.display_policy_coverage {
             self.display_policy_coverage = v;
+        }
+        if let Some(timeout) = cfg.timeout {
+            self.timeout = timeout;
         }
     }
 }
@@ -366,12 +372,27 @@ mod tests {
     #[test]
     fn test_policy_layer_config_partial() {
         let mut cfg = EffectivePolicyConfig::default();
+        assert_eq!(
+            cfg.timeout.as_duration(),
+            Some(weaver_checker::DEFAULT_EXECUTION_TIME_LIMIT)
+        );
         cfg.layer_config(&PolicyConfig {
             skip: Some(true),
+            timeout: Some(DurationLimit(Some(std::time::Duration::from_secs(120)))),
             ..Default::default()
         });
         assert!(cfg.skip_policies);
         assert!(!cfg.display_policy_coverage);
+        assert_eq!(
+            cfg.timeout.as_duration(),
+            Some(std::time::Duration::from_secs(120))
+        );
+
+        cfg.layer_config(&PolicyConfig {
+            timeout: Some(DurationLimit(None)),
+            ..Default::default()
+        });
+        assert_eq!(cfg.timeout.as_duration(), None);
     }
 
     // ── EffectiveDiagnosticConfig ─────────────────────────────────────────────

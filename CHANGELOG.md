@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Enforce a configurable execution time limit (`--policy-timeout` / `[policy].timeout`, default `30s`, accepting `"unlimited"`, `"none"`, or `0` to disable; `DurationLimit` and `Engine::set_execution_timer(Option<Duration>)`) on Rego policy evaluation in `weaver_checker`.
+
 # [0.29.0] - 2026-12-03
 
 - Bound MiniJinja template execution with a `10,000,000` fuel limit and a `256`-frame recursion limit in `weaver_forge`. ([#1959](https://github.com/open-telemetry/weaver/pull/1959) by @jsuereth)
