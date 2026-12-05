@@ -85,6 +85,8 @@ fn maybe_to_json(value: Option<&AnyValue>) -> Option<Value> {
                 .collect(),
         ),
         GrpcValue::BytesValue(bytes_value) => Value::String(BASE64_STANDARD.encode(bytes_value)),
+        // Only meaningful with a profiles dictionary; OTLP says to treat it as absent elsewhere.
+        GrpcValue::StringValueStrindex(_) => return None,
     };
     Some(value)
 }
@@ -518,6 +520,7 @@ mod tests {
         KeyValue {
             key: key.to_owned(),
             value: Some(any(value)),
+            ..Default::default()
         }
     }
 
@@ -554,6 +557,7 @@ mod tests {
         let attribute = sample_attribute_from_key_value(&KeyValue {
             key: "unset".to_owned(),
             value: None,
+            ..Default::default()
         });
         assert_eq!(attribute.value, None);
         assert_eq!(attribute.r#type, None);
@@ -574,6 +578,7 @@ mod tests {
             KeyValue {
                 key: "unset".to_owned(),
                 value: None,
+                ..Default::default()
             },
         ]);
 

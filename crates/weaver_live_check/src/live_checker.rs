@@ -3266,6 +3266,7 @@ mod tests {
         let mut sample = Sample::Span(SampleSpan {
             name: "operation".to_owned(),
             kind: SpanKindSpec::Internal,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![],

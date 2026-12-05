@@ -154,6 +154,7 @@ async fn test_livecheck_emit_roundtrip() {
         let span = SampleSpan {
             name: "http.server".to_owned(),
             kind: SpanKindSpec::Server,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![],
@@ -265,6 +266,7 @@ async fn test_livecheck_emit_roundtrip() {
         let span = SampleSpan {
             name: "db.query".to_owned(),
             kind: SpanKindSpec::Client,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![],

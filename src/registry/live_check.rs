@@ -16,8 +16,7 @@ use serde_json::Value;
 
 use log::info;
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
-use weaver_common::http_auth::HttpAuthResolver;
-use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryPath};
+use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_common::{log_info, log_success, log_warn};
 use weaver_config::{FailOnLevel, WeaverConfig};
 use weaver_emit::DEFAULT_OTLP_ENDPOINT;
@@ -329,7 +328,7 @@ fn unseen_summary(unseen: &[&str]) -> String {
 pub(crate) fn command(
     args: &RegistryLiveCheckArgs,
     cfg: Option<&WeaverConfig>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let mut exit_code = 0;
 
@@ -380,7 +379,12 @@ pub(crate) fn command(
     info!("Resolving registry `{}`", registry_args.registry);
 
     let mut diag_msgs = DiagnosticMessages::empty();
-    let weaver = WeaverEngine::new(&registry_args, &policy_args, &cmd_config.resolve, auth);
+    let weaver = WeaverEngine::new(
+        &registry_args,
+        &policy_args,
+        &cmd_config.resolve,
+        vdir_loader,
+    );
     let resolved_registry = weaver.load_and_resolve_main(&mut diag_msgs)?;
     let registry = match resolved_registry {
         crate::weaver::Resolved::V2(resolved_v2) => {
@@ -406,12 +410,14 @@ pub(crate) fn command(
 
     live_checker.set_coverage(&config.coverage)?;
 
-    let (advice_policies, _advice_policies_dirs) =
-        resolve_advice_policies(config.advice_policies.as_deref().unwrap_or_default(), auth)?;
+    let (advice_policies, _advice_policies_dirs) = resolve_advice_policies(
+        config.advice_policies.as_deref().unwrap_or_default(),
+        vdir_loader,
+    )?;
 
-    let advice_data_dir =
-        VirtualDirectory::try_from_opt_with_auth(config.advice_data.as_ref(), auth)
-            .map_err(DiagnosticMessages::from_error)?;
+    let advice_data_dir = vdir_loader
+        .open_opt(config.advice_data.as_ref())
+        .map_err(DiagnosticMessages::from_error)?;
 
     let data_pattern = advice_data_dir
         .as_ref()

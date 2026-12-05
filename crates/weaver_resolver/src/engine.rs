@@ -8,7 +8,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use weaver_common::http_auth::HttpAuthResolver;
 use weaver_common::result::WResult;
-use weaver_common::vdir::VirtualDirectoryPath;
+use weaver_common::vdir::{VdirLimits, VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_resolved_schema::error::Error as ResolvedSchemaError;
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema;
 use weaver_resolved_schema::v2::ResolvedTelemetrySchema as V2Schema;
@@ -117,8 +117,8 @@ pub struct WeaverResolverConfig {
     /// Whether to include unreferenced groups in the resolved catalog.
     pub include_unreferenced: bool,
 
-    /// HTTP authentication credentials resolver for remote registry fetches.
-    pub auth: HttpAuthResolver,
+    /// Virtual directory loader (HTTP auth and resource limits) for remote registry fetches.
+    pub vdir_loader: VirtualDirectoryLoader,
 
     /// Overrides mapping a `SchemaUrl` to an alternative `VirtualDirectoryPath`.
     pub schema_url_overrides: BTreeMap<SchemaUrl, VirtualDirectoryPath>,
@@ -133,7 +133,7 @@ impl Default for WeaverResolverConfig {
             cache_capacity: NonZeroUsize::new(32).expect("32 is valid non-zero capacity"),
             follow_symlinks: false,
             include_unreferenced: false,
-            auth: HttpAuthResolver::empty(),
+            vdir_loader: VirtualDirectoryLoader::default(),
             schema_url_overrides: BTreeMap::new(),
             target: ResolutionTarget::default(),
         }
@@ -165,8 +165,28 @@ impl WeaverResolverConfig {
     /// Sets the HTTP authentication credentials resolver for remote registry fetches.
     #[must_use]
     pub fn with_auth(mut self, auth: HttpAuthResolver) -> Self {
-        self.auth = auth;
+        self.vdir_loader = self.vdir_loader.with_auth(auth);
         self
+    }
+
+    /// Sets the [`VdirLimits`] enforced on downloads and archive extraction.
+    #[must_use]
+    pub fn with_vdir_limits(mut self, limits: VdirLimits) -> Self {
+        self.vdir_loader = self.vdir_loader.with_limits(limits);
+        self
+    }
+
+    /// Sets the [`VirtualDirectoryLoader`] used for remote and archive registry fetches.
+    #[must_use]
+    pub fn with_vdir_loader(mut self, loader: VirtualDirectoryLoader) -> Self {
+        self.vdir_loader = loader;
+        self
+    }
+
+    /// Returns the configured [`VirtualDirectoryLoader`].
+    #[must_use]
+    pub fn vdir_loader(&self) -> &VirtualDirectoryLoader {
+        &self.vdir_loader
     }
 
     /// Sets explicit overrides mapping `SchemaUrl`s to alternative `VirtualDirectoryPath`s.
@@ -254,7 +274,7 @@ impl WeaverResolver {
             Some(&self.cache),
             registry_repo,
             self.config.follow_symlinks,
-            &self.config.auth,
+            self.config.vdir_loader(),
             &self.config.schema_url_overrides,
         )
     }
@@ -563,12 +583,17 @@ impl WeaverResolver {
                     };
                 }
 
-                let (resolved, mut all_nfes) =
+                let (mut resolved, mut all_nfes) =
                     match v1::resolve_registry_internal(self, repo, specs, dependencies) {
                         WResult::Ok(resolved) => (resolved, Vec::new()),
                         WResult::OkWithNFEs(resolved, nfes) => (resolved, nfes),
                         WResult::FatalErr(e) => return WResult::FatalErr(e),
                     };
+                if self.config.target == ResolutionTarget::V2 {
+                    all_nfes.extend(v1::entity_identity::convert_entities_without_identity(
+                        &mut resolved,
+                    ));
+                }
 
                 let bundle = match self.finalize_v1_bundle(resolved, is_root) {
                     Ok(b) => b,
@@ -582,9 +607,14 @@ impl WeaverResolver {
                 WResult::with_non_fatal_errors(arc, all_nfes)
             }
             LoadedSemconvRegistry::Resolved {
-                schema,
+                mut schema,
                 direct_dependencies,
             } => {
+                let nfes = if self.config.target == ResolutionTarget::V2 {
+                    v1::entity_identity::convert_entities_without_identity(&mut schema)
+                } else {
+                    Vec::new()
+                };
                 let bundle = match self.finalize_v1_bundle(schema, is_root) {
                     Ok(b) => b,
                     Err(e) => return WResult::FatalErr(e),
@@ -594,7 +624,7 @@ impl WeaverResolver {
                     self.record_direct_dependencies(&url, direct_dependencies);
                     self.record_cached_schema(url, arc.clone());
                 }
-                WResult::Ok(arc)
+                WResult::with_non_fatal_errors(arc, nfes)
             }
             LoadedSemconvRegistry::ResolvedV2 {
                 schema,
@@ -700,11 +730,12 @@ impl WeaverResolver {
         }
 
         let mut nfes = vec![];
+        let vdir_loader = self.config.vdir_loader();
         let repo = if let Some(override_path) = self.config.schema_url_overrides.get(schema_url) {
             match graph::loader::open_overridden_repo(
                 schema_url,
                 override_path,
-                &self.config.auth,
+                vdir_loader,
                 &mut nfes,
             ) {
                 Ok(r) => r,
@@ -715,7 +746,7 @@ impl WeaverResolver {
                 schema_url: schema_url.clone(),
                 registry_path: None,
             };
-            match RegistryRepo::try_new_dependency_with_auth(&dep, &mut nfes, &self.config.auth) {
+            match RegistryRepo::try_new_dependency_with_loader(&dep, &mut nfes, vdir_loader) {
                 Ok(r) => r,
                 Err(e) => return WResult::FatalErr(Error::FailToResolveDefinition(e)),
             }
@@ -1311,5 +1342,183 @@ mod tests {
             Some(std::slice::from_ref(&mid_url)),
             "root should retain direct dependency edge to mid"
         );
+    }
+
+    #[test]
+    fn test_resolver_enforces_vdir_limits_for_remote_and_dependency_fetches() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
+        let resolved_yaml = br#"file_format: resolved/2.0
+schema_url: https://example.com/published/1.0.0
+attribute_catalog: []
+registry:
+  attributes: []
+  attribute_groups: []
+  spans: []
+  metrics: []
+  events: []
+  entities: []
+refinements:
+  spans: []
+  metrics: []
+  events: []
+  entities: []
+dependencies: []
+"#;
+        let dep_resolved_yaml = br#"file_format: resolved/2.0
+schema_url: https://dep.example.com/schemas/1.0.0
+attribute_catalog: []
+registry:
+  attributes: []
+  attribute_groups: []
+  spans: []
+  metrics: []
+  events: []
+  entities: []
+refinements:
+  spans: []
+  metrics: []
+  events: []
+  entities: []
+dependencies: []
+"#;
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
+        let port = listener.local_addr().unwrap().port();
+        let dep_manifest_yaml = format!(
+            "file_format: manifest/2.0\nschema_url: https://dep.example.com/schemas/1.0.0\nresolved_registry_uri: http://127.0.0.1:{port}/dep_resolved.yaml\n"
+        );
+        let handle = thread::spawn(move || {
+            for stream in listener.incoming().take(5) {
+                let mut stream = stream.expect("accept");
+                let mut buf = [0u8; 1024];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let body: &[u8] = if req.starts_with("GET /dep_manifest.yaml ") {
+                    dep_manifest_yaml.as_bytes()
+                } else if req.starts_with("GET /dep_resolved.yaml ") {
+                    dep_resolved_yaml
+                } else {
+                    resolved_yaml
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                stream.write_all(resp.as_bytes()).unwrap();
+                stream.write_all(body).unwrap();
+            }
+        });
+
+        let root_dir = tempfile::tempdir().unwrap();
+        let manifest = format!(
+            "file_format: manifest/2.0\nschema_url: https://example.com/published/1.0.0\nresolved_registry_uri: http://127.0.0.1:{port}/resolved.yaml\n"
+        );
+        std::fs::write(root_dir.path().join("manifest.yaml"), manifest).unwrap();
+        let root_path = VirtualDirectoryPath::LocalFolder {
+            path: root_dir.path().to_string_lossy().into_owned(),
+        };
+
+        // Tight byte limit rejects published resolved schema fetch.
+        let tight_limits = VdirLimits {
+            max_size_bytes: Some(16),
+            max_archive_files: Some(10),
+        };
+        let repo_tight = RegistryRepo::try_new(None, &root_path, &mut vec![]).unwrap();
+        let mut resolver_tight = WeaverResolver::new(
+            WeaverResolverConfig::default()
+                .with_target(ResolutionTarget::V2)
+                .with_vdir_limits(tight_limits),
+        );
+        let err = resolver_tight
+            .load_and_resolve_schema(repo_tight, DefaultSchemaVisitor)
+            .into_result_failing_non_fatal()
+            .expect_err("tight vdir limit should reject remote resolved schema fetch");
+        assert!(matches!(err, Error::InvalidUrl { .. }));
+
+        // Unlimited loader allows published resolved schema fetch.
+        let unlimited_loader = VirtualDirectoryLoader::new().with_limits(VdirLimits {
+            max_size_bytes: None,
+            max_archive_files: None,
+        });
+        let repo_ok =
+            RegistryRepo::try_new_with_loader(None, &root_path, &mut vec![], &unlimited_loader)
+                .unwrap();
+        let mut resolver_ok = WeaverResolver::new(
+            WeaverResolverConfig::default()
+                .with_target(ResolutionTarget::V2)
+                .with_vdir_loader(unlimited_loader.clone()),
+        );
+        let resolved = resolver_ok
+            .load_and_resolve_schema(repo_ok, DefaultSchemaVisitor)
+            .into_result_failing_non_fatal()
+            .expect("unlimited vdir loader should allow remote resolved schema fetch");
+        assert_eq!(
+            resolved.schema_url_str(),
+            "https://example.com/published/1.0.0"
+        );
+
+        // Verify `resolve_schema` with `schema_url_overrides` enforces byte limits on remote fetches.
+        let dep_url = SchemaUrl::try_from("https://dep.example.com/schemas/1.0.0").unwrap();
+        let remote_dep_override: VirtualDirectoryPath =
+            format!("http://127.0.0.1:{port}/dep_manifest.yaml")
+                .parse()
+                .unwrap();
+        let mut overrides = BTreeMap::new();
+        let _ = overrides.insert(dep_url.clone(), remote_dep_override);
+
+        let mut resolver_dep_tight = WeaverResolver::new(
+            WeaverResolverConfig::default()
+                .with_target(ResolutionTarget::V2)
+                .with_schema_url_overrides(overrides.clone())
+                .with_vdir_limits(tight_limits),
+        );
+        assert!(matches!(
+            resolver_dep_tight.resolve_schema(&dep_url),
+            WResult::FatalErr(Error::FailToResolveDefinition(_))
+        ));
+
+        let mut resolver_dep_unlimited = WeaverResolver::new(
+            WeaverResolverConfig::default()
+                .with_target(ResolutionTarget::V2)
+                .with_schema_url_overrides(overrides)
+                .with_vdir_loader(unlimited_loader.clone()),
+        );
+        let dep_resolved = resolver_dep_unlimited
+            .resolve_schema(&dep_url)
+            .into_result_failing_non_fatal()
+            .expect("unlimited vdir loader should resolve overridden remote dependency");
+        assert_eq!(dep_resolved.schema_url_str(), dep_url.as_str());
+
+        handle.join().unwrap();
+
+        // Also verify archive file count limit through `open_overridden_repo`.
+        let otel_url = SchemaUrl::try_from("https://opentelemetry.io/schemas/1.26.0").unwrap();
+        let archive_override = VirtualDirectoryPath::LocalArchive {
+            path: "../../crates/weaver_common/tests/test_data/semconv_registry_v1.26.0.zip"
+                .to_owned(),
+            sub_folder: Some("model".to_owned()),
+        };
+        let tight_archive_loader = VirtualDirectoryLoader::new().with_limits(VdirLimits {
+            max_size_bytes: None,
+            max_archive_files: Some(1),
+        });
+        assert!(matches!(
+            graph::loader::open_overridden_repo(
+                &otel_url,
+                &archive_override,
+                &tight_archive_loader,
+                &mut vec![],
+            ),
+            Err(Error::FailToResolveDefinition(_))
+        ));
+        assert!(graph::loader::open_overridden_repo(
+            &otel_url,
+            &archive_override,
+            &unlimited_loader,
+            &mut vec![],
+        )
+        .is_ok());
     }
 }

@@ -23,8 +23,8 @@ use super::otlp::{listen_otlp_requests, ListenerPorts, OtlpRequest};
 use crate::registry::load_config;
 use crate::{DiagnosticArgs, ExitDirectives};
 use weaver_common::diagnostic::DiagnosticMessages;
-use weaver_common::http_auth::HttpAuthResolver;
 use weaver_common::log_success;
+use weaver_common::vdir::VirtualDirectoryLoader;
 use weaver_config::{WeaverCommand, WeaverConfig};
 use weaver_macros::weaver_command;
 
@@ -126,6 +126,7 @@ fn process_otlp_request(request: OtlpRequest, accumulator: &mut AccumulatedSampl
                         let mut sample_span = SampleSpan {
                             name: span.name,
                             kind: span_kind_from_otlp_kind(span_kind),
+                            r#type: None,
                             status: status_from_otlp_status(span.status),
                             attributes: Vec::new(),
                             span_events: Vec::new(),
@@ -196,7 +197,7 @@ fn process_otlp_request(request: OtlpRequest, accumulator: &mut AccumulatedSampl
 pub(crate) fn command(
     args: &RegistryInferArgs,
     cfg: Option<&WeaverConfig>,
-    _auth: &HttpAuthResolver,
+    _vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
     let config = cmd_config.config;

@@ -49,11 +49,17 @@ repos:
         run: make WEAVER={weaver} check-policies
       - name: generated-docs
         # TODO: add make check-generation in semconv-genai
+        # TODO: remove the patch (and the `git apply` below) once weaver v0.29.0 is
+        # released and genai is updated to it.
+        # It holds the expected diff from refinements inheriting entity_associations
+        # (#1841); reverting it from the index leaves only unexpected changes. It
+        # stops applying, failing this check, once genai picks the change up.
         run: >-
           make WEAVER={weaver} generate-registry &&
           make WEAVER={weaver} generate-docs &&
           make update-upstream-links &&
           git add -A ./docs &&
+          git apply --cached -R ../../../downstream/genai-refinement-entity-assoc.diff &&
           git diff --cached --exit-code -- ./docs
 
   # TODO: pin to a release tag once one exists.
