@@ -1272,4 +1272,71 @@ mod tests {
         );
         assert!(advice.is_empty(), "got: {advice:?}");
     }
+
+    #[test]
+    fn test_mismatched_v2_signal_gives_no_findings() {
+        let metric: weaver_forge::v2::metric::Metric = serde_json::from_value(json!({
+            "name": "test.metric",
+            "instrument": "counter",
+            "unit": "s",
+            "brief": "",
+            "stability": "stable",
+        }))
+        .unwrap();
+        let span: weaver_forge::v2::span::Span = serde_json::from_value(json!({
+            "type": "test.span",
+            "kind": "client",
+            "name": {},
+            "brief": "",
+            "stability": "stable",
+        }))
+        .unwrap();
+        let event: weaver_forge::v2::event::Event = serde_json::from_value(json!({
+            "name": "test.event",
+            "brief": "",
+            "stability": "stable",
+        }))
+        .unwrap();
+        let metric = Rc::new(VersionedSignal::V2(MatchedSignalV2::Metric(metric)));
+        let span = Rc::new(VersionedSignal::V2(MatchedSignalV2::Span(span)));
+        let event = Rc::new(VersionedSignal::V2(MatchedSignalV2::Event(event)));
+
+        let number_point: crate::SampleNumberDataPoint = serde_json::from_value(json!({
+            "attributes": [],
+            "value": 1,
+            "flags": 0,
+            "exemplars": [],
+        }))
+        .unwrap();
+        let histogram_point: crate::SampleHistogramDataPoint = serde_json::from_value(json!({
+            "attributes": [],
+            "count": 0,
+            "bucket_counts": [],
+            "explicit_bounds": [],
+            "flags": 0,
+            "exemplars": [],
+        }))
+        .unwrap();
+        let log: crate::sample_log::SampleLog = serde_json::from_value(json!({
+            "event_name": "test.event",
+            "attributes": [],
+        }))
+        .unwrap();
+        let parent = Sample::Log(log.clone());
+
+        let cases = [
+            (SampleRef::NumberDataPoint(&number_point), &span),
+            (SampleRef::NumberDataPoint(&number_point), &event),
+            (SampleRef::HistogramDataPoint(&histogram_point), &span),
+            (SampleRef::HistogramDataPoint(&histogram_point), &event),
+            (SampleRef::Log(&log), &span),
+            (SampleRef::Log(&log), &metric),
+        ];
+        for (sample, signal) in cases {
+            let findings = TypeAdvisor
+                .advise(sample, &parent, None, Some(Rc::clone(signal)), None)
+                .unwrap();
+            assert!(findings.is_empty(), "got: {findings:?}");
+        }
+    }
 }
