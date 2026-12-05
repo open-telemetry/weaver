@@ -19,8 +19,8 @@ use crate::{
     sample_attribute::SampleAttribute,
     sample_instrumentation_scope::SampleInstrumentationScope,
     sample_resource::SampleResource,
-    Advisable, Error, FindingId, LiveCheckResult, LiveCheckRunner, LiveCheckStatistics, Sample,
-    SampleRef, SampleType, VersionedSignal,
+    Advisable, Error, FindingId, LiveCheckResult, LiveCheckRunner, LiveCheckStatistics,
+    MatchedSignalV2, Sample, SampleRef, SampleType, VersionedSignal,
 };
 
 /// Represents the instrument type of a metric
@@ -369,7 +369,7 @@ impl LiveCheckRunner for SampleMetric {
         // matcher can change. A v1 group is the exception: its id is not the
         // metric name.
         let coverage_name = match semconv_metric.as_deref() {
-            Some(VersionedSignal::Metric(metric)) => metric.name.to_string(),
+            Some(VersionedSignal::V2(MatchedSignalV2::Metric(metric))) => metric.name.to_string(),
             _ => self.name.clone(),
         };
         // Raised only when no matcher named a signal.
