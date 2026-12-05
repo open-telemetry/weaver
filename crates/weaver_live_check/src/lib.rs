@@ -1005,4 +1005,57 @@ mod tests {
 
         assert_eq!(sample.resource(), None);
     }
+
+    fn v2_signals() -> [VersionedSignal; 3] {
+        let metric = serde_json::from_value(json!({
+            "name": "test.metric",
+            "instrument": "counter",
+            "unit": "s",
+            "brief": "",
+            "stability": "stable",
+        }))
+        .unwrap();
+        let span = serde_json::from_value(json!({
+            "type": "test.span",
+            "kind": "client",
+            "name": {},
+            "brief": "",
+            "stability": "development",
+        }))
+        .unwrap();
+        let event = serde_json::from_value(json!({
+            "name": "test.event",
+            "brief": "",
+            "stability": "stable",
+        }))
+        .unwrap();
+        [
+            VersionedSignal::V2(MatchedSignalV2::Metric(metric)),
+            VersionedSignal::V2(MatchedSignalV2::Span(span)),
+            VersionedSignal::V2(MatchedSignalV2::Event(event)),
+        ]
+    }
+
+    #[test]
+    fn test_v2_signal_accessors() {
+        let [metric, span, event] = v2_signals();
+
+        assert_eq!(metric.name(), "test.metric");
+        assert_eq!(metric.stability(), Some(Stability::Stable));
+        assert_eq!(metric.instrument(), Some(InstrumentSpec::Counter));
+        assert_eq!(metric.unit().map(String::as_str), Some("s"));
+        assert_eq!(metric.deprecated(), &None);
+
+        assert_eq!(span.name(), "test.span");
+        assert_eq!(span.stability(), Some(Stability::Development));
+        assert_eq!(span.instrument(), None);
+        assert_eq!(span.unit(), None);
+        assert_eq!(span.deprecated(), &None);
+
+        assert_eq!(event.name(), "test.event");
+        assert_eq!(event.stability(), Some(Stability::Stable));
+        assert_eq!(event.instrument(), None);
+        assert_eq!(event.unit(), None);
+        assert_eq!(event.deprecated(), &None);
+    }
 }

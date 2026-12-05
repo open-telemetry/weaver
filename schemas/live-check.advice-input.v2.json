@@ -2211,6 +2211,13 @@
             "string",
             "null"
           ]
+        },
+        "type": {
+          "description": "The semantic convention span type reported by the OTLP span (development).",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
