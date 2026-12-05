@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- 💥 BREAKING CHANGE 💥 On Windows, weaver now takes the home directory (used for `~/.weaver`) from `USERPROFILE` when it's set.
 - Fix the Prometheus name filters keeping a non-ASCII letter that comes before the first character they replace. Names holding a non-ASCII letter now sanitize each such character to `_` (`naïve.x` gives `na_ve_x`, was `naïve_x`). Fixes [#1893](https://github.com/open-telemetry/weaver/issues/1893) - ([#1894](https://github.com/open-telemetry/weaver/pull/1894) by @chrikrah)
 - Update vendored OTLP protos to v1.12.0. Live check now records the OTLP span `type` (development) on span samples, so custom policies can read it. ([#1978](https://github.com/open-telemetry/weaver/pull/1978) by @lmolkova)
 

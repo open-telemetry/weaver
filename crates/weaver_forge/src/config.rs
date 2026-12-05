@@ -27,10 +27,10 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use convert_case::{Boundary, Converter, Pattern};
-use dirs::home_dir;
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::env::home_dir;
 
 use crate::error::Error;
 use crate::error::Error::InvalidConfigFile;
