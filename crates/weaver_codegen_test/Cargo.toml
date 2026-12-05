@@ -20,7 +20,6 @@ weaver_forge = { path = "../weaver_forge" }
 weaver_resolver = { path = "../weaver_resolver" }
 weaver_semconv = { path = "../weaver_semconv" }
 walkdir.workspace = true
-dirs.workspace = true
 miette.workspace = true
 log.workspace = true
 
