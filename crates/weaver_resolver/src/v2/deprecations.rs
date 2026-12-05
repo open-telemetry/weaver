@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 use weaver_common::error::handle_errors;
-use weaver_semconv::deprecated::Deprecated;
 use weaver_semconv::provenance::Provenance;
+use weaver_semconv::v2::deprecated::Deprecated;
 use weaver_semconv::v2::signal_id::SignalId;
 use weaver_semconv::v2::CommonFields;
 use weaver_semconv::YamlValue;

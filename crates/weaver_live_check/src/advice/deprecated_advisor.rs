@@ -147,4 +147,90 @@ mod tests {
             "Attribute 'old.attr' is deprecated; reason = 'renamed', note = 'Replaced by `new.attr`.'."
         );
     }
+
+    fn advise_one(
+        sample: &Sample,
+        sample_ref: SampleRef<'_>,
+        signal: VersionedSignal,
+    ) -> PolicyFinding {
+        let findings = DeprecatedAdvisor
+            .advise(sample_ref, sample, None, Some(Rc::new(signal)), None)
+            .unwrap();
+        let [finding] = findings.as_slice() else {
+            panic!("Expected one finding: {findings:?}");
+        };
+        finding.clone()
+    }
+
+    #[test]
+    fn test_deprecated_metric() {
+        let metric: crate::sample_metric::SampleMetric = serde_json::from_value(json!({
+            "name": "old.metric",
+            "instrument": "counter",
+            "unit": "1",
+            "data_points": null,
+            "live_check_result": null,
+        }))
+        .unwrap();
+        let signal = VersionedSignal::Metric(
+            serde_json::from_value(json!({
+                "name": "old.metric",
+                "instrument": "counter",
+                "unit": "1",
+                "brief": "old",
+                "stability": "development",
+                "deprecated": {"reason": "obsoleted", "note": "No replacement."},
+            }))
+            .unwrap(),
+        );
+        let sample = Sample::Metric(metric.clone());
+        let finding = advise_one(&sample, SampleRef::Metric(&metric), signal);
+        assert_eq!(
+            finding.context,
+            Some(json!({
+                "metric_name": "old.metric",
+                "deprecated": {"reason": "obsoleted", "note": "No replacement."},
+            }))
+        );
+        assert_eq!(
+            finding.message,
+            "Metric 'old.metric' is deprecated; reason = 'obsoleted', note = 'No replacement.'."
+        );
+    }
+
+    #[test]
+    fn test_deprecated_event() {
+        let log: crate::sample_log::SampleLog = serde_json::from_value(json!({
+            "event_name": "old.event",
+            "severity_number": null,
+            "severity_text": null,
+            "body": null,
+            "trace_id": null,
+            "span_id": null,
+            "live_check_result": null,
+        }))
+        .unwrap();
+        let signal = VersionedSignal::Event(
+            serde_json::from_value(json!({
+                "name": "old.event",
+                "brief": "old",
+                "stability": "development",
+                "deprecated": {"reason": "uncategorized", "note": "Gone."},
+            }))
+            .unwrap(),
+        );
+        let sample = Sample::Log(log.clone());
+        let finding = advise_one(&sample, SampleRef::Log(&log), signal);
+        assert_eq!(
+            finding.context,
+            Some(json!({
+                "event_name": "old.event",
+                "deprecated": {"reason": "uncategorized", "note": "Gone."},
+            }))
+        );
+        assert_eq!(
+            finding.message,
+            "Event 'old.event' is deprecated; reason = 'uncategorized', note = 'Gone.'."
+        );
+    }
 }
