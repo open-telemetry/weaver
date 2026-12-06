@@ -375,8 +375,8 @@ corresponding live-check samples in the report:
 weaver registry live-check --format json --output ./outdir
 ```
 
-Spans include `trace_id`, `span_id`, `parent_span_id`, `trace_state`,
-`start_time`, and `end_time`. Span events include `timestamp`, span links
+Spans include `type` (when the OTLP span sets it), `trace_id`, `span_id`,
+`parent_span_id`, `trace_state`, `start_time`, and `end_time`. Span events include `timestamp`, span links
 include their linked `trace_id` and `span_id`, logs include their trace and
 span IDs plus `timestamp`, and metric data points include `start_time` and
 `end_time`. Timestamps use RFC 3339 format.

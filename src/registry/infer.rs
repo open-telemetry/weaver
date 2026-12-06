@@ -126,6 +126,7 @@ fn process_otlp_request(request: OtlpRequest, accumulator: &mut AccumulatedSampl
                         let mut sample_span = SampleSpan {
                             name: span.name,
                             kind: span_kind_from_otlp_kind(span_kind),
+                            r#type: None,
                             status: status_from_otlp_status(span.status),
                             attributes: Vec::new(),
                             span_events: Vec::new(),
