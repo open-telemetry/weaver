@@ -635,7 +635,7 @@
           "description": "Maximum number of entries allowed when extracting `.tar.gz` or `.zip` archives.\nAccepts non-negative integers or `\"unlimited\"` / `0` to disable.",
           "anyOf": [
             {
-              "$ref": "#/$defs/ArchiveFileLimit"
+              "$ref": "#/$defs/CountLimit"
             },
             {
               "type": "null"
@@ -660,17 +660,6 @@
     }
   },
   "$defs": {
-    "ArchiveFileLimit": {
-      "oneOf": [
-        {
-          "type": "integer",
-          "minimum": 0
-        },
-        {
-          "type": "string"
-        }
-      ]
-    },
     "ByteSizeLimit": {
       "oneOf": [
         {

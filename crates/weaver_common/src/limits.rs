@@ -287,6 +287,155 @@ impl JsonSchema for CountLimit {
     }
 }
 
+/// Configurable byte-size limit (e.g. for downloads, archives, queries, or filter outputs).
+///
+/// `None` disables the limit (unlimited). Accepts integer bytes, size strings
+/// with units (`B`, `K`/`KiB`, `KB`, `M`/`MiB`, `MB`, `G`/`GiB`, `GB`, `T`/`TiB`, `TB`),
+/// or `"unlimited"` / `"none"` / `0` to disable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ByteSizeLimit(pub Option<u64>);
+
+impl ByteSizeLimit {
+    /// Returns the limit in bytes, or `None` when unlimited.
+    #[must_use]
+    pub const fn as_bytes(self) -> Option<u64> {
+        self.0
+    }
+
+    /// Returns `true` when the limit is disabled (unlimited).
+    #[must_use]
+    pub const fn is_unlimited(self) -> bool {
+        self.0.is_none()
+    }
+}
+
+impl Default for ByteSizeLimit {
+    fn default() -> Self {
+        Self(Some(crate::vdir::DEFAULT_MAX_VDIR_SIZE_BYTES))
+    }
+}
+
+impl Display for ByteSizeLimit {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            Some(bytes) => write!(f, "{bytes}"),
+            None => f.write_str("unlimited"),
+        }
+    }
+}
+
+impl FromStr for ByteSizeLimit {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let trimmed = s.trim();
+        if trimmed.eq_ignore_ascii_case("unlimited") || trimmed.eq_ignore_ascii_case("none") {
+            return Ok(Self(None));
+        }
+
+        let split_idx = trimmed
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(trimmed.len());
+        let (num_part, unit_part) = trimmed.split_at(split_idx);
+        if num_part.is_empty() {
+            return Err(format!(
+                "invalid size limit '{s}': expected a non-negative integer, byte size (e.g. '512MiB', '1GiB'), or 'unlimited'"
+            ));
+        }
+        let value: u64 = num_part
+            .parse()
+            .map_err(|e| format!("invalid size limit '{s}': {e}"))?;
+
+        let unit = unit_part.trim().to_ascii_lowercase();
+        let multiplier: u64 = match unit.as_str() {
+            "" | "b" => 1,
+            "k" | "kib" => 1024,
+            "kb" => 1000,
+            "m" | "mib" => 1024 * 1024,
+            "mb" => 1000 * 1000,
+            "g" | "gib" => 1024 * 1024 * 1024,
+            "gb" => 1000 * 1000 * 1000,
+            "t" | "tib" => 1024 * 1024 * 1024 * 1024,
+            "tb" => 1000 * 1000 * 1000 * 1000,
+            _ => {
+                return Err(format!(
+                    "invalid size unit '{unit_part}' in '{s}': expected B, KB, KiB, MB, MiB, GB, GiB, TB, or TiB"
+                ));
+            }
+        };
+
+        let bytes = value
+            .checked_mul(multiplier)
+            .ok_or_else(|| format!("size limit '{s}' overflows u64"))?;
+        if bytes == 0 {
+            Ok(Self(None))
+        } else {
+            Ok(Self(Some(bytes)))
+        }
+    }
+}
+
+impl Serialize for ByteSizeLimit {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.0 {
+            Some(bytes) => serializer.serialize_u64(bytes),
+            None => serializer.serialize_str("unlimited"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ByteSizeLimit {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct LimitVisitor;
+
+        impl de::Visitor<'_> for LimitVisitor {
+            type Value = ByteSizeLimit;
+
+            fn expecting(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+                f.write_str(
+                    "a non-negative integer, a byte-size string (e.g. '512MiB'), or 'unlimited'",
+                )
+            }
+
+            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(ByteSizeLimit(if v == 0 { None } else { Some(v) }))
+            }
+
+            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                if v < 0 {
+                    return Err(E::custom("size limit cannot be negative"));
+                }
+                self.visit_u64(v as u64)
+            }
+
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                v.parse().map_err(E::custom)
+            }
+        }
+
+        deserializer.deserialize_any(LimitVisitor)
+    }
+}
+
+impl JsonSchema for ByteSizeLimit {
+    fn schema_name() -> Cow<'static, str> {
+        "ByteSizeLimit".into()
+    }
+
+    fn schema_id() -> Cow<'static, str> {
+        concat!(module_path!(), "::ByteSizeLimit").into()
+    }
+
+    fn json_schema(_gen: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "oneOf": [
+                { "type": "integer", "minimum": 0 },
+                { "type": "string" }
+            ]
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -519,5 +668,131 @@ mod tests {
                 { "type": "string", "enum": ["unlimited", "none"] }
             ])
         );
+    }
+
+    #[test]
+    fn byte_size_limit_default_accessors_and_display() {
+        let default = ByteSizeLimit::default();
+        assert_eq!(
+            default.as_bytes(),
+            Some(crate::vdir::DEFAULT_MAX_VDIR_SIZE_BYTES)
+        );
+        assert!(!default.is_unlimited());
+        assert_eq!(
+            default.to_string(),
+            crate::vdir::DEFAULT_MAX_VDIR_SIZE_BYTES.to_string()
+        );
+
+        let unlimited = ByteSizeLimit(None);
+        assert_eq!(unlimited.as_bytes(), None);
+        assert!(unlimited.is_unlimited());
+        assert_eq!(unlimited.to_string(), "unlimited");
+    }
+
+    #[test]
+    fn byte_size_limit_from_str() {
+        assert_eq!(
+            "512".parse::<ByteSizeLimit>().unwrap().as_bytes(),
+            Some(512)
+        );
+        assert_eq!(
+            "512B".parse::<ByteSizeLimit>().unwrap().as_bytes(),
+            Some(512)
+        );
+        assert_eq!(
+            "4KiB".parse::<ByteSizeLimit>().unwrap().as_bytes(),
+            Some(4 * 1024)
+        );
+        assert_eq!(
+            "4KB".parse::<ByteSizeLimit>().unwrap().as_bytes(),
+            Some(4_000)
+        );
+        assert_eq!(
+            "512MiB".parse::<ByteSizeLimit>().unwrap().as_bytes(),
+            Some(512 * 1024 * 1024)
+        );
+        assert_eq!(
+            "10MB".parse::<ByteSizeLimit>().unwrap().as_bytes(),
+            Some(10_000_000)
+        );
+        assert_eq!(
+            "2GiB".parse::<ByteSizeLimit>().unwrap().as_bytes(),
+            Some(2 * 1024 * 1024 * 1024)
+        );
+        assert_eq!(
+            "2GB".parse::<ByteSizeLimit>().unwrap().as_bytes(),
+            Some(2_000_000_000)
+        );
+        assert_eq!(
+            "1TiB".parse::<ByteSizeLimit>().unwrap().as_bytes(),
+            Some(1024 * 1024 * 1024 * 1024)
+        );
+        assert_eq!(
+            "1TB".parse::<ByteSizeLimit>().unwrap().as_bytes(),
+            Some(1_000_000_000_000)
+        );
+
+        for raw in ["unlimited", "UNLIMITED", "none", "None", "0", "0MiB"] {
+            assert_eq!(
+                raw.parse::<ByteSizeLimit>().unwrap().as_bytes(),
+                None,
+                "expected None for {raw}"
+            );
+        }
+
+        assert!("".parse::<ByteSizeLimit>().is_err());
+        assert!("invalid".parse::<ByteSizeLimit>().is_err());
+        assert!("10XB".parse::<ByteSizeLimit>().is_err());
+        assert!("-1".parse::<ByteSizeLimit>().is_err());
+        assert!("999999999999999999999999".parse::<ByteSizeLimit>().is_err());
+        assert!("18446744073709551615MiB".parse::<ByteSizeLimit>().is_err());
+    }
+
+    #[test]
+    fn byte_size_limit_serde_and_json_schema() {
+        assert_eq!(
+            serde_json::to_string(&ByteSizeLimit(Some(4096))).unwrap(),
+            "4096"
+        );
+        assert_eq!(
+            serde_json::to_string(&ByteSizeLimit(None)).unwrap(),
+            "\"unlimited\""
+        );
+
+        assert_eq!(
+            serde_json::from_str::<ByteSizeLimit>("4096").unwrap(),
+            ByteSizeLimit(Some(4096))
+        );
+        assert_eq!(
+            serde_json::from_str::<ByteSizeLimit>("0").unwrap(),
+            ByteSizeLimit(None)
+        );
+        assert_eq!(
+            serde_json::from_str::<ByteSizeLimit>("\"64MiB\"").unwrap(),
+            ByteSizeLimit(Some(64 * 1024 * 1024))
+        );
+        assert_eq!(
+            serde_json::from_str::<ByteSizeLimit>("\"unlimited\"").unwrap(),
+            ByteSizeLimit(None)
+        );
+        assert_eq!(
+            ByteSizeLimit::deserialize(2048_i64.into_deserializer())
+                .map_err(|e: serde_json::Error| e)
+                .unwrap(),
+            ByteSizeLimit(Some(2048))
+        );
+        assert!(ByteSizeLimit::deserialize((-1_i64).into_deserializer())
+            .map_err(|e: serde_json::Error| e)
+            .is_err());
+        assert!(serde_json::from_str::<ByteSizeLimit>("-1").is_err());
+        assert!(serde_json::from_str::<ByteSizeLimit>("null").is_err());
+        assert!(serde_json::from_str::<ByteSizeLimit>("true").is_err());
+        assert!(serde_json::from_str::<ByteSizeLimit>("\"bad\"").is_err());
+
+        assert_eq!(ByteSizeLimit::schema_name(), "ByteSizeLimit");
+        assert!(ByteSizeLimit::schema_id().ends_with("::ByteSizeLimit"));
+        let schema = schemars::schema_for!(ByteSizeLimit);
+        let value = serde_json::to_value(schema).unwrap();
+        assert!(value["oneOf"].is_array());
     }
 }

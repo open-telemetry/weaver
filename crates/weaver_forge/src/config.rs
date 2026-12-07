@@ -33,8 +33,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use weaver_common::{
     jq::{JqLimits, JqOverrides},
-    vdir::ByteSizeLimit,
-    CountLimit,
+    ByteSizeLimit, CountLimit,
 };
 
 use crate::error::Error;

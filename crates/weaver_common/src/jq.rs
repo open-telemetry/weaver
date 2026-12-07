@@ -2,8 +2,7 @@
 
 //! Configurable bounds for `jaq` filter evaluation.
 
-use crate::limits::CountLimit;
-use crate::vdir::ByteSizeLimit;
+use crate::limits::{ByteSizeLimit, CountLimit};
 
 /// Default maximum number of output values a single `jaq` filter execution may yield.
 pub const DEFAULT_MAX_JQ_RESULTS: usize = 100_000;

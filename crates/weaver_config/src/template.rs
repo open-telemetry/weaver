@@ -15,7 +15,7 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::{collections::HashMap, path::PathBuf};
-use weaver_common::{vdir::ByteSizeLimit, CountLimit};
+use weaver_common::{ByteSizeLimit, CountLimit};
 
 /// Project-level template settings shared across all template packages.
 ///
