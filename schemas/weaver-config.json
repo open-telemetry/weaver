@@ -399,6 +399,18 @@
             "null"
           ],
           "default": null
+        },
+        "timeout": {
+          "description": "Maximum wall-clock execution duration for Rego policy evaluation.\nAccepts duration strings (e.g. `\"30s\"`, `\"500ms\"`, `\"2m\"`), integer seconds,\nor `\"unlimited\"` / `0` to disable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DurationLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       }
     },
@@ -658,6 +670,17 @@
             "unlimited",
             "none"
           ]
+        }
+      ]
+    },
+    "DurationLimit": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string"
         }
       ]
     },

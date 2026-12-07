@@ -116,6 +116,7 @@ The process exits with a code of 0 if the registry validation is successful.
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]
 * `--diagnostic-template <DIAGNOSTIC_TEMPLATE>` — Path to the directory where the diagnostic templates are located. [default: diagnostic_templates]
 * `--diagnostic-stdout <DIAGNOSTIC_STDOUT>` — Send the output to stdout instead of stderr. [default: false]
@@ -171,6 +172,7 @@ The process exits with a code of 0 if the generation is successful.
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--future` — Enable the most recent validation rules for the semconv registry. It is recommended to enable this flag when checking a new registry
 
   Default value: `false`
@@ -222,6 +224,7 @@ Please use 'weaver registry generate' or 'weaver registry package' instead.
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]
 * `--diagnostic-template <DIAGNOSTIC_TEMPLATE>` — Path to the directory where the diagnostic templates are located. [default: diagnostic_templates]
 * `--diagnostic-stdout <DIAGNOSTIC_STDOUT>` — Send the output to stdout instead of stderr. [default: false]
@@ -468,6 +471,7 @@ This uses the standard OpenTelemetry SDK, defaulting to OTLP gRPC on localhost:4
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]
 * `--diagnostic-template <DIAGNOSTIC_TEMPLATE>` — Path to the directory where the diagnostic templates are located. [default: diagnostic_templates]
 * `--diagnostic-stdout <DIAGNOSTIC_STDOUT>` — Send the output to stdout instead of stderr. [default: false]
@@ -515,6 +519,7 @@ Includes: Flexible input ingestion, configurable assessment, and template-based 
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `-D`, `--param <PARAM>` — Parameters key=value, defined in the command line, to pass to the templates. The value must be a valid YAML value
 * `--params <PARAMS>` — Parameters, defined in a YAML file, to pass to the templates
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]
@@ -658,6 +663,7 @@ Packages a semantic convention registry into a self-contained artifact.
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]
 * `--diagnostic-template <DIAGNOSTIC_TEMPLATE>` — Path to the directory where the diagnostic templates are located. [default: diagnostic_templates]
 * `--diagnostic-stdout <DIAGNOSTIC_STDOUT>` — Send the output to stdout instead of stderr. [default: false]
@@ -751,6 +757,7 @@ Start the API server (Experimental)
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--bind <BIND>` — Address to bind the server to. [default: 127.0.0.1:8080]
 * `--cors-origins <CORS_ORIGINS>` — Allowed CORS origins (comma-separated). Use '*' for any origin. If not specified, CORS is disabled (same-origin only)
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]

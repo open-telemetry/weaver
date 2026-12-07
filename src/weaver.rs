@@ -605,6 +605,7 @@ fn prepare_policy_engine(
             &policy_paths,
             policy_args.display_policy_coverage,
             &policy_args.finding_filters,
+            policy_args.timeout.as_duration(),
         )?))
     } else {
         Ok(None)
@@ -617,8 +618,10 @@ fn init_policy_engine(
     policies: &[PathBuf],
     policy_coverage: bool,
     finding_filters: &[PolicyFindingFilter],
+    timeout: Option<std::time::Duration>,
 ) -> Result<Engine, Error> {
     let mut engine = Engine::new();
+    engine.set_execution_timer(timeout);
     let matchers = finding_filters
         .iter()
         .map(FindingMatcher::try_from)
@@ -766,7 +769,7 @@ mod tests {
             policies: vec![],
             skip_policies: true,
             display_policy_coverage: false,
-            finding_filters: vec![],
+            ..Default::default()
         };
         let loader = VirtualDirectoryLoader::default();
         let resolve_config = EffectiveResolveConfig::default();
