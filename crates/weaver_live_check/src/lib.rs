@@ -1053,18 +1053,18 @@ mod tests {
         assert_eq!(metric.stability(), Some(Stability::Stable));
         assert_eq!(metric.instrument(), Some(InstrumentSpec::Counter));
         assert_eq!(metric.unit().map(String::as_str), Some("s"));
-        assert_eq!(metric.deprecated(), &None);
+        assert_eq!(metric.deprecated(), None);
 
         assert_eq!(span.name(), "test.span");
         assert_eq!(span.stability(), Some(Stability::Development));
         assert_eq!(span.instrument(), None);
         assert_eq!(span.unit(), None);
-        assert_eq!(span.deprecated(), &None);
+        assert_eq!(span.deprecated(), None);
 
         assert_eq!(event.name(), "test.event");
         assert_eq!(event.stability(), Some(Stability::Stable));
         assert_eq!(event.instrument(), None);
         assert_eq!(event.unit(), None);
-        assert_eq!(event.deprecated(), &None);
+        assert_eq!(event.deprecated(), None);
     }
 }

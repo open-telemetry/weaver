@@ -88,7 +88,7 @@ baseline registry.
 
 | Package | Properties |
 |---------|------------|
-| `before_resolution` | `input`: unresolved [semconv files](/schemas/semconv-syntax.md) |
+| `before_resolution` | `input`: one unresolved semconv file, in its authored format: [v1 syntax](/schemas/semconv-syntax.md) (`groups`) or [v2 syntax](/schemas/semconv-syntax.v2.md) (`attributes`, `metrics`, ...) for `definition/2` files |
 | `after_resolution` | `input`: resolved registry (`groups`) |
 | `comparison_after_resolution` | `input`: resolved registry (`groups`)<br>`data`: baseline resolved registry |
 | `live_check_advice` | Same as v2, with v1 resolved definitions |
@@ -152,8 +152,10 @@ or more Rego files as parameters. This allows for the specific context-based
 verification of policies against semantic conventions and telemetry schemas.
 
 Pass `--v2` (or set `v2 = true` under `[registry]` in `.weaver.toml`) so policies
-receive the v2 materialized registry. Without it, policies get the v1 resolved
-registry, even for `definition/2` files.
+receive the v2 materialized registry. Without it, policies on authored definition
+files get the v1 resolved registry, even for `definition/2` files. Pre-resolved v2
+registries are the exception: they always produce the v2 materialized registry,
+with a warning when `--v2` is missing.
 
 Ready-to-use policies (backwards compatibility, naming conventions, stability, entity
 associations) live in [opentelemetry-weaver-packages](https://github.com/open-telemetry/opentelemetry-weaver-packages/tree/main/policies/check).
