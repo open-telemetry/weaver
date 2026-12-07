@@ -4,14 +4,14 @@
 
 /// Supported weaver file formats
 pub enum FileFormat {
-  /// v1 semantic confention definition file (`definition/1`)
-  DefinitionV1,
-  /// v2 semantic convention definition file (`definition/2`)
-  DefinitionV2,
-  /// v2 manifest definition file (`definition_manifest/2.0`)
-  DefinitionManifestV2,
-  /// v2 manifest publication file (`manifest/2.0`)
-  PublicationManifestV2,
+    /// v1 semantic confention definition file (`definition/1`)
+    DefinitionV1,
+    /// v2 semantic convention definition file (`definition/2`)
+    DefinitionV2,
+    /// v2 manifest definition file (`definition_manifest/2.0`)
+    DefinitionManifestV2,
+    /// v2 manifest publication file (`manifest/2.0`)
+    PublicationManifestV2,
 }
 
 impl FileFormat {

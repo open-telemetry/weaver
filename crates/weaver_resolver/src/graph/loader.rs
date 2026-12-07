@@ -50,7 +50,7 @@ impl Display for SourceFormat {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::V1 => write!(f, "{}", FileFormat::DefinitionV1.as_str()),
-            Self::V2 => write!(f, "definition/2"),
+            Self::V2 => write!(f, "{}", FileFormat::DefinitionV2.as_str()),
             Self::Mixed => write!(f, "mixed"),
         }
     }

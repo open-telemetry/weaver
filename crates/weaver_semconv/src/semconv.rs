@@ -142,14 +142,14 @@ impl DetectedFileFormat {
             .and_then(|v| v.as_str())
             .map(|s| s.to_owned());
 
-        let is_v2 =
-            file_format == Some("definition/2".to_owned()) || version == Some("2".to_owned());
-        let is_v1 =
-            file_format == Some(FileFormat::DefinitionV1.as_str().to_owned()) || version == Some("1".to_owned());
+        let is_v2 = file_format == Some(FileFormat::DefinitionV2.as_str().to_owned())
+            || version == Some("2".to_owned());
+        let is_v1 = file_format == Some(FileFormat::DefinitionV1.as_str().to_owned())
+            || version == Some("1".to_owned());
 
         if is_v2 {
             warnings.push(Error::UnstableFileFormat {
-                file_format: "definition/2".to_owned(),
+                file_format: FileFormat::DefinitionV2.as_str().to_owned(),
                 provenance: provenance.to_owned(),
             });
             Ok(DetectedFileFormat::V2)
