@@ -2,7 +2,7 @@
 
 //! Semantic convention specification loading and version detection.
 
-use crate::convert::v2_to_v1_spec;
+use crate::{convert::v2_to_v1_spec, file_format::FileFormat};
 use crate::json_schema::JsonSchemaValidator;
 use crate::provenance::Provenance;
 use crate::schema_url::SchemaUrl;
@@ -145,7 +145,7 @@ impl DetectedFileFormat {
         let is_v2 =
             file_format == Some("definition/2".to_owned()) || version == Some("2".to_owned());
         let is_v1 =
-            file_format == Some("definition/1".to_owned()) || version == Some("1".to_owned());
+            file_format == Some(FileFormat::DefinitionV1.as_str().to_owned()) || version == Some("1".to_owned());
 
         if is_v2 {
             warnings.push(Error::UnstableFileFormat {

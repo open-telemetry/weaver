@@ -19,6 +19,7 @@ pub mod attribute_role;
 pub use attribute_role::AttributeRole;
 pub mod convert;
 pub mod deprecated;
+pub mod file_format;
 pub mod json_schema;
 pub mod provenance;
 pub mod registry_repo;

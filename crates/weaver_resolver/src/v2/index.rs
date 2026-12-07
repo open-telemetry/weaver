@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use weaver_common::error::handle_errors;
+use weaver_semconv::file_format::FileFormat;
 use weaver_semconv::provenance::Provenance;
 use weaver_semconv::semconv::{SemConvSpecWithProvenance, Versioned};
 use weaver_semconv::v2::attribute::AttributeDef;
@@ -217,7 +218,7 @@ pub(crate) fn build(specs: &[SemConvSpecWithProvenance]) -> Result<Index, Error>
                 return Err(Error::FailToResolveDefinition(
                     SemconvError::InvalidFileFormat {
                         field_key: "file_format".to_owned(),
-                        field_value: "definition/1".to_owned(),
+                        field_value: FileFormat::DefinitionV1.as_str().to_owned(),
                     },
                 ));
             }

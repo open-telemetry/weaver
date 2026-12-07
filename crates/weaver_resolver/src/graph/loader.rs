@@ -17,6 +17,7 @@ use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema as V1Schema;
 use weaver_resolved_schema::v2::provenance::DependencyRef;
 use weaver_resolved_schema::v2::ResolvedTelemetrySchema as V2Schema;
+use weaver_semconv::file_format::FileFormat;
 use weaver_semconv::registry_repo::{is_semantic_convention_file, RegistryRepo};
 use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::semconv::{SemConvSpecWithProvenance, Versioned};
@@ -48,7 +49,7 @@ pub enum SourceFormat {
 impl Display for SourceFormat {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::V1 => write!(f, "definition/1"),
+            Self::V1 => write!(f, "{}", FileFormat::DefinitionV1.as_str()),
             Self::V2 => write!(f, "definition/2"),
             Self::Mixed => write!(f, "mixed"),
         }
