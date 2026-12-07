@@ -102,6 +102,7 @@ For all remote and archive sources, Weaver creates a temporary directory under `
   - When `[<sub_folder>]` is **omitted**, all entries beneath the stripped top-level archive folder are extracted directly into the virtual directory root.
   - When `[<sub_folder>]` is **specified** (for example, `archive.tar.gz[model]`), Weaver filters for entries under `<top-level-dir>/<sub_folder>/` and strips `<sub_folder>` as well, placing the contents of `<sub_folder>` at the root of the virtual directory.
 - **Security safeguards**: Archive entries containing parent directory traversal (`..`) or root path components, as well as symbolic or hard links in `.tar.gz` archives, are skipped during extraction.
+- **ZIP compression methods**: Stored, Deflate, Deflate64, Bzip2, LZMA, XZ, PPMd, and Zstd. Encrypted entries are not supported.
 
 ### Git Repositories (`http://`, `https://`)
 

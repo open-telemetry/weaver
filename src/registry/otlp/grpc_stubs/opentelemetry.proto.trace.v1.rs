@@ -9,6 +9,7 @@
 ///
 /// When new fields are added into this message, the OTLP request MUST be updated
 /// as well.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TracesData {
     /// An array of ResourceSpans.
@@ -20,6 +21,7 @@ pub struct TracesData {
     pub resource_spans: ::prost::alloc::vec::Vec<ResourceSpans>,
 }
 /// A collection of ScopeSpans from a Resource.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ResourceSpans {
     /// The resource for the spans in this message.
@@ -39,6 +41,7 @@ pub struct ResourceSpans {
     pub schema_url: ::prost::alloc::string::String,
 }
 /// A collection of Spans produced by an InstrumentationScope.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ScopeSpans {
     /// The instrumentation scope information for the spans in this message.
@@ -53,13 +56,15 @@ pub struct ScopeSpans {
     /// is recorded in. Notably, the last part of the URL path is the version number of the
     /// schema: http\[s\]://server\[:port\]/path/<version>. To learn more about Schema URL see
     /// <https://opentelemetry.io/docs/specs/otel/schemas/#schema-url>
-    /// This schema_url applies to all spans and span events in the "spans" field.
+    /// This schema_url applies to the data in the "scope" field and all spans and span
+    /// events in the "spans" field.
     #[prost(string, tag = "3")]
     pub schema_url: ::prost::alloc::string::String,
 }
 /// A Span represents a single operation performed by a single component of the system.
 ///
-/// The next available field id is 17.
+/// The next available field id is 18.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Span {
     /// A unique identifier for a trace. All spans from the same trace share
@@ -108,6 +113,8 @@ pub struct Span {
     /// Readers MUST NOT assume that bits 10-31 (22 most significant bits) will be zero.
     ///
     /// \[Optional\].
+    ///
+    /// \[Since v1.1.0\]
     #[prost(fixed32, tag = "16")]
     pub flags: u32,
     /// A description of the span's operation.
@@ -128,7 +135,7 @@ pub struct Span {
     /// and `SERVER` (callee) to identify queueing latency associated with the span.
     #[prost(enumeration = "span::SpanKind", tag = "6")]
     pub kind: i32,
-    /// start_time_unix_nano is the start time of the span. On the client side, this is the time
+    /// The start time of the span. On the client side, this is the time
     /// kept by the local machine where the span execution starts. On the server side, this
     /// is the time when the server's application handler starts running.
     /// Value is UNIX Epoch time in nanoseconds since 00:00:00 UTC on 1 January 1970.
@@ -136,7 +143,7 @@ pub struct Span {
     /// This field is semantically required and it is expected that end_time >= start_time.
     #[prost(fixed64, tag = "7")]
     pub start_time_unix_nano: u64,
-    /// end_time_unix_nano is the end time of the span. On the client side, this is the time
+    /// The end time of the span. On the client side, this is the time
     /// kept by the local machine where the span execution ends. On the server side, this
     /// is the time when the server application handler stops running.
     /// Value is UNIX Epoch time in nanoseconds since 00:00:00 UTC on 1 January 1970.
@@ -144,39 +151,38 @@ pub struct Span {
     /// This field is semantically required and it is expected that end_time >= start_time.
     #[prost(fixed64, tag = "8")]
     pub end_time_unix_nano: u64,
-    /// attributes is a collection of key/value pairs. Note, global attributes
-    /// like server name can be set using the resource API. Examples of attributes:
+    /// A collection of key/value pairs. Note, global attributes
+    /// like service name can be set using the resource API. Examples of attributes:
     ///
     /// ```text
-    /// "/http/user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_14_2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/71.0.3578.98 Safari/537.36"
-    /// "/http/server_latency": 300
-    /// "example.com/myattribute": true
-    /// "example.com/score": 10.239
+    /// "user_agent.original": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_14_2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/71.0.3578.98 Safari/537.36"
+    /// "http.response.status_code": 200
+    /// "com.example.myattribute": true
+    /// "com.example.score": 10.239
     /// ```
     ///
-    /// The OpenTelemetry API specification further restricts the allowed value types:
-    /// <https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/common/README.md#attribute>
     /// Attribute keys MUST be unique (it is not allowed to have more than one
     /// attribute with the same key).
+    /// The behavior of software that receives duplicated keys can be unpredictable.
     #[prost(message, repeated, tag = "9")]
     pub attributes: ::prost::alloc::vec::Vec<super::super::common::v1::KeyValue>,
-    /// dropped_attributes_count is the number of attributes that were discarded. Attributes
+    /// The number of attributes that were discarded. Attributes
     /// can be discarded because their keys are too long or because there are too many
     /// attributes. If this value is 0, then no attributes were dropped.
     #[prost(uint32, tag = "10")]
     pub dropped_attributes_count: u32,
-    /// events is a collection of Event items.
+    /// A collection of Event items.
     #[prost(message, repeated, tag = "11")]
     pub events: ::prost::alloc::vec::Vec<span::Event>,
-    /// dropped_events_count is the number of dropped events. If the value is 0, then no
+    /// The number of dropped events. If the value is 0, then no
     /// events were dropped.
     #[prost(uint32, tag = "12")]
     pub dropped_events_count: u32,
-    /// links is a collection of Links, which are references from this span to a span
+    /// A collection of Links, which are references from this span to a span
     /// in the same or different trace.
     #[prost(message, repeated, tag = "13")]
     pub links: ::prost::alloc::vec::Vec<span::Link>,
-    /// dropped_links_count is the number of dropped links after the maximum size was
+    /// The number of dropped links after the maximum size was
     /// enforced. If this value is 0, then no links were dropped.
     #[prost(uint32, tag = "14")]
     pub dropped_links_count: u32,
@@ -184,26 +190,41 @@ pub struct Span {
     /// span's status code is unset, i.e. assume STATUS_CODE_UNSET (code = 0).
     #[prost(message, optional, tag = "15")]
     pub status: ::core::option::Option<Status>,
+    /// type identifies the semantic convention definition this span follows,
+    /// for example "http.client.request" or "gen_ai.client.inference".
+    /// Unlike name, type is low-cardinality and stable across instances.
+    /// An empty value means the span does not follow a known definition or
+    /// the instrumentation does not yet populate it.
+    ///
+    /// \[Optional\].
+    ///
+    /// Status: \[Development\]
+    ///
+    /// \[Since v1.12.0\]
+    #[prost(string, tag = "17")]
+    pub r#type: ::prost::alloc::string::String,
 }
 /// Nested message and enum types in `Span`.
 pub mod span {
     /// Event is a time-stamped annotation of the span, consisting of user-supplied
     /// text description and key-value pairs.
+    #[allow(clippy::all)]
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Event {
-        /// time_unix_nano is the time the event occurred.
+        /// The time the event occurred.
         #[prost(fixed64, tag = "1")]
         pub time_unix_nano: u64,
-        /// name of the event.
+        /// The name of the event.
         /// This field is semantically required to be set to non-empty string.
         #[prost(string, tag = "2")]
         pub name: ::prost::alloc::string::String,
-        /// attributes is a collection of attribute key/value pairs on the event.
+        /// A collection of attribute key/value pairs on the event.
         /// Attribute keys MUST be unique (it is not allowed to have more than one
         /// attribute with the same key).
+        /// The behavior of software that receives duplicated keys can be unpredictable.
         #[prost(message, repeated, tag = "3")]
         pub attributes: ::prost::alloc::vec::Vec<super::super::super::common::v1::KeyValue>,
-        /// dropped_attributes_count is the number of dropped attributes. If the value is 0,
+        /// The number of dropped attributes. If the value is 0,
         /// then no attributes were dropped.
         #[prost(uint32, tag = "4")]
         pub dropped_attributes_count: u32,
@@ -212,6 +233,7 @@ pub mod span {
     /// different trace. For example, this can be used in batching operations,
     /// where a single batch handler processes multiple requests from different
     /// traces or when the handler receives a request from a different project.
+    #[allow(clippy::all)]
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Link {
         /// A unique identifier of a trace that this linked span is part of. The ID is a
@@ -224,12 +246,13 @@ pub mod span {
         /// The trace_state associated with the link.
         #[prost(string, tag = "3")]
         pub trace_state: ::prost::alloc::string::String,
-        /// attributes is a collection of attribute key/value pairs on the link.
+        /// A collection of attribute key/value pairs on the link.
         /// Attribute keys MUST be unique (it is not allowed to have more than one
         /// attribute with the same key).
+        /// The behavior of software that receives duplicated keys can be unpredictable.
         #[prost(message, repeated, tag = "4")]
         pub attributes: ::prost::alloc::vec::Vec<super::super::super::common::v1::KeyValue>,
-        /// dropped_attributes_count is the number of dropped attributes. If the value is 0,
+        /// The number of dropped attributes. If the value is 0,
         /// then no attributes were dropped.
         #[prost(uint32, tag = "5")]
         pub dropped_attributes_count: u32,
@@ -250,11 +273,14 @@ pub mod span {
         /// When creating new spans, bits 10-31 (most-significant 22-bits) MUST be zero.
         ///
         /// \[Optional\].
+        ///
+        /// \[Since v1.1.0\]
         #[prost(fixed32, tag = "6")]
         pub flags: u32,
     }
     /// SpanKind is the type of span. Can be used to specify additional relationships between spans
     /// in addition to a parent/child relationship.
+    #[allow(clippy::all)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
     pub enum SpanKind {
@@ -310,6 +336,7 @@ pub mod span {
 }
 /// The Status type defines a logical error model that is suitable for different
 /// programming environments, including REST APIs and RPC APIs.
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Status {
     /// A developer-facing human readable error message.
@@ -323,6 +350,7 @@ pub struct Status {
 pub mod status {
     /// For the semantics of status codes see
     /// <https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/trace/api.md#set-status>
+    #[allow(clippy::all)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
     pub enum StatusCode {
@@ -371,6 +399,9 @@ pub mod status {
 /// OpenTelemetry protocol.  Older Span producers do not set this
 /// field, consequently consumers should not rely on the absence of a
 /// particular flag bit to indicate the presence of a particular feature.
+///
+/// \[Since v1.1.0\]
+#[allow(clippy::all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum SpanFlags {
@@ -382,7 +413,10 @@ pub enum SpanFlags {
     /// Bits 8 and 9 are used to indicate that the parent span or link span is remote.
     /// Bit 8 (`HAS_IS_REMOTE`) indicates whether the value is known.
     /// Bit 9 (`IS_REMOTE`) indicates whether the span or link is remote.
+    ///
+    /// \[Since v1.2.0\]
     ContextHasIsRemoteMask = 256,
+    /// \[Since v1.2.0\]
     ContextIsRemoteMask = 512,
 }
 impl SpanFlags {
