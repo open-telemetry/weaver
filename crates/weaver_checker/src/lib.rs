@@ -19,7 +19,6 @@ use walkdir::DirEntry;
 
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
 use weaver_common::error::{format_errors, handle_errors, WeaverError};
-pub use weaver_common::DurationLimit;
 
 use crate::Error::CompoundError;
 
