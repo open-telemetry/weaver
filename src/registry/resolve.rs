@@ -90,7 +90,6 @@ pub(crate) fn command(
     if let Some(wc) = cfg {
         resolve.layer_config(&wc.resolve);
     }
-    args.registry.apply_resolve_to(&mut resolve);
 
     info!("Resolving registry `{}`", registry.registry);
     let mut diag_msgs = DiagnosticMessages::empty();

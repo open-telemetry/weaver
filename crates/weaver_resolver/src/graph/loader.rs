@@ -15,7 +15,7 @@ use std::io::BufReader;
 use std::sync::Arc;
 use walkdir::{DirEntry, WalkDir};
 #[cfg(test)]
-use weaver_common::limits::DEFAULT_MAX_DEPENDENCY_NFES;
+use weaver_common::limits::DEFAULT_MAX_DEPENDENCY_WARNINGS;
 use weaver_common::result::WResult;
 use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema as V1Schema;
@@ -32,8 +32,8 @@ use crate::{Error, WeaverResolvedSchema};
 /// Maximum allowed depth for registry dependency chains.
 const MAX_DEPENDENCY_DEPTH: u32 = 10;
 
-/// Memoized load entry storing a loaded registry and its non-fatal warnings.
-type LoadedCache = HashMap<SchemaUrl, (LoadedSemconvRegistry, Vec<Error>)>;
+/// Memoized load entry storing a shared loaded registry subtree and its non-fatal warnings.
+type LoadedCache = HashMap<SchemaUrl, (Arc<LoadedSemconvRegistry>, Vec<Error>)>;
 
 /// The semantic convention source format of a registry specification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -66,8 +66,8 @@ pub enum LoadedSemconvRegistry {
         repo: RegistryRepo,
         /// The raw definition schema for this repository.
         specs: Vec<SemConvSpecWithProvenance>,
-        /// The dependencies of this repository.
-        dependencies: Vec<LoadedSemconvRegistry>,
+        /// The dependencies of this repository, shared via `Arc` across DAG fan-in paths.
+        dependencies: Vec<Arc<LoadedSemconvRegistry>>,
     },
     /// A pre-resolved OpenTelemetry V1 schema (`ResolvedTelemetrySchema`) and its direct dependencies.
     Resolved {
@@ -179,20 +179,33 @@ impl LoadedSemconvRegistry {
         }
     }
 
-    /// Returns the depth of the dependency chain for this loaded repository.
+    /// Returns the depth of the dependency chain for this loaded repository (`O(|V| + |E|)` on shared DAGs).
     #[must_use]
     pub fn dependency_depth(&self) -> u32 {
-        match self {
-            LoadedSemconvRegistry::Unresolved { dependencies, .. } => {
-                1 + dependencies
-                    .iter()
-                    .map(|d| d.dependency_depth())
-                    .max()
-                    .unwrap_or_default()
+        fn depth_memo(
+            node: &LoadedSemconvRegistry,
+            memo: &mut HashMap<*const LoadedSemconvRegistry, u32>,
+        ) -> u32 {
+            let ptr: *const LoadedSemconvRegistry = node;
+            if let Some(&cached) = memo.get(&ptr) {
+                return cached;
             }
-            LoadedSemconvRegistry::Resolved { .. } => 1,
-            LoadedSemconvRegistry::ResolvedV2 { .. } => 1,
+            let depth = match node {
+                LoadedSemconvRegistry::Unresolved { dependencies, .. } => {
+                    1 + dependencies
+                        .iter()
+                        .map(|d| depth_memo(d.as_ref(), memo))
+                        .max()
+                        .unwrap_or_default()
+                }
+                LoadedSemconvRegistry::Resolved { .. }
+                | LoadedSemconvRegistry::ResolvedV2 { .. } => 1,
+            };
+            let _ = memo.insert(ptr, depth);
+            depth
         }
+
+        depth_memo(self, &mut HashMap::new())
     }
 
     /// Returns all the registry ids in this loaded registry and its dependencies.
@@ -249,7 +262,7 @@ pub(crate) fn load_semconv_repository(
         follow_symlinks,
         vdir_loader,
         &BTreeMap::new(),
-        Some(DEFAULT_MAX_DEPENDENCY_NFES),
+        Some(DEFAULT_MAX_DEPENDENCY_WARNINGS),
     )
 }
 
@@ -284,7 +297,7 @@ pub(crate) fn load_semconv_repository_with_cache(
     follow_symlinks: bool,
     vdir_loader: &VirtualDirectoryLoader,
     schema_url_overrides: &BTreeMap<SchemaUrl, VirtualDirectoryPath>,
-    max_dependency_nfes: Option<usize>,
+    max_dependency_warnings: Option<usize>,
 ) -> WResult<LoadedSemconvRegistry, Error> {
     let mut loaded_cache = HashMap::new();
     let mut chosen_versions = HashMap::new();
@@ -308,8 +321,10 @@ pub(crate) fn load_semconv_repository_with_cache(
         &mut dependency_chain,
         vdir_loader,
         schema_url_overrides,
-        max_dependency_nfes,
-    );
+        max_dependency_warnings,
+    )
+    // Unwrap or shallow-clone only the root node; dependencies remain Arc-shared.
+    .map(|arc| Arc::try_unwrap(arc).unwrap_or_else(|a| (*a).clone()));
 
     if let WResult::Ok(_) | WResult::OkWithNFEs(_, _) = result {
         let mut warnings = vec![];
@@ -339,14 +354,14 @@ pub(crate) fn find_pre_resolved(
     cache.peek(schema_url).cloned()
 }
 
-/// Appends dependency non-fatal errors while honoring an optional cap and warning once when truncated.
-fn append_bounded_nfes(
+/// Appends dependency warnings while honoring an optional cap and warning once when truncated.
+fn append_bounded_warnings(
     non_fatal_errors: &mut Vec<Error>,
     incoming: Vec<Error>,
-    max_dependency_nfes: Option<usize>,
+    max_dependency_warnings: Option<usize>,
     warned: &mut bool,
 ) {
-    match max_dependency_nfes {
+    match max_dependency_warnings {
         Some(limit) => {
             let remaining = limit.saturating_sub(non_fatal_errors.len());
             let omitted = incoming.len().saturating_sub(remaining);
@@ -354,8 +369,8 @@ fn append_bounded_nfes(
             if omitted > 0 && !*warned {
                 *warned = true;
                 log::warn!(
-                    "Propagated dependency non-fatal errors capped at {limit} ({omitted} omitted). \
-                     Increase it with `--max-dependency-nfes <COUNT>` or `[resolve].max_dependency_nfes` \
+                    "Propagated dependency warnings capped at {limit} ({omitted} omitted). \
+                     Increase it with `--max-dependency-warnings <COUNT>` or `[registry].max_dependency_warnings` \
                      in `.weaver.toml` (use `unlimited` or `0` to disable)."
                 );
             }
@@ -376,8 +391,8 @@ fn load_semconv_repository_recursive(
     dependency_chain: &mut Vec<String>,
     vdir_loader: &VirtualDirectoryLoader,
     schema_url_overrides: &BTreeMap<SchemaUrl, VirtualDirectoryPath>,
-    max_dependency_nfes: Option<usize>,
-) -> WResult<LoadedSemconvRegistry, Error> {
+    max_dependency_warnings: Option<usize>,
+) -> WResult<Arc<LoadedSemconvRegistry>, Error> {
     // Make sure we don't go past our max dependency depth.
     if max_dependency_depth == 0 {
         return WResult::FatalErr(Error::MaximumDependencyDepth {
@@ -418,7 +433,7 @@ fn load_semconv_repository_recursive(
                 registry_name: registry_repo.registry_path_repr().to_owned(),
             });
         }
-        return WResult::with_non_fatal_errors(cached.clone(), cached_nfes.clone());
+        return WResult::with_non_fatal_errors(Arc::clone(cached), cached_nfes.clone());
     }
 
     // Add current registry to dependency chain
@@ -450,7 +465,7 @@ fn load_semconv_repository_recursive(
                 },
             };
             let _ = dependency_chain.pop();
-            return WResult::Ok(loaded);
+            return WResult::Ok(Arc::new(loaded));
         }
     }
 
@@ -482,12 +497,12 @@ fn load_semconv_repository_recursive(
                     }
                 }
             }
-            res
+            res.map(Arc::new)
         } else {
             // Load dependencies.
             let mut loaded_dependencies = vec![];
             let mut non_fatal_errors: Vec<Error> = vec![];
-            let mut warned_nfe_limit = false;
+            let mut warned_limit = false;
             let mut seen_dependencies: HashMap<String, &Dependency> = HashMap::new();
 
             let dependencies = manifest.dependencies();
@@ -519,14 +534,14 @@ fn load_semconv_repository_recursive(
 
                 match d_repo_res {
                     Ok(d_repo) => {
-                        append_bounded_nfes(
+                        append_bounded_warnings(
                             &mut non_fatal_errors,
                             semconv_nfes
                                 .into_iter()
                                 .map(Error::FailToResolveDefinition)
                                 .collect(),
-                            max_dependency_nfes,
-                            &mut warned_nfe_limit,
+                            max_dependency_warnings,
+                            &mut warned_limit,
                         );
                         // so we need to make sure the dependency chain only include direct dependencies of each other.
                         match load_semconv_repository_recursive(
@@ -539,16 +554,16 @@ fn load_semconv_repository_recursive(
                             dependency_chain,
                             vdir_loader,
                             schema_url_overrides,
-                            max_dependency_nfes,
+                            max_dependency_warnings,
                         ) {
                             WResult::Ok(d) => loaded_dependencies.push(d),
                             WResult::OkWithNFEs(d, nfes) => {
                                 loaded_dependencies.push(d);
-                                append_bounded_nfes(
+                                append_bounded_warnings(
                                     &mut non_fatal_errors,
                                     nfes,
-                                    max_dependency_nfes,
-                                    &mut warned_nfe_limit,
+                                    max_dependency_warnings,
+                                    &mut warned_limit,
                                 );
                             }
                             WResult::FatalErr(err) => {
@@ -567,19 +582,20 @@ fn load_semconv_repository_recursive(
             // TODO - Allow ignoring dependency warnings - https://github.com/open-telemetry/weaver/issues/1126.
             load_definition_repository(registry_repo, follow_symlinks, loaded_dependencies)
                 .extend_non_fatal_errors(non_fatal_errors)
+                .map(Arc::new)
         }
     } else {
         // This is a raw repository with *no* manifest.
         // TODO - issue a warning that manifest will be required w/ 2.0 to allow publishing.
-        load_definition_repository(registry_repo, follow_symlinks, vec![])
+        load_definition_repository(registry_repo, follow_symlinks, vec![]).map(Arc::new)
     };
     let _ = dependency_chain.pop();
     match &res {
         WResult::Ok(loaded) => {
-            let _ = loaded_cache.insert(schema_url, (loaded.clone(), Vec::new()));
+            let _ = loaded_cache.insert(schema_url, (Arc::clone(loaded), Vec::new()));
         }
         WResult::OkWithNFEs(loaded, nfes) => {
-            let _ = loaded_cache.insert(schema_url, (loaded.clone(), nfes.clone()));
+            let _ = loaded_cache.insert(schema_url, (Arc::clone(loaded), nfes.clone()));
         }
         WResult::FatalErr(_) => {}
     }
@@ -862,7 +878,7 @@ fn from_vdir<T: DeserializeOwned>(
 fn load_definition_repository(
     registry_repo: RegistryRepo,
     follow_symlinks: bool,
-    dependencies: Vec<LoadedSemconvRegistry>,
+    dependencies: Vec<Arc<LoadedSemconvRegistry>>,
 ) -> WResult<LoadedSemconvRegistry, Error> {
     /// Returns `true` if `entry` has a dot-prefixed file name.
     fn is_hidden(entry: &DirEntry) -> bool {
@@ -969,15 +985,19 @@ mod tests {
             assert_eq!("acme.com/schemas", repo.name());
             assert_eq!(dependencies.len(), 1);
             assert_eq!(specs.len(), 1);
-            if let &[LoadedSemconvRegistry::Unresolved {
-                repo: ref dep_repo,
-                specs: ref dep_specs,
-                dependencies: ref dep_deps,
-            }] = &dependencies.as_slice()
-            {
-                assert_eq!("opentelemetry.io/schemas", dep_repo.name());
-                assert_eq!(dep_deps.len(), 0);
-                assert_eq!(dep_specs.len(), 1);
+            if let [dep] = dependencies.as_slice() {
+                if let LoadedSemconvRegistry::Unresolved {
+                    repo: dep_repo,
+                    specs: dep_specs,
+                    dependencies: dep_deps,
+                } = dep.as_ref()
+                {
+                    assert_eq!("opentelemetry.io/schemas", dep_repo.name());
+                    assert_eq!(dep_deps.len(), 0);
+                    assert_eq!(dep_specs.len(), 1);
+                } else {
+                    panic!("Failed to load unresolved registry dependency")
+                }
             } else {
                 panic!("Failed to load unresolved registry dependency")
             }
@@ -1041,7 +1061,7 @@ mod tests {
             &mut dependency_chain,
             &VirtualDirectoryLoader::new(),
             &BTreeMap::new(),
-            Some(DEFAULT_MAX_DEPENDENCY_NFES),
+            Some(DEFAULT_MAX_DEPENDENCY_WARNINGS),
         );
 
         match result {
@@ -1382,7 +1402,7 @@ mod tests {
             manifest.push_str("dependencies:\n");
             for (dep_name, dep_path) in deps {
                 manifest.push_str(&format!(
-                    "  - schema_url: \"https://example.com/{dep_name}/1.0.0\"\n    registry_path: \"{}\"\n",
+                    "  - schema_url: \"https://example.com/{dep_name}/1.0.0\"\n    registry_path: '{}'\n",
                     dep_path.display()
                 ));
             }
@@ -1445,13 +1465,65 @@ mod tests {
             &mut dependency_chain,
             &VirtualDirectoryLoader::new(),
             &BTreeMap::new(),
-            Some(DEFAULT_MAX_DEPENDENCY_NFES),
+            Some(DEFAULT_MAX_DEPENDENCY_WARNINGS),
         )
         .into_result_with_non_fatal()
         .expect("diamond DAG within MAX_DEPENDENCY_DEPTH must load");
         assert_eq!(loaded.dependency_depth(), 9);
         assert_eq!(loaded_cache.len(), 23);
-        assert!(nfes.len() <= DEFAULT_MAX_DEPENDENCY_NFES);
+        assert!(nfes.len() <= DEFAULT_MAX_DEPENDENCY_WARNINGS);
+
+        // Verify shared fan-out paths reuse the exact same `Arc` allocations (`Arc::ptr_eq`)
+        // without deep-cloning subtrees.
+        let LoadedSemconvRegistry::Unresolved {
+            dependencies: root_deps,
+            ..
+        } = loaded.as_ref()
+        else {
+            panic!("expected unresolved root");
+        };
+        assert_eq!(root_deps.len(), 3);
+        let LoadedSemconvRegistry::Unresolved {
+            dependencies: b0_deps,
+            ..
+        } = root_deps[0].as_ref()
+        else {
+            panic!("expected unresolved branch 0");
+        };
+        for branch in &root_deps[1..] {
+            let LoadedSemconvRegistry::Unresolved {
+                dependencies: branch_deps,
+                ..
+            } = branch.as_ref()
+            else {
+                panic!("expected unresolved branch");
+            };
+            assert_eq!(branch_deps.len(), 3);
+            for (a, b) in b0_deps.iter().zip(branch_deps.iter()) {
+                assert!(
+                    Arc::ptr_eq(a, b),
+                    "shared diamond dependency should reuse the same Arc subtree"
+                );
+            }
+        }
+
+        // Count unique Arc pointers reachable from root; must match the 23 distinct DAG nodes.
+        let mut unique_nodes = std::collections::HashSet::new();
+        let mut stack: Vec<*const LoadedSemconvRegistry> = vec![Arc::as_ptr(&loaded)];
+        let mut stack_refs: Vec<&LoadedSemconvRegistry> = vec![loaded.as_ref()];
+        while let Some(node) = stack_refs.pop() {
+            let ptr = stack.pop().unwrap();
+            if !unique_nodes.insert(ptr) {
+                continue;
+            }
+            if let LoadedSemconvRegistry::Unresolved { dependencies, .. } = node {
+                for dep in dependencies {
+                    stack.push(Arc::as_ptr(dep));
+                    stack_refs.push(dep.as_ref());
+                }
+            }
+        }
+        assert_eq!(unique_nodes.len(), 23);
     }
 
     #[test]
@@ -1512,7 +1584,7 @@ mod tests {
     }
 
     #[test]
-    fn test_dependency_nfe_limit_default_custom_and_unlimited() {
+    fn test_dependency_warning_limit_default_custom_and_unlimited() {
         let dir = tempfile::tempdir().expect("create tempdir");
         let mut dep_paths = Vec::new();
         for i in 0..3 {
@@ -1573,30 +1645,30 @@ mod tests {
         };
 
         // Unlimited (`None`) keeps every warning from root and all 3 dependencies.
-        let unlimited_nfes = load_with_limit(None);
-        let unlimited_dep_nfes = unlimited_nfes
+        let unlimited_warnings = load_with_limit(None);
+        let unlimited_dep_warnings = unlimited_warnings
             .iter()
             .filter(|e| e.to_string().contains("warn_dep_"))
             .count();
         assert!(
-            unlimited_dep_nfes >= 6,
-            "expected at least 6 dependency warnings without limit, got {unlimited_dep_nfes}"
+            unlimited_dep_warnings >= 6,
+            "expected at least 6 dependency warnings without limit, got {unlimited_dep_warnings}"
         );
 
-        // Default (`Some(DEFAULT_MAX_DEPENDENCY_NFES)`) keeps all warnings since < 10_000.
-        let default_nfes = load_with_limit(Some(DEFAULT_MAX_DEPENDENCY_NFES));
-        assert_eq!(default_nfes.len(), unlimited_nfes.len());
+        // Default (`Some(DEFAULT_MAX_DEPENDENCY_WARNINGS)`) keeps all warnings since < 10_000.
+        let default_warnings = load_with_limit(Some(DEFAULT_MAX_DEPENDENCY_WARNINGS));
+        assert_eq!(default_warnings.len(), unlimited_warnings.len());
 
         // Custom bound (`Some(2)`) truncates propagated dependency warnings to 2 while keeping root's own warning.
-        let custom_nfes = load_with_limit(Some(2));
-        let custom_dep_nfes = custom_nfes
+        let custom_warnings = load_with_limit(Some(2));
+        let custom_dep_warnings = custom_warnings
             .iter()
             .filter(|e| e.to_string().contains("warn_dep_"))
             .count();
         assert_eq!(
-            custom_dep_nfes, 2,
-            "expected 2 dep nfes, got: {custom_nfes:?}"
+            custom_dep_warnings, 2,
+            "expected 2 dep warnings, got: {custom_warnings:?}"
         );
-        assert_eq!(custom_nfes.len(), 3);
+        assert_eq!(custom_warnings.len(), 3);
     }
 }

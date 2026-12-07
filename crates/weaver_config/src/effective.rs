@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use weaver_common::limits::DEFAULT_MAX_DEPENDENCY_NFES;
+use weaver_common::limits::DEFAULT_MAX_DEPENDENCY_WARNINGS;
 use weaver_common::vdir::VirtualDirectoryPath;
 use weaver_semconv::schema_url::SchemaUrl;
 
@@ -37,6 +37,8 @@ pub struct EffectiveRegistryConfig {
     pub include_unreferenced: bool,
     /// Whether to use v2 schema.
     pub v2: bool,
+    /// Maximum number of warnings propagated across dependency loading (`None` = unlimited).
+    pub max_dependency_warnings: Option<usize>,
 }
 
 impl Default for EffectiveRegistryConfig {
@@ -48,6 +50,7 @@ impl Default for EffectiveRegistryConfig {
             follow_symlinks: false,
             include_unreferenced: false,
             v2: false,
+            max_dependency_warnings: Some(DEFAULT_MAX_DEPENDENCY_WARNINGS),
         }
     }
 }
@@ -68,6 +71,9 @@ impl EffectiveRegistryConfig {
         }
         if let Some(v) = cfg.v2 {
             self.v2 = v;
+        }
+        if let Some(limit) = cfg.max_dependency_warnings {
+            self.max_dependency_warnings = limit.as_count();
         }
     }
 }
@@ -155,29 +161,15 @@ impl EffectiveDiagnosticConfig {
 /// Effective resolution settings — every field has a concrete value.
 ///
 /// Built by layering: defaults → `.weaver.toml` → CLI overrides.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct EffectiveResolveConfig {
     /// Explicit overrides mapping a requested SchemaUrl to an alternative VirtualDirectoryPath.
     pub schema_url_overrides: BTreeMap<SchemaUrl, VirtualDirectoryPath>,
-    /// Maximum number of non-fatal errors propagated across dependency loading (`None` = unlimited).
-    pub max_dependency_nfes: Option<usize>,
-}
-
-impl Default for EffectiveResolveConfig {
-    fn default() -> Self {
-        Self {
-            schema_url_overrides: BTreeMap::new(),
-            max_dependency_nfes: Some(DEFAULT_MAX_DEPENDENCY_NFES),
-        }
-    }
 }
 
 impl EffectiveResolveConfig {
     /// Apply `.weaver.toml` resolve section onto this effective config (layer 2).
     pub fn layer_config(&mut self, cfg: &ResolveConfig) {
-        if let Some(limit) = cfg.max_dependency_nfes {
-            self.max_dependency_nfes = limit.as_count();
-        }
         for (url_str, path_str) in &cfg.schema_url_overrides {
             let schema_url = match SchemaUrl::try_from(url_str.as_str()) {
                 Ok(url) => url,
@@ -214,7 +206,6 @@ mod tests {
     fn test_resolve_default_values() {
         let cfg = EffectiveResolveConfig::default();
         assert!(cfg.schema_url_overrides.is_empty());
-        assert_eq!(cfg.max_dependency_nfes, Some(DEFAULT_MAX_DEPENDENCY_NFES));
     }
 
     #[test]
@@ -227,10 +218,8 @@ mod tests {
         );
         cfg.layer_config(&ResolveConfig {
             schema_url_overrides: overrides,
-            max_dependency_nfes: Some("unlimited".parse().unwrap()),
         });
         assert_eq!(cfg.schema_url_overrides.len(), 1);
-        assert_eq!(cfg.max_dependency_nfes, None);
         let url = SchemaUrl::try_from("https://opentelemetry.io/schemas/1.25.0").unwrap();
         assert!(cfg.schema_url_overrides.contains_key(&url));
     }
@@ -242,10 +231,8 @@ mod tests {
         _ = overrides.insert("invalid-url".to_owned(), "path/to/local".to_owned());
         cfg.layer_config(&ResolveConfig {
             schema_url_overrides: overrides,
-            max_dependency_nfes: None,
         });
         assert!(cfg.schema_url_overrides.is_empty());
-        assert_eq!(cfg.max_dependency_nfes, Some(DEFAULT_MAX_DEPENDENCY_NFES));
     }
 
     // ── EffectiveRegistryConfig ───────────────────────────────────────────────
@@ -256,6 +243,10 @@ mod tests {
         assert!(!cfg.follow_symlinks);
         assert!(!cfg.include_unreferenced);
         assert!(!cfg.v2);
+        assert_eq!(
+            cfg.max_dependency_warnings,
+            Some(DEFAULT_MAX_DEPENDENCY_WARNINGS)
+        );
         // Verify the default registry URL parses correctly (smoke-check).
         assert!(
             format!("{cfg:?}").contains("GitRepo"),
@@ -271,10 +262,12 @@ mod tests {
             follow_symlinks: Some(true),
             include_unreferenced: Some(true),
             v2: Some(true),
+            max_dependency_warnings: Some("unlimited".parse().unwrap()),
         });
         assert!(cfg.follow_symlinks);
         assert!(cfg.include_unreferenced);
         assert!(cfg.v2);
+        assert_eq!(cfg.max_dependency_warnings, None);
     }
 
     #[test]

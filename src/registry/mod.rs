@@ -24,7 +24,7 @@ use crate::CmdResult;
 use check::RegistryCheckArgs;
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
 use weaver_common::http_auth::HttpAuthResolver;
-use weaver_common::limits::DependencyNfeLimit;
+use weaver_common::limits::DependencyWarningLimit;
 use weaver_common::log_warn;
 use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_config::{
@@ -243,10 +243,10 @@ pub struct RegistryArgs {
     #[arg(long, num_args = 0..=1, default_missing_value = "true", require_equals = true)]
     pub v2: Option<bool>,
 
-    /// Maximum number of non-fatal errors propagated across dependency loading.
+    /// Maximum number of warnings propagated across dependency loading.
     /// Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
     #[arg(long, value_name = "COUNT")]
-    pub max_dependency_nfes: Option<DependencyNfeLimit>,
+    pub max_dependency_warnings: Option<DependencyWarningLimit>,
 }
 
 impl RegistryArgs {
@@ -257,7 +257,7 @@ impl RegistryArgs {
         "follow_symlinks",
         "include_unreferenced",
         "v2",
-        "max_dependency_nfes",
+        "max_dependency_warnings",
     ];
 
     /// Apply CLI overrides (layer 3) onto an effective registry config.
@@ -274,12 +274,8 @@ impl RegistryArgs {
         if let Some(v) = self.v2 {
             effective.v2 = v;
         }
-    }
-
-    /// Apply CLI overrides (layer 3) onto an effective resolution config.
-    pub fn apply_resolve_to(&self, effective: &mut EffectiveResolveConfig) {
-        if let Some(limit) = self.max_dependency_nfes {
-            effective.max_dependency_nfes = limit.as_count();
+        if let Some(limit) = self.max_dependency_warnings {
+            effective.max_dependency_warnings = limit.as_count();
         }
     }
 }
@@ -419,12 +415,11 @@ pub fn load_config<A: CliOverrides>(
         EffectivePolicyConfig::skip_all()
     };
 
-    // Resolution: default → config → CLI
+    // Resolution: default → config
     let mut resolve = EffectiveResolveConfig::default();
     if let Some(wc) = weaver_config {
         resolve.layer_config(&wc.resolve);
     }
-    args.apply_resolve_overrides(&mut resolve);
 
     Ok(CommandConfig {
         config,
@@ -667,19 +662,19 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn test_cli_parses_max_dependency_nfes_and_layers_over_config() {
+    fn test_cli_parses_max_dependency_warnings_and_layers_over_config() {
         use super::RegistrySubCommand;
         use clap::Parser;
-        use weaver_common::limits::{DependencyNfeLimit, DEFAULT_MAX_DEPENDENCY_NFES};
+        use weaver_common::limits::{DependencyWarningLimit, DEFAULT_MAX_DEPENDENCY_WARNINGS};
 
         let cli = Cli::try_parse_from([
             "weaver",
             "registry",
             "check",
-            "--max-dependency-nfes",
+            "--max-dependency-warnings",
             "unlimited",
         ])
-        .expect("expected --max-dependency-nfes unlimited to parse");
+        .expect("expected --max-dependency-warnings unlimited to parse");
         let crate::cli::Commands::Registry(registry_cmd) = cli.command.expect("command set") else {
             panic!("expected registry command");
         };
@@ -702,19 +697,19 @@ pub(crate) mod tests {
         let default_cmd =
             super::load_config(&default_args, None).expect("default load_config succeeds");
         assert_eq!(
-            default_cmd.resolve.max_dependency_nfes,
-            Some(DEFAULT_MAX_DEPENDENCY_NFES)
+            default_cmd.registry.max_dependency_warnings,
+            Some(DEFAULT_MAX_DEPENDENCY_WARNINGS)
         );
 
         // Config layer: custom integer
         let mut wc = weaver_config::WeaverConfig::default();
-        wc.resolve.max_dependency_nfes = Some(DependencyNfeLimit(Some(42)));
+        wc.registry.max_dependency_warnings = Some(DependencyWarningLimit(Some(42)));
         let cfg_cmd =
             super::load_config(&default_args, Some(&wc)).expect("config load_config succeeds");
-        assert_eq!(cfg_cmd.resolve.max_dependency_nfes, Some(42));
+        assert_eq!(cfg_cmd.registry.max_dependency_warnings, Some(42));
 
         // CLI layer: unlimited overrides config
         let cli_cmd = super::load_config(&check_args, Some(&wc)).expect("cli load_config succeeds");
-        assert_eq!(cli_cmd.resolve.max_dependency_nfes, None);
+        assert_eq!(cli_cmd.registry.max_dependency_warnings, None);
     }
 }
