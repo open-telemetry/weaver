@@ -107,7 +107,7 @@ fn provenance_path_to_name(path: &str) -> String {
 
 /// The detected file format of a semantic convention spec.
 #[derive(Debug)]
-enum FileFormat {
+enum DetectedFileFormat {
     /// Explicit `file_format: definition/1` (or legacy `version: 1`).
     V1,
     /// Explicit `file_format: definition/2` (or legacy `version: 2`).
@@ -116,7 +116,7 @@ enum FileFormat {
     Unversioned,
 }
 
-impl FileFormat {
+impl DetectedFileFormat {
     /// Detects the file format of a semantic convention spec from its YAML representation
     /// and produces warnings for deprecated or unstable formats.
     /// Returns an error if the file format is invalid.
@@ -152,11 +152,11 @@ impl FileFormat {
                 file_format: "definition/2".to_owned(),
                 provenance: provenance.to_owned(),
             });
-            Ok(FileFormat::V2)
+            Ok(DetectedFileFormat::V2)
         } else if is_v1 {
-            Ok(FileFormat::V1)
+            Ok(DetectedFileFormat::V1)
         } else if file_format.is_none() && version.is_none() {
-            Ok(FileFormat::Unversioned)
+            Ok(DetectedFileFormat::Unversioned)
         } else {
             Err(Error::InvalidFileFormat {
                 field_key: if version.is_some() {
@@ -176,10 +176,10 @@ impl FileFormat {
     /// Returns the JSON schema validator for this file format, initializing it if necessary.
     fn validator(&self) -> &'static JsonSchemaValidator {
         match self {
-            FileFormat::V1 | FileFormat::Unversioned => {
+            DetectedFileFormat::V1 | DetectedFileFormat::Unversioned => {
                 VALIDATOR_V1.get_or_init(JsonSchemaValidator::new_for::<SemConvSpecV1>)
             }
-            FileFormat::V2 => {
+            DetectedFileFormat::V2 => {
                 VALIDATOR_V2.get_or_init(JsonSchemaValidator::new_for::<SemConvSpecV2>)
             }
         }
@@ -312,17 +312,19 @@ fn from_yaml_str(
         path_or_url: provenance.to_owned(),
         error: e.to_string(),
     })?;
-    let format = FileFormat::detect(&yaml_value, provenance, warnings)?;
+    let format = DetectedFileFormat::detect(&yaml_value, provenance, warnings)?;
     let cleaned = clean_yaml_mapping(yaml_value, provenance)?;
     let validator = format.validator();
     let opts = serde_saphyr::options! { strict_booleans: true };
 
     match format {
-        FileFormat::V2 => serde_saphyr::from_str_with_options::<RawSemConvSpecV2>(raw_yaml, opts)
-            .map(SemConvSpecV2::from)
-            .map(Versioned::V2)
-            .map_err(|e| better_error(&cleaned, raw_yaml, provenance, validator, e)),
-        FileFormat::V1 | FileFormat::Unversioned => {
+        DetectedFileFormat::V2 => {
+            serde_saphyr::from_str_with_options::<RawSemConvSpecV2>(raw_yaml, opts)
+                .map(SemConvSpecV2::from)
+                .map(Versioned::V2)
+                .map_err(|e| better_error(&cleaned, raw_yaml, provenance, validator, e))
+        }
+        DetectedFileFormat::V1 | DetectedFileFormat::Unversioned => {
             serde_saphyr::from_str_with_options::<RawSemConvSpecV1>(raw_yaml, opts)
                 .map(SemConvSpecV1::from)
                 .map(Versioned::V1)
