@@ -154,6 +154,7 @@ async fn test_livecheck_emit_roundtrip() {
         let span = SampleSpan {
             name: "http.server".to_owned(),
             kind: SpanKindSpec::Server,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![],
@@ -265,6 +266,7 @@ async fn test_livecheck_emit_roundtrip() {
         let span = SampleSpan {
             name: "db.query".to_owned(),
             kind: SpanKindSpec::Client,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![],
@@ -287,7 +289,7 @@ async fn test_livecheck_emit_roundtrip() {
             FindingLevel::Improvement,
             Some("span"),
             Some("db.query"),
-            json!({"attribute_key": "db.statement", "deprecation_reason": "Use db.query.text"}),
+            json!({"attribute_key": "db.statement", "deprecated": {"reason": "renamed", "renamed_to": "db.query.text"}}),
         );
         emitter.emit_finding(&finding, &sample_ref, &parent);
     }

@@ -975,6 +975,7 @@ mod tests {
         let span = SampleSpan {
             name: "GET /api/users".to_owned(),
             kind: V1SpanKindSpec::Server,
+            r#type: None,
             status: None,
             attributes: vec![SampleAttribute {
                 name: "http.method".to_owned(),
@@ -1012,6 +1013,7 @@ mod tests {
         let span = SampleSpan {
             name: "process".to_owned(),
             kind: V1SpanKindSpec::Internal,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![SampleSpanEvent {
@@ -1108,6 +1110,7 @@ mod tests {
         acc.add_sample(Sample::Span(SampleSpan {
             name: "ProcessOrder".to_owned(),
             kind: V1SpanKindSpec::Server,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![],
@@ -1330,6 +1333,7 @@ mod tests {
         acc.add_span(SampleSpan {
             name: "HTTP GET".to_owned(),
             kind: V1SpanKindSpec::Client,
+            r#type: None,
             status: None,
             attributes: vec![SampleAttribute {
                 name: "http.url".to_owned(),
@@ -1443,6 +1447,7 @@ mod tests {
         acc.add_span(SampleSpan {
             name: "HandleCheckout".to_owned(),
             kind: V1SpanKindSpec::Server,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![SampleSpanEvent {
@@ -1585,6 +1590,7 @@ mod tests {
         acc.add_span(SampleSpan {
             name: "HandleCheckout".to_owned(),
             kind: V1SpanKindSpec::Server,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![SampleSpanEvent {
