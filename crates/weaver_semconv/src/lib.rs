@@ -842,7 +842,9 @@ impl Hash for YamlValue {
 
 #[cfg(test)]
 mod tests {
-    use crate::{schema_url::SchemaUrl, v1::registry::SemConvRegistry, YamlValue};
+    use crate::{
+        file_format::FileFormat, schema_url::SchemaUrl, v1::registry::SemConvRegistry, YamlValue,
+    };
     use std::{error::Error, vec};
     use weaver_common::diagnostic::DiagnosticMessages;
 
@@ -931,7 +933,7 @@ mod tests {
 
         let missing = crate::Error::MissingManifestFileFormat {
             path: std::path::PathBuf::from(r"data\v2\manifest.yaml"),
-            expected_format: "definition_manifest/2.0".to_owned(),
+            expected_format: FileFormat::DefinitionManifestV2.as_str().to_owned(),
         };
         let missing_json = serde_json::to_value(&missing).unwrap();
         assert_eq!(

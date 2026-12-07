@@ -1425,7 +1425,9 @@ pub(crate) fn v1_definition_manifest_to_v2(
         .map(v1_dependency_to_v2)
         .collect();
     Ok(V2DefinitionRegistryManifest {
-        file_format: crate::v2::manifest::DEFINITION_MANIFEST_FILE_FORMAT.to_owned(),
+        file_format: crate::file_format::FileFormat::DefinitionManifestV2
+            .as_str()
+            .to_owned(),
         schema_url: m.schema_url,
         description: m.description,
         dependencies,
@@ -2557,7 +2559,7 @@ stability: stable
         let v2_def = V2DefinitionRegistryManifest::try_from(v1_def.clone()).unwrap();
         assert_eq!(
             v2_def.file_format,
-            crate::v2::manifest::DEFINITION_MANIFEST_FILE_FORMAT
+            crate::file_format::FileFormat::DefinitionManifestV2.as_str()
         );
         assert_eq!(
             v2_def.schema_url.as_str(),

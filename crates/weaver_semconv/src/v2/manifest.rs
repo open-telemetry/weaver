@@ -10,6 +10,7 @@
 
 use std::vec;
 
+use crate::file_format::FileFormat;
 use crate::schema_url::SchemaUrl;
 use crate::v2::stability::Stability;
 use crate::Error::{
@@ -23,9 +24,6 @@ use crate::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use weaver_common::vdir::VirtualDirectoryPath;
-
-/// The file format version of the definition manifest.
-pub const DEFINITION_MANIFEST_FILE_FORMAT: &str = "definition_manifest/2.0";
 
 /// The file format version of the publication manifest.
 pub const PUBLICATION_MANIFEST_FILE_FORMAT: &str = "manifest/2.0";
@@ -71,7 +69,7 @@ impl DefinitionRegistryManifest {
     #[must_use]
     pub fn from_schema_url(schema_url: SchemaUrl) -> Self {
         Self {
-            file_format: DEFINITION_MANIFEST_FILE_FORMAT.to_owned(),
+            file_format: FileFormat::DefinitionManifestV2.as_str().to_owned(),
             schema_url,
             description: None,
             dependencies: vec![],
@@ -154,7 +152,8 @@ impl RawManifestFields {
         nfes: &mut Vec<Error>,
     ) -> Result<RegistryManifest, Error> {
         let is_publication = self.file_format.as_deref() == Some(PUBLICATION_MANIFEST_FILE_FORMAT);
-        let is_definition = self.file_format.as_deref() == Some(DEFINITION_MANIFEST_FILE_FORMAT);
+        let is_definition =
+            self.file_format.as_deref() == Some(FileFormat::DefinitionManifestV2.as_str());
         let is_empty = self.file_format.is_none();
         let has_legacy_url_fields =
             self.schema_base_url.is_some() || self.semconv_version.is_some();
@@ -210,7 +209,7 @@ impl RawManifestFields {
             if is_empty {
                 nfes.push(MissingManifestFileFormat {
                     path: path.to_path_buf(),
-                    expected_format: DEFINITION_MANIFEST_FILE_FORMAT.to_owned(),
+                    expected_format: FileFormat::DefinitionManifestV2.as_str().to_owned(),
                 });
             }
             let schema_url = self.schema_url.ok_or_else(|| InvalidRegistryManifest {
@@ -232,7 +231,7 @@ impl RawManifestFields {
                     error,
                 })?;
             Ok(RegistryManifest::Definition(DefinitionRegistryManifest {
-                file_format: DEFINITION_MANIFEST_FILE_FORMAT.to_owned(),
+                file_format: FileFormat::DefinitionManifestV2.as_str().to_owned(),
                 schema_url,
                 description: self.description,
                 dependencies,
@@ -243,7 +242,8 @@ impl RawManifestFields {
             Err(InvalidRegistryManifest {
                 path: path.to_path_buf(),
                 error: format!(
-                    "Unknown file_format '{fmt}'. Expected '{DEFINITION_MANIFEST_FILE_FORMAT}' or '{PUBLICATION_MANIFEST_FILE_FORMAT}'."
+                    "Unknown file_format '{fmt}'. Expected '{definition}' or '{PUBLICATION_MANIFEST_FILE_FORMAT}'.",
+                    definition = FileFormat::DefinitionManifestV2.as_str()
                 ),
             })
         }
@@ -726,7 +726,7 @@ dependencies:
     #[test]
     fn test_from_registry_manifest_rejects_unversioned_dependency() {
         let definition = DefinitionRegistryManifest {
-            file_format: DEFINITION_MANIFEST_FILE_FORMAT.to_owned(),
+            file_format: FileFormat::DefinitionManifestV2.as_str().to_owned(),
             schema_url: "https://example.com/schemas/1.0.0".try_into().unwrap(),
             description: None,
             dependencies: vec![Dependency {
