@@ -183,8 +183,7 @@ macro_rules! override_if_set {
 mod tests {
     use super::CliOverrides;
     use crate::effective::EffectiveRegistryConfig;
-    use crate::registry::RegistryConfig;
-    use weaver_common::limits::DEFAULT_MAX_DEPENDENCY_WARNINGS;
+    use crate::registry::{RegistryConfig, DEFAULT_MAX_DEPENDENCY_WARNINGS};
 
     struct DummyOverrides;
 

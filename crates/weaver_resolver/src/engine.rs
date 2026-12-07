@@ -7,7 +7,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use weaver_common::http_auth::HttpAuthResolver;
-use weaver_common::limits::DEFAULT_MAX_DEPENDENCY_WARNINGS;
 use weaver_common::result::WResult;
 use weaver_common::vdir::{VdirLimits, VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_resolved_schema::error::Error as ResolvedSchemaError;
@@ -20,7 +19,7 @@ use weaver_semconv::v2::manifest::Dependency;
 use crate::error::Error;
 use crate::graph;
 use crate::graph::chosen_versions::collect_chosen_versions;
-use crate::graph::loader::{LoadedSemconvRegistry, SourceFormat};
+use crate::graph::loader::{LoadedSemconvRegistry, SourceFormat, DEFAULT_MAX_DEPENDENCY_WARNINGS};
 use crate::{v1, v2};
 
 /// The target output version requested by the caller for schema resolution.

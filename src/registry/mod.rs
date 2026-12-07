@@ -24,9 +24,9 @@ use crate::CmdResult;
 use check::RegistryCheckArgs;
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
 use weaver_common::http_auth::HttpAuthResolver;
-use weaver_common::limits::DependencyWarningLimit;
 use weaver_common::log_warn;
 use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryLoader, VirtualDirectoryPath};
+use weaver_common::CountLimit;
 use weaver_config::{
     CliOverrides, CommandConfig, EffectivePolicyConfig, EffectiveRegistryConfig,
     EffectiveResolveConfig,
@@ -246,7 +246,7 @@ pub struct RegistryArgs {
     /// Maximum number of warnings propagated across dependency loading.
     /// Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
     #[arg(long, value_name = "COUNT")]
-    pub max_dependency_warnings: Option<DependencyWarningLimit>,
+    pub max_dependency_warnings: Option<CountLimit>,
 }
 
 impl RegistryArgs {
@@ -679,7 +679,8 @@ pub(crate) mod tests {
     fn test_cli_parses_max_dependency_warnings_and_layers_over_config() {
         use super::RegistrySubCommand;
         use clap::Parser;
-        use weaver_common::limits::{DependencyWarningLimit, DEFAULT_MAX_DEPENDENCY_WARNINGS};
+        use weaver_common::CountLimit;
+        use weaver_config::DEFAULT_MAX_DEPENDENCY_WARNINGS;
 
         let cli = Cli::try_parse_from([
             "weaver",
@@ -717,7 +718,7 @@ pub(crate) mod tests {
 
         // Config layer: custom integer
         let mut wc = weaver_config::WeaverConfig::default();
-        wc.registry.max_dependency_warnings = Some(DependencyWarningLimit(Some(42)));
+        wc.registry.max_dependency_warnings = Some(CountLimit(Some(42)));
         let cfg_cmd =
             super::load_config(&default_args, Some(&wc)).expect("config load_config succeeds");
         assert_eq!(cfg_cmd.registry.max_dependency_warnings, Some(42));

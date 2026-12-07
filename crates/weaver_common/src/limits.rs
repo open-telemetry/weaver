@@ -13,9 +13,6 @@ use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 /// Default wall-clock duration limit when none is explicitly configured (30 seconds).
 pub const DEFAULT_DURATION_LIMIT: Duration = Duration::from_secs(30);
 
-/// Default maximum number of warnings propagated from dependency loading.
-pub const DEFAULT_MAX_DEPENDENCY_WARNINGS: usize = 10_000;
-
 /// Configurable duration limit (e.g. for policy or evaluation timeouts).
 ///
 /// `None` disables the limit (unlimited). Accepts duration strings
@@ -180,101 +177,28 @@ impl JsonSchema for DurationLimit {
     }
 }
 
-/// Parses a non-negative count limit string (`"unlimited"`, `"none"`, `"0"` -> `None`; positive integer -> `Some(n)`).
-pub(crate) fn parse_count_limit(s: &str, label: &str) -> Result<Option<usize>, String> {
-    let trimmed = s.trim();
-    if trimmed.eq_ignore_ascii_case("unlimited") || trimmed.eq_ignore_ascii_case("none") {
-        return Ok(None);
-    }
-    let count: usize = trimmed.parse().map_err(|_| {
-        format!("invalid {label} '{s}': expected a non-negative integer or 'unlimited'")
-    })?;
-    Ok((count != 0).then_some(count))
-}
-
-fn serialize_count_limit<S: Serializer>(
-    value: Option<usize>,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    match value {
-        Some(count) => match u64::try_from(count) {
-            Ok(v) => serializer.serialize_u64(v),
-            Err(_) => serializer.serialize_str(&count.to_string()),
-        },
-        None => serializer.serialize_str("unlimited"),
-    }
-}
-
-fn deserialize_count_limit<'de, D: Deserializer<'de>>(
-    deserializer: D,
-    label: &'static str,
-) -> Result<Option<usize>, D::Error> {
-    struct CountVisitor {
-        label: &'static str,
-    }
-
-    impl de::Visitor<'_> for CountVisitor {
-        type Value = Option<usize>;
-
-        fn expecting(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-            f.write_str("a non-negative integer or 'unlimited'")
-        }
-
-        fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
-            if v == 0 {
-                return Ok(None);
-            }
-            let count = usize::try_from(v)
-                .map_err(|_| E::custom(format!("{} exceeds usize::MAX", self.label)))?;
-            Ok(Some(count))
-        }
-
-        fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
-            if v < 0 {
-                return Err(E::custom(format!("{} cannot be negative", self.label)));
-            }
-            self.visit_u64(v as u64)
-        }
-
-        fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
-            parse_count_limit(v, self.label).map_err(E::custom)
-        }
-    }
-
-    deserializer.deserialize_any(CountVisitor { label })
-}
-
-fn count_limit_json_schema() -> Schema {
-    json_schema!({
-        "oneOf": [
-            { "type": "integer", "minimum": 0 },
-            { "type": "string", "enum": ["unlimited", "none"] }
-        ]
-    })
-}
-
-/// Configurable cap on warnings propagated across dependency loading.
+/// Configurable non-negative item or operation count limit.
 ///
 /// `None` disables the limit (unlimited). Accepts non-negative integers or
 /// `"unlimited"` / `"none"` / `0` to disable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DependencyWarningLimit(pub Option<usize>);
+pub struct CountLimit(pub Option<usize>);
 
-impl DependencyWarningLimit {
-    /// Returns the dependency warning cap, or `None` when unlimited.
+impl CountLimit {
+    /// Returns the limit count, or `None` when unlimited.
     #[must_use]
     pub const fn as_count(self) -> Option<usize> {
         self.0
     }
-}
 
-impl Default for DependencyWarningLimit {
-    fn default() -> Self {
-        Self(Some(DEFAULT_MAX_DEPENDENCY_WARNINGS))
+    /// Returns `true` when the limit is disabled (unlimited).
+    #[must_use]
+    pub const fn is_unlimited(self) -> bool {
+        self.0.is_none()
     }
 }
 
-impl Display for DependencyWarningLimit {
+impl Display for CountLimit {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self.0 {
             Some(count) => write!(f, "{count}"),
@@ -283,37 +207,85 @@ impl Display for DependencyWarningLimit {
     }
 }
 
-impl FromStr for DependencyWarningLimit {
+impl FromStr for CountLimit {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        parse_count_limit(s, "dependency warning limit").map(Self)
+        let trimmed = s.trim();
+        if trimmed.eq_ignore_ascii_case("unlimited") || trimmed.eq_ignore_ascii_case("none") {
+            return Ok(Self(None));
+        }
+        let count: usize = trimmed.parse().map_err(|_| {
+            format!("invalid count limit '{s}': expected a non-negative integer or 'unlimited'")
+        })?;
+        Ok(Self((count != 0).then_some(count)))
     }
 }
 
-impl Serialize for DependencyWarningLimit {
+impl Serialize for CountLimit {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serialize_count_limit(self.0, serializer)
+        match self.0 {
+            Some(count) => match u64::try_from(count) {
+                Ok(v) => serializer.serialize_u64(v),
+                Err(_) => serializer.serialize_str(&count.to_string()),
+            },
+            None => serializer.serialize_str("unlimited"),
+        }
     }
 }
 
-impl<'de> Deserialize<'de> for DependencyWarningLimit {
+impl<'de> Deserialize<'de> for CountLimit {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserialize_count_limit(deserializer, "dependency warning limit").map(Self)
+        struct CountVisitor;
+
+        impl de::Visitor<'_> for CountVisitor {
+            type Value = CountLimit;
+
+            fn expecting(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a non-negative integer or 'unlimited'")
+            }
+
+            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                if v == 0 {
+                    return Ok(CountLimit(None));
+                }
+                let count =
+                    usize::try_from(v).map_err(|_| E::custom("count limit exceeds usize::MAX"))?;
+                Ok(CountLimit(Some(count)))
+            }
+
+            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                if v < 0 {
+                    return Err(E::custom("count limit cannot be negative"));
+                }
+                self.visit_u64(v as u64)
+            }
+
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                v.parse().map_err(E::custom)
+            }
+        }
+
+        deserializer.deserialize_any(CountVisitor)
     }
 }
 
-impl JsonSchema for DependencyWarningLimit {
+impl JsonSchema for CountLimit {
     fn schema_name() -> Cow<'static, str> {
-        "DependencyWarningLimit".into()
+        "CountLimit".into()
     }
 
     fn schema_id() -> Cow<'static, str> {
-        concat!(module_path!(), "::DependencyWarningLimit").into()
+        concat!(module_path!(), "::CountLimit").into()
     }
 
     fn json_schema(_gen: &mut SchemaGenerator) -> Schema {
-        count_limit_json_schema()
+        json_schema!({
+            "oneOf": [
+                { "type": "integer", "minimum": 0 },
+                { "type": "string", "enum": ["unlimited", "none"] }
+            ]
+        })
     }
 }
 
@@ -451,85 +423,98 @@ mod tests {
     }
 
     #[test]
-    fn test_dependency_warning_limit_parsing_and_serde() {
-        assert_eq!(
-            DependencyWarningLimit::default().as_count(),
-            Some(DEFAULT_MAX_DEPENDENCY_WARNINGS)
-        );
-        assert_eq!(
-            DependencyWarningLimit(Some(42)).to_string(),
-            "42".to_owned()
-        );
-        assert_eq!(
-            DependencyWarningLimit(None).to_string(),
-            "unlimited".to_owned()
-        );
+    fn count_limit_accessors_parsing_and_formatting() {
+        let bounded = CountLimit(Some(42));
+        assert_eq!(bounded.as_count(), Some(42));
+        assert!(!bounded.is_unlimited());
+        assert_eq!(bounded.to_string(), "42");
+
+        let unlimited = CountLimit(None);
+        assert_eq!(unlimited.as_count(), None);
+        assert!(unlimited.is_unlimited());
+        assert_eq!(unlimited.to_string(), "unlimited");
 
         assert_eq!(
-            "25000"
-                .parse::<DependencyWarningLimit>()
-                .unwrap()
-                .as_count(),
+            "25000".parse::<CountLimit>().unwrap().as_count(),
             Some(25_000)
         );
-        assert_eq!(
-            "0".parse::<DependencyWarningLimit>().unwrap().as_count(),
-            None
-        );
-        assert_eq!(
-            "unlimited"
-                .parse::<DependencyWarningLimit>()
-                .unwrap()
-                .as_count(),
-            None
-        );
-        assert_eq!(
-            "UnLiMiTeD"
-                .parse::<DependencyWarningLimit>()
-                .unwrap()
-                .as_count(),
-            None
-        );
-        assert_eq!(
-            "NONE".parse::<DependencyWarningLimit>().unwrap().as_count(),
-            None
-        );
-        assert!("abc".parse::<DependencyWarningLimit>().is_err());
-        assert!("-1".parse::<DependencyWarningLimit>().is_err());
+        assert_eq!(" 100 ".parse::<CountLimit>().unwrap().as_count(), Some(100));
+        for raw in ["0", "unlimited", "UnLiMiTeD", "none", "NONE", " none "] {
+            assert_eq!(
+                raw.parse::<CountLimit>().unwrap().as_count(),
+                None,
+                "expected None for {raw}"
+            );
+        }
 
+        for bad in ["", "abc", "-1", "999999999999999999999999999"] {
+            assert!(
+                bad.parse::<CountLimit>().is_err(),
+                "expected error for {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn count_limit_serde_and_json_schema() {
         assert_eq!(
-            serde_json::to_value(DependencyWarningLimit(Some(42))).unwrap(),
+            serde_json::to_value(CountLimit(Some(42))).unwrap(),
             serde_json::json!(42)
         );
         assert_eq!(
-            serde_json::to_value(DependencyWarningLimit(None)).unwrap(),
+            serde_json::to_value(CountLimit(None)).unwrap(),
             serde_json::json!("unlimited")
         );
 
-        let from_int: DependencyWarningLimit = serde_json::from_str("42").unwrap();
-        assert_eq!(from_int.as_count(), Some(42));
-        let from_zero: DependencyWarningLimit = serde_json::from_str("0").unwrap();
-        assert_eq!(from_zero.as_count(), None);
-        let from_str_unlimited: DependencyWarningLimit =
-            serde_json::from_str("\"unlimited\"").unwrap();
-        assert_eq!(from_str_unlimited.as_count(), None);
-        let from_str_none: DependencyWarningLimit = serde_json::from_str("\"none\"").unwrap();
-        assert_eq!(from_str_none.as_count(), None);
+        assert_eq!(
+            serde_json::from_str::<CountLimit>("42").unwrap(),
+            CountLimit(Some(42))
+        );
+        assert_eq!(
+            serde_json::from_str::<CountLimit>("0").unwrap(),
+            CountLimit(None)
+        );
+        assert_eq!(
+            serde_json::from_str::<CountLimit>("\"unlimited\"").unwrap(),
+            CountLimit(None)
+        );
+        assert_eq!(
+            serde_json::from_str::<CountLimit>("\"none\"").unwrap(),
+            CountLimit(None)
+        );
+        assert_eq!(
+            CountLimit::deserialize(7_i64.into_deserializer())
+                .map_err(|e: serde_json::Error| e)
+                .unwrap(),
+            CountLimit(Some(7))
+        );
+        assert_eq!(
+            CountLimit::deserialize(0_i64.into_deserializer())
+                .map_err(|e: serde_json::Error| e)
+                .unwrap(),
+            CountLimit(None)
+        );
+        assert!(CountLimit::deserialize((-1_i64).into_deserializer())
+            .map_err(|e: serde_json::Error| e)
+            .is_err());
 
-        assert!(serde_json::from_str::<DependencyWarningLimit>("-1").is_err());
-        assert!(serde_json::from_str::<DependencyWarningLimit>("true").is_err());
-        assert!(serde_json::from_str::<DependencyWarningLimit>("null").is_err());
+        for bad in ["-1", "true", "null", "\"bad\""] {
+            assert!(
+                serde_json::from_str::<CountLimit>(bad).is_err(),
+                "expected deserialize error for {bad}"
+            );
+        }
 
-        let schema = schemars::schema_for!(DependencyWarningLimit);
+        assert_eq!(CountLimit::schema_name(), "CountLimit");
+        assert!(CountLimit::schema_id().ends_with("::CountLimit"));
+        let schema = schemars::schema_for!(CountLimit);
         let schema_json = serde_json::to_value(&schema).unwrap();
         assert_eq!(
-            schema_json["oneOf"][1]["enum"],
-            serde_json::json!(["unlimited", "none"])
+            schema_json["oneOf"],
+            serde_json::json!([
+                { "type": "integer", "minimum": 0 },
+                { "type": "string", "enum": ["unlimited", "none"] }
+            ])
         );
-        assert_eq!(
-            DependencyWarningLimit::schema_name(),
-            "DependencyWarningLimit"
-        );
-        assert!(DependencyWarningLimit::schema_id().ends_with("::DependencyWarningLimit"));
     }
 }

@@ -14,8 +14,6 @@ use std::fs::File;
 use std::io::BufReader;
 use std::sync::Arc;
 use walkdir::{DirEntry, WalkDir};
-#[cfg(test)]
-use weaver_common::limits::DEFAULT_MAX_DEPENDENCY_WARNINGS;
 use weaver_common::result::WResult;
 use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema as V1Schema;
@@ -31,6 +29,9 @@ use crate::{Error, WeaverResolvedSchema};
 
 /// Maximum allowed depth for registry dependency chains.
 const MAX_DEPENDENCY_DEPTH: u32 = 10;
+
+/// Default maximum number of warnings propagated from dependency loading.
+pub const DEFAULT_MAX_DEPENDENCY_WARNINGS: usize = 10_000;
 
 /// Memoized load entry storing a shared loaded registry subtree and its non-fatal warnings.
 type LoadedCache = HashMap<SchemaUrl, (Arc<LoadedSemconvRegistry>, Vec<Error>)>;

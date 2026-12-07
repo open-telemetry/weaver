@@ -12,9 +12,11 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use weaver_checker::{Error as CheckerError, FindingMatcher};
-use weaver_common::limits::DependencyWarningLimit;
 use weaver_common::vdir::{ArchiveFileLimit, ByteSizeLimit};
-use weaver_common::DurationLimit;
+use weaver_common::{CountLimit, DurationLimit};
+
+/// Default maximum number of warnings propagated from dependency loading.
+pub const DEFAULT_MAX_DEPENDENCY_WARNINGS: usize = 10_000;
 
 /// Virtual directory download and archive extraction limits (`[vdir]` in `.weaver.toml`).
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq, JsonSchema)]
@@ -47,7 +49,7 @@ pub struct RegistryConfig {
     /// Maximum number of warnings propagated across dependency loading.
     /// Accepts a positive integer or `"unlimited"` / `"none"` / `0` to disable.
     /// Defaults to `10000`.
-    pub max_dependency_warnings: Option<DependencyWarningLimit>,
+    pub max_dependency_warnings: Option<CountLimit>,
 }
 
 /// Policy configuration — which policy files to check against.

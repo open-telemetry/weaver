@@ -23,7 +23,9 @@ pub use crate::engine::{
 pub use crate::error::Error;
 #[cfg(test)]
 pub(crate) use crate::graph::chosen_versions::SchemaLookupContext;
-pub use crate::graph::loader::{LoadedSemconvRegistry, SourceFormat};
+pub use crate::graph::loader::{
+    LoadedSemconvRegistry, SourceFormat, DEFAULT_MAX_DEPENDENCY_WARNINGS,
+};
 
 #[cfg(test)]
 pub(crate) use crate::v1::dependency::ResolvedDependency;

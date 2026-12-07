@@ -438,7 +438,7 @@
           "description": "Maximum number of warnings propagated across dependency loading.\nAccepts a positive integer or `\"unlimited\"` / `\"none\"` / `0` to disable.\nDefaults to `10000`.",
           "anyOf": [
             {
-              "$ref": "#/$defs/DependencyWarningLimit"
+              "$ref": "#/$defs/CountLimit"
             },
             {
               "type": "null"
@@ -658,7 +658,7 @@
         }
       ]
     },
-    "DependencyWarningLimit": {
+    "CountLimit": {
       "oneOf": [
         {
           "type": "integer",
