@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! OpenTelemetry Schema Definitions
-//! Please refer to the [OpenTelemetry Schema OTEP](https://github.com/open-telemetry/oteps/blob/main/text/0152-telemetry-schemas.md)
+//! Please refer to the [OpenTelemetry Schema OTEP](https://github.com/open-telemetry/opentelemetry-specification/blob/main/oteps/0152-telemetry-schemas.md)
 //! for more information.
 
 use crate::Error::{InvalidTelemetrySchema, TelemetrySchemaNotFound};
@@ -49,7 +49,7 @@ pub struct TelemetrySchema {
     /// version number ordering rules.
     /// This section is described in more details in the OTEP 0152 and in a dedicated
     /// section below.
-    /// <https://github.com/open-telemetry/oteps/blob/main/text/0152-telemetry-schemas.md>
+    /// <https://github.com/open-telemetry/opentelemetry-specification/blob/main/oteps/0152-telemetry-schemas.md>
     #[serde(skip_serializing_if = "Option::is_none")]
     pub versions: Option<Versions>,
 }
