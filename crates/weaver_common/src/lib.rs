@@ -18,7 +18,6 @@ use crate::diagnostic::{DiagnosticMessage, DiagnosticMessages};
 use crate::error::{format_errors, WeaverError};
 use crate::Error::CompoundError;
 use miette::Diagnostic;
-use paris::formatter::colorize_string;
 use serde::{Serialize, Serializer};
 use std::io::Write;
 use std::path::Path;
@@ -276,7 +275,7 @@ impl log::Log for MemLog {
 
 /// Adds some success flare to text
 pub fn success_flare<T: std::fmt::Display>(message: T) -> String {
-    colorize_string(format!("<green><tick></> {message}"))
+    format!("\x1b[32m✔\x1b[0m {message}")
 }
 /// Logs a success message as info
 pub fn log_success<T: std::fmt::Display>(message: T) {
@@ -285,7 +284,7 @@ pub fn log_success<T: std::fmt::Display>(message: T) {
 
 /// Adds some error flare to text
 pub fn error_flare<T: std::fmt::Display>(message: T) -> String {
-    colorize_string(format!("<red><cross></> {message}"))
+    format!("\x1b[31m✖\x1b[0m {message}")
 }
 /// Logs an error message as error
 pub fn log_error<T: std::fmt::Display>(message: T) {
@@ -294,7 +293,7 @@ pub fn log_error<T: std::fmt::Display>(message: T) {
 
 /// Adds some info flare to text
 pub fn info_flare<T: std::fmt::Display>(message: T) -> String {
-    colorize_string(format!("<cyan><info></> {message}"))
+    format!("\x1b[36mℹ\x1b[0m {message}")
 }
 /// Logs an info message as info
 pub fn log_info<T: std::fmt::Display>(message: T) {
@@ -303,7 +302,7 @@ pub fn log_info<T: std::fmt::Display>(message: T) {
 
 /// Adds some warning flare to text
 pub fn warn_flare<T: std::fmt::Display>(message: T) -> String {
-    colorize_string(format!("<yellow><warn></> {message}"))
+    format!("\x1b[33m⚠\x1b[0m {message}")
 }
 /// Logs a warning message as warn
 pub fn log_warn<T: std::fmt::Display>(message: T) {
@@ -380,6 +379,19 @@ pub fn serialize_normalized_path<S: Serializer>(
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     serializer.serialize_str(&normalize_path_separators(path))
+}
+
+#[cfg(test)]
+mod flare_tests {
+    use super::*;
+
+    #[test]
+    fn test_flare_output() {
+        assert_eq!(success_flare("ok"), "\x1b[32m✔\x1b[0m ok");
+        assert_eq!(error_flare("bad"), "\x1b[31m✖\x1b[0m bad");
+        assert_eq!(info_flare("note"), "\x1b[36mℹ\x1b[0m note");
+        assert_eq!(warn_flare("careful"), "\x1b[33m⚠\x1b[0m careful");
+    }
 }
 
 #[cfg(test)]

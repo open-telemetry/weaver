@@ -2769,6 +2769,54 @@ mod tests {
         );
     }
 
+    /// Every entry is opened before the sub-folder filter runs, so an unsupported
+    /// compression method anywhere in the archive breaks loading any sub-folder.
+    #[test]
+    fn test_zip_sub_folder_with_mixed_compression_methods() {
+        use std::fs::File;
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+        use zip::{CompressionMethod, ZipWriter};
+
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let archive_path = tmp_dir.path().join("bundle.zip");
+        {
+            let file = File::create(&archive_path).unwrap();
+            let mut writer = ZipWriter::new(file);
+            let deflated =
+                SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+            writer.start_file("root/model/a.yaml", deflated).unwrap();
+            writer.write_all(b"k: v\n").unwrap();
+            for (name, method) in [
+                ("root/docs/bzip2.md", CompressionMethod::Bzip2),
+                ("root/docs/xz.md", CompressionMethod::Xz),
+                ("root/docs/zstd.md", CompressionMethod::Zstd),
+            ] {
+                writer
+                    .start_file(
+                        name,
+                        SimpleFileOptions::default().compression_method(method),
+                    )
+                    .unwrap();
+                writer.write_all(b"# doc\n").unwrap();
+            }
+            _ = writer.finish().unwrap();
+        }
+
+        let out = tempfile::tempdir().unwrap();
+        VirtualDirectoryLoader::unpack_zip_with_limits(
+            "bundle.zip",
+            File::open(&archive_path).unwrap(),
+            out.path(),
+            Some(&"model".to_owned()),
+            None,
+            None,
+        )
+        .expect("sub-folder should load despite other compression methods in the archive");
+        assert!(out.path().join("a.yaml").exists());
+        assert!(!out.path().join("bzip2.md").exists());
+    }
+
     #[test]
     fn test_tar_gz_enforces_uncompressed_byte_limit() {
         use crate::Error::InvalidRegistryArchive;
