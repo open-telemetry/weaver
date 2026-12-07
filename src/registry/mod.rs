@@ -305,12 +305,23 @@ pub struct PolicyArgs {
     /// [default: false]
     #[arg(long, num_args = 0..=1, default_missing_value = "true", require_equals = true)]
     pub display_policy_coverage: Option<bool>,
+
+    /// Maximum wall-clock execution duration for Rego policy evaluation.
+    /// Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds,
+    /// or `unlimited` / `0` to disable. [default: 30s]
+    #[arg(long, value_name = "DURATION")]
+    pub policy_timeout: Option<weaver_common::DurationLimit>,
 }
 
 impl PolicyArgs {
     /// Field names to list in `excluded_args()` for any command that
     /// flattens `PolicyArgs`.
-    pub const EXCLUDED_ARGS: &[&str] = &["policy", "skip_policies", "display_policy_coverage"];
+    pub const EXCLUDED_ARGS: &[&str] = &[
+        "policy",
+        "skip_policies",
+        "display_policy_coverage",
+        "policy_timeout",
+    ];
 
     /// Apply CLI overrides (layer 3) onto an effective policy config.
     pub fn apply_to(&self, effective: &mut EffectivePolicyConfig) {
@@ -322,6 +333,9 @@ impl PolicyArgs {
         }
         if let Some(v) = self.display_policy_coverage {
             effective.display_policy_coverage = v;
+        }
+        if let Some(timeout) = self.policy_timeout {
+            effective.timeout = timeout;
         }
     }
 }
@@ -710,5 +724,54 @@ max_yaml_file_size = "16MiB"
             effective_unlimited.registry.max_yaml_file_size.as_bytes(),
             None
         );
+    }
+
+    #[test]
+    fn policy_timeout_config_and_cli_override() {
+        use crate::registry::RegistryCommand;
+        use clap::Parser;
+        use std::time::Duration;
+
+        let temp_cfg = tempfile::NamedTempFile::new().expect("temp config file");
+        std::fs::write(
+            temp_cfg.path(),
+            r#"
+[policy]
+timeout = "2m"
+"#,
+        )
+        .expect("write temp config");
+        let wc = weaver_config::load(temp_cfg.path()).expect("load config");
+
+        let cli = Cli::try_parse_from(["weaver", "registry", "check"]).expect("parse check");
+        let Some(crate::cli::Commands::Registry(RegistryCommand {
+            command: crate::registry::RegistrySubCommand::Check(args),
+        })) = cli.command
+        else {
+            panic!("expected registry check");
+        };
+        let effective = crate::registry::load_config(&args, Some(&wc)).expect("load effective");
+        assert_eq!(
+            effective.policy.timeout.as_duration(),
+            Some(Duration::from_secs(120))
+        );
+
+        let cli_unlimited = Cli::try_parse_from([
+            "weaver",
+            "registry",
+            "check",
+            "--policy-timeout",
+            "unlimited",
+        ])
+        .expect("parse unlimited check");
+        let Some(crate::cli::Commands::Registry(RegistryCommand {
+            command: crate::registry::RegistrySubCommand::Check(args_unlimited),
+        })) = cli_unlimited.command
+        else {
+            panic!("expected registry check");
+        };
+        let effective_unlimited =
+            crate::registry::load_config(&args_unlimited, Some(&wc)).expect("load unlimited");
+        assert_eq!(effective_unlimited.policy.timeout.as_duration(), None);
     }
 }
