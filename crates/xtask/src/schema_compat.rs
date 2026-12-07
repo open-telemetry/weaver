@@ -22,13 +22,13 @@ const CHECKS: &[(&str, &str, &str, &str)] = &[
         "publication-manifest-v2",
         "schemas/publication-manifest.v2.json",
         "PublicationManifestV2",
-        "PUBLICATION_MANIFEST_FILE_FORMAT (weaver_semconv)",
+        "FileFormat::PublicationManifestV2 (weaver_semconv)",
     ),
     (
         "definition-manifest-v2",
         "schemas/definition-manifest.v2.json",
         "DefinitionManifestV2",
-        "DEFINITION_MANIFEST_FILE_FORMAT (weaver_semconv)",
+        "FileFormat::DefinitionManifestV2 (weaver_semconv)",
     ),
     (
         "semconv-definition-v2",
@@ -40,7 +40,7 @@ const CHECKS: &[(&str, &str, &str, &str)] = &[
         "resolved-registry-v2",
         "schemas/semconv.resolved.v2.json",
         "ResolvedRegistryV2",
-        "V2_RESOLVED_FILE_FORMAT (weaver_resolved_schema)",
+        "FileFormat::ResolvedRegistryV2 (weaver_semconv)",
     ),
     (
         "materialized-registry-v2",

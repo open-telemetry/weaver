@@ -20,7 +20,8 @@ use weaver_resolved_schema::v2::registry::Registry as V2Registry;
 use weaver_resolved_schema::v2::span::{
     LinkAttributeRef, Span as V2Span, SpanAttributeRef, SpanLink, SpanRefinement,
 };
-use weaver_resolved_schema::v2::{ResolvedTelemetrySchema as V2Schema, V2_RESOLVED_FILE_FORMAT};
+use weaver_resolved_schema::v2::ResolvedTelemetrySchema as V2Schema;
+use weaver_semconv::file_format::FileFormat;
 use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::v2::attribute::RequirementLevel;
 use weaver_semconv::v2::signal_id::SignalId;
@@ -327,7 +328,7 @@ pub(crate) fn schema(
     };
 
     V2Schema {
-        file_format: V2_RESOLVED_FILE_FORMAT.to_owned(),
+        file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
         schema_url,
         attribute_catalog: cat.into_attributes(),
         registry,

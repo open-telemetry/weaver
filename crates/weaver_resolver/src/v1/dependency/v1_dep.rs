@@ -137,11 +137,12 @@ pub(crate) fn example_v1_schema() -> V1Schema {
     use weaver_resolved_schema::v1::attribute::{Attribute, AttributeRef};
     use weaver_resolved_schema::v1::catalog::Catalog;
     use weaver_resolved_schema::v1::registry::{Group, Registry};
+    use weaver_semconv::file_format::FileFormat;
     use weaver_semconv::v1::attribute::{AttributeType, PrimitiveOrArrayTypeSpec};
     use weaver_semconv::v1::group::SpanKindSpec;
 
     V1Schema {
-        file_format: "resolved/1.0.0".to_owned(),
+        file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
         schema_url: "http://test/schemas/1.0.0".to_owned(),
         registry_id: "test-registry".to_owned(),
         registry: Registry {
