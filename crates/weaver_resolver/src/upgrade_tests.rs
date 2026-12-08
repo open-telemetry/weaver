@@ -3,13 +3,13 @@
 //! Unit tests for checked dependency version upgrades.
 
 use lru::LruCache;
-use weaver_semconv::file_format::FileFormat;
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use weaver_resolved_schema::v1::attribute::Attribute;
 use weaver_resolved_schema::v1::registry::{Group, Registry};
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema;
+use weaver_semconv::file_format::FileFormat;
 use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::v1::attribute::{AttributeType, PrimitiveOrArrayTypeSpec};
 use weaver_semconv::v1::group::GroupType;

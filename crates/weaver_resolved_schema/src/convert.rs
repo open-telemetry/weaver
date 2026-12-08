@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use weaver_semconv::file_format::FileFormat;
 use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::v1::group::GroupType;
 use weaver_semconv::v2::{signal_id::SignalId, span::SpanName, CommonFields};
@@ -14,7 +15,6 @@ use crate::v1::{
     registry::{Group as V1Group, Registry as V1Registry},
     ResolvedTelemetrySchema as V1ResolvedSchema,
 };
-use crate::v2::V2_RESOLVED_FILE_FORMAT;
 use crate::v2::{
     attribute::{Attribute as V2Attribute, AttributeRef as V2AttributeRef},
     attribute_group::{self, AttributeGroup as V2AttributeGroup},
@@ -99,7 +99,7 @@ impl TryFrom<V1ResolvedSchema> for V2ResolvedSchema {
                 })?;
 
         Ok(V2ResolvedSchema {
-            file_format: V2_RESOLVED_FILE_FORMAT.to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url,
             attribute_catalog,
             registry,
@@ -803,7 +803,6 @@ mod tests {
     use crate::v1::attribute::Attribute as V1Attribute;
     use crate::v1::registry::Group as V1Group;
     use crate::v2::attribute::AttributeRef;
-    use weaver_semconv::file_format::FileFormat;
     use weaver_semconv::provenance::Provenance;
     use weaver_semconv::v1::group::InstrumentSpec as V1InstrumentSpec;
     use weaver_semconv::v1::group::{LinkAttributeRef as V1LinkAttributeRef, SpanLink};
@@ -1170,7 +1169,10 @@ mod tests {
         let v2_schema: Result<V2ResolvedSchema, _> = v1_schema.try_into();
         assert!(v2_schema.is_ok());
         let v2_schema = v2_schema.unwrap();
-        assert_eq!(v2_schema.file_format, V2_RESOLVED_FILE_FORMAT);
+        assert_eq!(
+            v2_schema.file_format,
+            FileFormat::ResolvedRegistryV2.as_str()
+        );
         assert_eq!(
             v2_schema.schema_url,
             "http://test/schemas/1.0.0".try_into().unwrap()

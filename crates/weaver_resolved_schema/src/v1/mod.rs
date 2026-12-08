@@ -6,9 +6,9 @@
 //! external references to other schemas or semantic conventions.
 
 use serde::Serialize;
-use weaver_semconv::file_format::FileFormat;
 use std::collections::{BTreeSet, HashMap};
 use weaver_semconv::deprecated::Deprecated;
+use weaver_semconv::file_format::FileFormat;
 use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::v1::group::GroupType;
 use weaver_semconv::v1::manifest::RegistryManifest;

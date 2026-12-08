@@ -4,7 +4,7 @@
 //! with the schemas published in the latest GitHub release.
 //!
 //! A removed property path is a breaking change; an added path requires a minor version
-//! bump in both `FileFormat::PublicationManifestV2` and `V2_RESOLVED_FILE_FORMAT`.
+//! bump in both `FileFormat::PublicationManifestV2` and `FileFormat::ResolvedRegistryV2`.
 
 use anyhow::{bail, Context};
 use assert_cmd::Command;
@@ -261,7 +261,7 @@ pub fn run() -> anyhow::Result<()> {
     let mut msg = format!(
         "\nSchema compatibility check failed against {tag}.\n\
          To fix: bump the minor version in FileFormat::PublicationManifestV2 \
-         (weaver_semconv) and V2_RESOLVED_FILE_FORMAT (weaver_resolved_schema) \
+         and FileFormat::ResolvedRegistryV2 (both in weaver_semconv) \
          when adding fields, or bump the major version for removals.\n\n"
     );
     for (name, (baseline_fmt, current_fmt, removed, added)) in &failures {

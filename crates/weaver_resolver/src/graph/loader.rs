@@ -1316,7 +1316,7 @@ mod tests {
 
         let resolved_v2 = LoadedSemconvRegistry::ResolvedV2 {
             schema: V2Schema {
-                file_format: "resolved/2.0".to_owned(),
+                file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
                 schema_url: "http://example.com/v2".try_into().unwrap(),
                 registry: weaver_resolved_schema::v2::registry::Registry {
                     attributes: vec![],
@@ -1385,7 +1385,7 @@ mod tests {
     #[test]
     fn test_load_resolved_repository_oob_attribute_ref_is_fatal() {
         let schema_with_oob_ref = V2Schema {
-            file_format: "resolved/2.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "https://example.com/v2".try_into().unwrap(),
             registry: weaver_resolved_schema::v2::registry::Registry {
                 attributes: vec![weaver_resolved_schema::v2::attribute::AttributeRef(999)],

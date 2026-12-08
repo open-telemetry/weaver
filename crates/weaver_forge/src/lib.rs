@@ -937,7 +937,7 @@ mod tests {
     use weaver_diff::diff_dir;
     use weaver_resolver::{DefaultSchemaVisitor, WeaverResolver, WeaverResolverConfig};
     use weaver_semconv::file_format::FileFormat;
-use weaver_semconv::registry_repo::RegistryRepo;
+    use weaver_semconv::registry_repo::RegistryRepo;
     use weaver_semconv::schema_url::SchemaUrl;
 
     use crate::config::{
@@ -2141,7 +2141,7 @@ use weaver_semconv::registry_repo::RegistryRepo;
     ) {
         use std::collections::BTreeSet;
         use weaver_resolved_schema::v2::{self, refinements, ResolvedTelemetrySchema};
-        
+
         let dep_url: SchemaUrl = "https://example.com/dep-v1".try_into().unwrap();
         let v1_schema = weaver_resolved_schema::v1::ResolvedTelemetrySchema {
             file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),

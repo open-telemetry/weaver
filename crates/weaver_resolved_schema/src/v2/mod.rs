@@ -26,9 +26,6 @@ pub mod registry;
 pub mod span;
 pub mod stats;
 
-/// Version string denoting V2 resolved schema.
-pub const V2_RESOLVED_FILE_FORMAT: &str = "resolved/2.0";
-
 /// A Resolved Telemetry Schema.
 /// A Resolved Telemetry Schema is self-contained and doesn't contain any
 /// external references to other schemas or semantic conventions.
@@ -193,6 +190,7 @@ mod tests {
     use crate::v2::entity::Entity;
     use crate::v2::event::Event;
     use crate::v2::metric::Metric;
+    use weaver_semconv::file_format::FileFormat;
     use weaver_semconv::v2::stability::Stability;
 
     #[test]
@@ -675,7 +673,7 @@ mod tests {
         ];
 
         let schema = ResolvedTelemetrySchema {
-            file_format: V2_RESOLVED_FILE_FORMAT.to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "http://test/schemas/1.0"
                 .try_into()
                 .expect("Should be valid schema url"),
@@ -1087,7 +1085,7 @@ mod tests {
 
     fn empty_v2_schema() -> ResolvedTelemetrySchema {
         ResolvedTelemetrySchema {
-            file_format: V2_RESOLVED_FILE_FORMAT.to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "http://test/schemas/1.0"
                 .try_into()
                 .expect("Should be valid schema url"),

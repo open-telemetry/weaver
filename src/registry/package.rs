@@ -227,7 +227,7 @@ mod tests {
             serde_saphyr::from_str(&resolved_content).expect("resolved.yaml is not valid YAML");
         assert_eq!(
             resolved["file_format"].as_str(),
-            Some("resolved/2.0"),
+            Some(FileFormat::ResolvedRegistryV2.as_str()),
             "resolved.yaml does not contain the expected v2 resolved schema file_format"
         );
 

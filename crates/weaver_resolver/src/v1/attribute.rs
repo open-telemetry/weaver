@@ -653,7 +653,7 @@ impl AttributeLookup for V2Schema {
 mod tests {
     use super::*;
     use weaver_semconv::file_format::FileFormat;
-use weaver_semconv::v1::attribute::BasicRequirementLevelSpec::{Recommended, Required};
+    use weaver_semconv::v1::attribute::BasicRequirementLevelSpec::{Recommended, Required};
     use weaver_semconv::v1::attribute::{
         AttributeType, PrimitiveOrArrayTypeSpec, RequirementLevel,
     };
@@ -797,7 +797,7 @@ use weaver_semconv::v1::attribute::BasicRequirementLevelSpec::{Recommended, Requ
         };
 
         let schema1 = V2Schema {
-            file_format: "resolved/2.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "http://test/schema/1.0.0".try_into().unwrap(),
             attribute_catalog: vec![attr1.clone()],
             registry: weaver_resolved_schema::v2::registry::Registry {
@@ -818,7 +818,7 @@ use weaver_semconv::v1::attribute::BasicRequirementLevelSpec::{Recommended, Requ
         };
 
         let schema2 = V2Schema {
-            file_format: "resolved/2.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "http://test/schema/2.0.0".try_into().unwrap(),
             attribute_catalog: vec![attr1.clone()],
             registry: weaver_resolved_schema::v2::registry::Registry {
@@ -918,7 +918,7 @@ use weaver_semconv::v1::attribute::BasicRequirementLevelSpec::{Recommended, Requ
         };
 
         let schema_v2 = V2Schema {
-            file_format: "resolved/2.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "http://test/schema/2.0.0".try_into().unwrap(),
             attribute_catalog: vec![attr_v2],
             registry: weaver_resolved_schema::v2::registry::Registry {
@@ -987,7 +987,7 @@ use weaver_semconv::v1::attribute::BasicRequirementLevelSpec::{Recommended, Requ
             provenance: Default::default(),
         };
         V2Schema {
-            file_format: "resolved/2.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: url.try_into().expect("valid url"),
             attribute_catalog: vec![attr],
             registry: weaver_resolved_schema::v2::registry::Registry {

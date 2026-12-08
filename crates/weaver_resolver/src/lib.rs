@@ -54,10 +54,10 @@ pub(crate) use weaver_semconv::schema_url::SchemaUrl;
 mod tests {
     use super::*;
     use lru::LruCache;
-use weaver_semconv::file_format::FileFormat;
     use std::collections::{BTreeMap, HashMap, HashSet};
     use std::num::NonZeroUsize;
     use weaver_common::vdir::VirtualDirectoryPath;
+    use weaver_semconv::file_format::FileFormat;
     use weaver_semconv::v1::attribute::{BasicRequirementLevelSpec, RequirementLevel};
     use weaver_semconv::v1::group::GroupType;
     #[test]
