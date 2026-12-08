@@ -3032,7 +3032,7 @@ mod tests {
         };
 
         let v1_schema = V1ResolvedSchema {
-            file_format: "1.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
             schema_url: "https://opentelemetry.io/schemas/1.0.0".to_owned(),
             registry_id: "test".to_owned(),
             registry,

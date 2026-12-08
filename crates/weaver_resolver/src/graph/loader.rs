@@ -1292,7 +1292,7 @@ mod tests {
 
         let resolved_v1 = LoadedSemconvRegistry::Resolved {
             schema: V1Schema {
-                file_format: "resolved/1.0.0".to_owned(),
+                file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
                 schema_url: "http://example.com/v1".to_owned(),
                 registry_id: "example".to_owned(),
                 registry: weaver_resolved_schema::v1::registry::Registry {

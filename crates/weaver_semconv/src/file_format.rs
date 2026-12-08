@@ -4,7 +4,7 @@
 
 /// Supported weaver file formats
 pub enum FileFormat {
-    /// v1 semantic confention definition file (`definition/1`)
+    /// v1 semantic convention definition file (`definition/1`)
     DefinitionV1,
     /// v2 semantic convention definition file (`definition/2`)
     DefinitionV2,
