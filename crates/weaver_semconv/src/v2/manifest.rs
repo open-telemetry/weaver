@@ -34,7 +34,7 @@ use weaver_common::vdir::VirtualDirectoryPath;
 pub struct DefinitionRegistryManifest {
     /// The file format version of this definition manifest.
     /// Always `"definition_manifest/2.0"` in this version.
-    #[schemars(extend("const" = "definition_manifest/2.0"))]
+    #[schemars(extend("const" = FileFormat::DefinitionManifestV2.as_str()))]
     pub file_format: String,
 
     /// The schema URL for this registry.
@@ -350,7 +350,7 @@ impl RegistryManifest {
 pub struct PublicationRegistryManifest {
     /// The file format version of this publication manifest.
     /// Always `"manifest/2.0"` in this version.
-    #[schemars(extend("const" = "manifest/2.0"))]
+    #[schemars(extend("const" = FileFormat::PublicationManifestV2.as_str()))]
     pub file_format: String,
 
     /// The schema URL for this registry.

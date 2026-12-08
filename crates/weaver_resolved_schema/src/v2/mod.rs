@@ -6,7 +6,9 @@ use std::collections::{BTreeSet, HashMap};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use weaver_semconv::{schema_url::SchemaUrl, v2::deprecated::Deprecated, v2::CommonFields};
+use weaver_semconv::{
+    file_format::FileFormat, schema_url::SchemaUrl, v2::deprecated::Deprecated, v2::CommonFields,
+};
 use weaver_version::v2::{RegistryChanges, SchemaChanges, SchemaItemChange};
 
 use crate::v2::{
@@ -35,7 +37,7 @@ pub mod stats;
 pub struct ResolvedTelemetrySchema {
     /// Version of the file structure.
     /// Always `"resolved/2.0"` in this version.
-    #[schemars(extend("const" = "resolved/2.0"))]
+    #[schemars(extend("const" = FileFormat::ResolvedRegistryV2.as_str()))]
     pub file_format: String,
     /// Schema URL that this file is published at.
     pub schema_url: SchemaUrl,
@@ -190,7 +192,6 @@ mod tests {
     use crate::v2::entity::Entity;
     use crate::v2::event::Event;
     use crate::v2::metric::Metric;
-    use weaver_semconv::file_format::FileFormat;
     use weaver_semconv::v2::stability::Stability;
 
     #[test]

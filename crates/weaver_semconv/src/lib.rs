@@ -2,6 +2,7 @@
 
 #![doc = include_str!("../README.md")]
 
+use crate::file_format::FileFormat;
 use crate::Error::CompoundError;
 use miette::{Diagnostic, NamedSource, SourceSpan};
 use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
@@ -494,7 +495,10 @@ pub enum Error {
     },
 
     /// This indicates the deprecated 'version' field is being used instead of 'file_format'.
-    #[error("The 'version' field is deprecated and will be removed in a future version. Please use 'file_format: definition/2' instead: {provenance}")]
+    #[error(
+        "The 'version' field is deprecated and will be removed in a future version. Please use 'file_format: {v2}' instead: {provenance}",
+        v2 = FileFormat::DefinitionV2.as_str(),
+    )]
     #[diagnostic(severity(Warning))]
     DeprecatedVersionField {
         /// The source using the deprecated field.
@@ -502,7 +506,11 @@ pub enum Error {
     },
 
     /// This indicates the file format (version) used is not yet stable.
-    #[error("Invalid file format: `{field_key}: {field_value}`. Expected 'file_format: definition/1' or 'file_format: definition/2'.")]
+    #[error(
+        "Invalid file format: `{field_key}: {field_value}`. Expected 'file_format: {v1}' or 'file_format: {v2}'.",
+        v1 = FileFormat::DefinitionV1.as_str(),
+        v2 = FileFormat::DefinitionV2.as_str(),
+    )]
     #[diagnostic(severity(Error))]
     InvalidFileFormat {
         /// The file_format or version field key.
