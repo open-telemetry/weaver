@@ -2161,7 +2161,7 @@ mod tests {
         };
 
         let root_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "https://example.com/root".try_into().unwrap(),
             attribute_catalog: vec![],
             dependencies: {
