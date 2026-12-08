@@ -163,6 +163,9 @@ mod tests {
                 config: None,
                 vdir_max_size: None,
                 vdir_max_archive_files: None,
+                template_jq_max_results: None,
+                template_jq_max_output_bytes: None,
+                template_jq_max_errors: None,
                 command: Some(Commands::Registry(RegistryCommand {
                     command: RegistrySubCommand::JsonSchema(RegistryJsonSchemaArgs {
                         json_schema: json_schema_type.clone(),

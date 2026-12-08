@@ -12,8 +12,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use weaver_checker::{Error as CheckerError, FindingMatcher};
-use weaver_common::vdir::{ArchiveFileLimit, ByteSizeLimit};
-use weaver_common::DurationLimit;
+use weaver_common::{ByteSizeLimit, CountLimit, DurationLimit};
 
 /// Virtual directory download and archive extraction limits (`[vdir]` in `.weaver.toml`).
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq, JsonSchema)]
@@ -26,7 +25,7 @@ pub struct VdirConfig {
     pub max_size: Option<ByteSizeLimit>,
     /// Maximum number of entries allowed when extracting `.tar.gz` or `.zip` archives.
     /// Accepts non-negative integers or `"unlimited"` / `0` to disable.
-    pub max_archive_files: Option<ArchiveFileLimit>,
+    pub max_archive_files: Option<CountLimit>,
 }
 
 /// Registry configuration — where to load the semantic convention registry from.

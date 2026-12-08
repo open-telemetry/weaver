@@ -10,6 +10,7 @@ use weaver_common::diagnostic::DiagnosticMessages;
 
 use crate::registry::{load_config, PolicyArgs, RegistryArgs};
 use crate::{CmdResult, DiagnosticArgs, ExitDirectives};
+use weaver_common::jq::{JqLimits, JqOverrides};
 use weaver_common::vdir::VirtualDirectoryLoader;
 use weaver_config::{WeaverCommand, WeaverConfig};
 use weaver_macros::weaver_command;
@@ -57,9 +58,10 @@ pub fn command(
     args: &ServeCommand,
     cfg: Option<&WeaverConfig>,
     vdir_loader: &VirtualDirectoryLoader,
+    jq_overrides: JqOverrides,
 ) -> CmdResult {
     CmdResult::new(
-        run_serve(args, cfg, vdir_loader),
+        run_serve(args, cfg, vdir_loader, jq_overrides),
         args.diagnostic.to_effective(cfg),
     )
 }
@@ -68,6 +70,7 @@ fn run_serve(
     args: &ServeCommand,
     cfg: Option<&WeaverConfig>,
     vdir_loader: &VirtualDirectoryLoader,
+    jq_overrides: JqOverrides,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     // TODO: Currently the serve command takes a registry on the command line. Really we want to be
     // able to hot load a registry from within the server. This would mean calling an API to load
@@ -125,13 +128,17 @@ fn run_serve(
     );
     let bind = cmd_config.config.bind;
     let cors_origins = cmd_config.config.cors_origins.as_deref();
+    let mut jq_limits = JqLimits::default();
+    jq_limits.apply_overrides(jq_overrides);
 
     info!("Starting server on {bind}");
 
     // Run the async server using tokio runtime
     tokio::runtime::Runtime::new()
         .expect("Failed to create tokio runtime")
-        .block_on(async { run_server(bind, forge_registry, stats_json, cors_origins).await })
+        .block_on(async {
+            run_server(bind, forge_registry, stats_json, cors_origins, jq_limits).await
+        })
         .map_err(DiagnosticMessages::from_error)?;
 
     Ok(ExitDirectives {

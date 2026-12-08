@@ -329,6 +329,7 @@ pub(crate) fn command(
     args: &RegistryLiveCheckArgs,
     cfg: Option<&WeaverConfig>,
     vdir_loader: &VirtualDirectoryLoader,
+    jq_overrides: weaver_common::jq::JqOverrides,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let mut exit_code = 0;
 
@@ -364,13 +365,14 @@ pub(crate) fn command(
     } else {
         OutputTarget::from_optional_dir(config.output.as_ref())
     };
-    let mut output = OutputProcessor::new(
+    let mut output = OutputProcessor::new_with_jq_overrides(
         &config.format,
         "live_check",
         Some(&DEFAULT_LIVE_CHECK_TEMPLATES),
         Some(config.templates.clone()),
         target,
         generate_params_shared(&args.param, &args.params)?,
+        jq_overrides,
     )?;
 
     info!("Weaver Registry Live Check");

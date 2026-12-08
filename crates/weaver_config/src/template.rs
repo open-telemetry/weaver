@@ -15,6 +15,7 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::{collections::HashMap, path::PathBuf};
+use weaver_common::{ByteSizeLimit, CountLimit};
 
 /// Project-level template settings shared across all template packages.
 ///
@@ -33,6 +34,18 @@ pub struct TemplateConfig {
 
     /// JQ modules added to Weaver's built-in filter prelude for template generation.
     pub jq_modules: Option<Vec<PathBuf>>,
+
+    /// Maximum number of output values a single `jaq` filter execution may yield.
+    /// Accepts non-negative integers or `"unlimited"` / `0` to disable.
+    pub jq_max_results: Option<CountLimit>,
+
+    /// Maximum cumulative serialized JSON bytes a single `jaq` filter execution may yield.
+    /// Accepts integer bytes, unit suffixes (e.g. `128MiB`, `1GiB`), or `"unlimited"` / `0` to disable.
+    pub jq_max_output_bytes: Option<ByteSizeLimit>,
+
+    /// Maximum number of runtime errors collected from a `jaq` filter stream before stopping.
+    /// Accepts non-negative integers or `"unlimited"` / `0` to disable.
+    pub jq_max_errors: Option<CountLimit>,
 }
 
 #[cfg(test)]
@@ -108,6 +121,53 @@ jq_modules = ["jq/common.jq", "jq/rust.jq"]
         assert!(config.template.acronyms.is_none());
         assert!(config.template.jq_modules.is_none());
         assert!(config.template.text_maps.is_none());
+        assert!(config.template.jq_max_results.is_none());
+        assert!(config.template.jq_max_output_bytes.is_none());
+        assert!(config.template.jq_max_errors.is_none());
+    }
+
+    #[test]
+    fn test_parse_template_jq_limits() {
+        let custom: WeaverConfig = toml::from_str(
+            r#"
+[template]
+jq_max_results = 250000
+jq_max_output_bytes = "256MiB"
+jq_max_errors = 50
+"#,
+        )
+        .expect("Failed to parse custom jq limits");
+        assert_eq!(
+            custom.template.jq_max_results.and_then(|l| l.as_count()),
+            Some(250_000)
+        );
+        assert_eq!(
+            custom
+                .template
+                .jq_max_output_bytes
+                .and_then(|l| l.as_bytes()),
+            Some(256 * 1024 * 1024)
+        );
+        assert_eq!(
+            custom.template.jq_max_errors.and_then(|l| l.as_count()),
+            Some(50)
+        );
+
+        let unlimited: WeaverConfig = toml::from_str(
+            r#"
+[template]
+jq_max_results = "unlimited"
+jq_max_output_bytes = 0
+jq_max_errors = "none"
+"#,
+        )
+        .expect("Failed to parse unlimited jq limits");
+        assert_eq!(unlimited.template.jq_max_results.unwrap().as_count(), None);
+        assert_eq!(
+            unlimited.template.jq_max_output_bytes.unwrap().as_bytes(),
+            None
+        );
+        assert_eq!(unlimited.template.jq_max_errors.unwrap().as_count(), None);
     }
 
     #[test]

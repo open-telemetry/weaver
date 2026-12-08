@@ -72,8 +72,8 @@ use gix::remote::fetch::Shallow;
 use gix::{create, open, progress};
 use once_cell::sync::Lazy;
 use regex::Regex;
-use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
-use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
+use schemars::{JsonSchema, Schema, SchemaGenerator};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Display;
@@ -121,150 +121,12 @@ const SIZE_LIMIT_HINT: &str =
 const ARCHIVE_FILES_LIMIT_HINT: &str =
     "Increase it with `--vdir-max-archive-files <COUNT>` or `[vdir].max_archive_files` in `.weaver.toml` (use `unlimited` or `0` to disable)";
 
-/// Configurable byte-size limit for HTTP downloads and archive extraction.
-///
-/// `None` disables the limit (unlimited). Accepts integer bytes, size strings
-/// with units (`B`, `K`/`KiB`, `KB`, `M`/`MiB`, `MB`, `G`/`GiB`, `GB`, `T`/`TiB`, `TB`),
-/// or `"unlimited"` / `"none"` / `0` to disable.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ByteSizeLimit(pub Option<u64>);
-
-impl ByteSizeLimit {
-    /// Returns the limit in bytes, or `None` when unlimited.
-    #[must_use]
-    pub const fn as_bytes(self) -> Option<u64> {
-        self.0
-    }
-}
-
-impl Default for ByteSizeLimit {
-    fn default() -> Self {
-        Self(Some(DEFAULT_MAX_VDIR_SIZE_BYTES))
-    }
-}
-
-impl Display for ByteSizeLimit {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.0 {
-            Some(bytes) => write!(f, "{bytes}"),
-            None => f.write_str("unlimited"),
-        }
-    }
-}
-
-impl FromStr for ByteSizeLimit {
-    type Err = String;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let trimmed = s.trim();
-        if trimmed.eq_ignore_ascii_case("unlimited") || trimmed.eq_ignore_ascii_case("none") {
-            return Ok(Self(None));
-        }
-
-        let split_idx = trimmed
-            .find(|c: char| !c.is_ascii_digit())
-            .unwrap_or(trimmed.len());
-        let (num_part, unit_part) = trimmed.split_at(split_idx);
-        if num_part.is_empty() {
-            return Err(format!(
-                "invalid size limit '{s}': expected a non-negative integer, byte size (e.g. '512MiB', '1GiB'), or 'unlimited'"
-            ));
-        }
-        let value: u64 = num_part
-            .parse()
-            .map_err(|e| format!("invalid size limit '{s}': {e}"))?;
-
-        let unit = unit_part.trim().to_ascii_lowercase();
-        let multiplier: u64 = match unit.as_str() {
-            "" | "b" => 1,
-            "k" | "kib" => 1024,
-            "kb" => 1000,
-            "m" | "mib" => 1024 * 1024,
-            "mb" => 1000 * 1000,
-            "g" | "gib" => 1024 * 1024 * 1024,
-            "gb" => 1000 * 1000 * 1000,
-            "t" | "tib" => 1024 * 1024 * 1024 * 1024,
-            "tb" => 1000 * 1000 * 1000 * 1000,
-            _ => {
-                return Err(format!(
-                    "invalid size unit '{unit_part}' in '{s}': expected B, KB, KiB, MB, MiB, GB, GiB, TB, or TiB"
-                ));
-            }
-        };
-
-        let bytes = value
-            .checked_mul(multiplier)
-            .ok_or_else(|| format!("size limit '{s}' overflows u64"))?;
-        if bytes == 0 {
-            Ok(Self(None))
-        } else {
-            Ok(Self(Some(bytes)))
-        }
-    }
-}
-
-impl Serialize for ByteSizeLimit {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self.0 {
-            Some(bytes) => serializer.serialize_u64(bytes),
-            None => serializer.serialize_str("unlimited"),
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for ByteSizeLimit {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct LimitVisitor;
-
-        impl de::Visitor<'_> for LimitVisitor {
-            type Value = ByteSizeLimit;
-
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str(
-                    "a non-negative integer, a byte-size string (e.g. '512MiB'), or 'unlimited'",
-                )
-            }
-
-            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
-                Ok(ByteSizeLimit(if v == 0 { None } else { Some(v) }))
-            }
-
-            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
-                if v < 0 {
-                    return Err(E::custom("size limit cannot be negative"));
-                }
-                self.visit_u64(v as u64)
-            }
-
-            fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
-                v.parse().map_err(E::custom)
-            }
-        }
-
-        deserializer.deserialize_any(LimitVisitor)
-    }
-}
-
-impl JsonSchema for ByteSizeLimit {
-    fn schema_name() -> Cow<'static, str> {
-        "ByteSizeLimit".into()
-    }
-
-    fn schema_id() -> Cow<'static, str> {
-        concat!(module_path!(), "::ByteSizeLimit").into()
-    }
-
-    fn json_schema(_gen: &mut SchemaGenerator) -> Schema {
-        json_schema!({
-            "oneOf": [
-                { "type": "integer", "minimum": 0 },
-                { "type": "string" }
-            ]
-        })
-    }
-}
+pub use crate::limits::ByteSizeLimit;
 
 /// Configurable entry-count limit for `.tar.gz` and `.zip` archive extraction.
+///
+/// Backwards-compatible wrapper delegating parsing, serialization, and schema
+/// generation to [`crate::limits::CountLimit`].
 ///
 /// `None` disables the limit (unlimited). Accepts non-negative integers or
 /// `"unlimited"` / `"none"` / `0` to disable.
@@ -287,10 +149,7 @@ impl Default for ArchiveFileLimit {
 
 impl Display for ArchiveFileLimit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.0 {
-            Some(count) => write!(f, "{count}"),
-            None => f.write_str("unlimited"),
-        }
+        crate::limits::CountLimit(self.0).fmt(f)
     }
 }
 
@@ -298,68 +157,19 @@ impl FromStr for ArchiveFileLimit {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let trimmed = s.trim();
-        if trimmed.eq_ignore_ascii_case("unlimited") || trimmed.eq_ignore_ascii_case("none") {
-            return Ok(Self(None));
-        }
-        let count: usize = trimmed.parse().map_err(|_| {
-            format!(
-                "invalid archive file count limit '{s}': expected a non-negative integer or 'unlimited'"
-            )
-        })?;
-        if count == 0 {
-            Ok(Self(None))
-        } else {
-            Ok(Self(Some(count)))
-        }
+        s.parse::<crate::limits::CountLimit>().map(|c| Self(c.0))
     }
 }
 
 impl Serialize for ArchiveFileLimit {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self.0 {
-            Some(count) => match u64::try_from(count) {
-                Ok(v) => serializer.serialize_u64(v),
-                Err(_) => serializer.serialize_str(&count.to_string()),
-            },
-            None => serializer.serialize_str("unlimited"),
-        }
+        crate::limits::CountLimit(self.0).serialize(serializer)
     }
 }
 
 impl<'de> Deserialize<'de> for ArchiveFileLimit {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct CountVisitor;
-
-        impl de::Visitor<'_> for CountVisitor {
-            type Value = ArchiveFileLimit;
-
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a non-negative integer or 'unlimited'")
-            }
-
-            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
-                if v == 0 {
-                    return Ok(ArchiveFileLimit(None));
-                }
-                let count = usize::try_from(v)
-                    .map_err(|_| E::custom("archive file count limit exceeds usize::MAX"))?;
-                Ok(ArchiveFileLimit(Some(count)))
-            }
-
-            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
-                if v < 0 {
-                    return Err(E::custom("archive file count limit cannot be negative"));
-                }
-                self.visit_u64(v as u64)
-            }
-
-            fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
-                v.parse().map_err(E::custom)
-            }
-        }
-
-        deserializer.deserialize_any(CountVisitor)
+        crate::limits::CountLimit::deserialize(deserializer).map(|c| Self(c.0))
     }
 }
 
@@ -372,13 +182,8 @@ impl JsonSchema for ArchiveFileLimit {
         concat!(module_path!(), "::ArchiveFileLimit").into()
     }
 
-    fn json_schema(_gen: &mut SchemaGenerator) -> Schema {
-        json_schema!({
-            "oneOf": [
-                { "type": "integer", "minimum": 0 },
-                { "type": "string" }
-            ]
-        })
+    fn json_schema(gen: &mut SchemaGenerator) -> Schema {
+        crate::limits::CountLimit::json_schema(gen)
     }
 }
 

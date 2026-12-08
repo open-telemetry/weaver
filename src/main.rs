@@ -11,7 +11,7 @@ use log::info;
 use std::io;
 use std::io::Write;
 
-use registry::{resolve_weaver_config, semconv_registry};
+use registry::resolve_weaver_config;
 use weaver_common::diagnostic::{enable_future_mode, DiagnosticMessages};
 use weaver_common::log_error;
 use weaver_forge::config::Params;
@@ -182,10 +182,13 @@ fn run_command(cli: &Cli) -> ExitDirectives {
     };
     let cfg = weaver_config.as_ref();
     let vdir_loader = resolve_vdir_loader(cli, cfg);
+    let jq_overrides = resolve_jq_overrides(cli, cfg);
     let cmd_result = match &cli.command {
-        Some(Commands::Registry(params)) => semconv_registry(params, cfg, &vdir_loader),
+        Some(Commands::Registry(params)) => {
+            registry::semconv_registry_with_jq_overrides(params, cfg, &vdir_loader, jq_overrides)
+        }
         Some(Commands::Diagnostic(params)) => diagnostic::diagnostic(params),
-        Some(Commands::Serve(params)) => serve::command(params, cfg, &vdir_loader),
+        Some(Commands::Serve(params)) => serve::command(params, cfg, &vdir_loader, jq_overrides),
         Some(Commands::Completion(completions)) => {
             if let Err(e) = generate_completion(&completions.shell, &completions.completion_file) {
                 log_error(&e);
@@ -312,6 +315,23 @@ fn resolve_vdir_limits(
     limits
 }
 
+fn resolve_jq_overrides(
+    cli: &Cli,
+    cfg: Option<&weaver_config::WeaverConfig>,
+) -> weaver_common::jq::JqOverrides {
+    weaver_common::jq::JqOverrides {
+        max_results: cli
+            .template_jq_max_results
+            .or_else(|| cfg.and_then(|wc| wc.template.jq_max_results)),
+        max_output_bytes: cli
+            .template_jq_max_output_bytes
+            .or_else(|| cfg.and_then(|wc| wc.template.jq_max_output_bytes)),
+        max_errors: cli
+            .template_jq_max_errors
+            .or_else(|| cfg.and_then(|wc| wc.template.jq_max_errors)),
+    }
+}
+
 fn generate_completion(shell: &Shell, output_file: &Option<PathBuf>) -> Result<(), String> {
     let mut app = Cli::command();
     let bin_name = app.get_name().to_owned();
@@ -367,5 +387,52 @@ mod tests {
 
         let loader = resolve_vdir_loader(&cli_override, Some(&cfg));
         assert_eq!(loader.limits(), overridden);
+    }
+
+    #[test]
+    fn test_cli_parses_jq_limits_and_layers_over_config() {
+        use weaver_common::jq::{
+            JqLimits, DEFAULT_MAX_JQ_ERRORS, DEFAULT_MAX_JQ_OUTPUT_BYTES, DEFAULT_MAX_JQ_RESULTS,
+        };
+
+        let cli_default = Cli::try_parse_from(["weaver", "registry", "check"]).unwrap();
+        assert_eq!(cli_default.template_jq_max_results, None);
+        assert_eq!(cli_default.template_jq_max_output_bytes, None);
+        assert_eq!(cli_default.template_jq_max_errors, None);
+
+        let mut limits = JqLimits::default();
+        limits.apply_overrides(resolve_jq_overrides(&cli_default, None));
+        assert_eq!(limits.max_results, Some(DEFAULT_MAX_JQ_RESULTS));
+        assert_eq!(limits.max_output_bytes, Some(DEFAULT_MAX_JQ_OUTPUT_BYTES));
+        assert_eq!(limits.max_errors, Some(DEFAULT_MAX_JQ_ERRORS));
+
+        let mut cfg = weaver_config::WeaverConfig::default();
+        cfg.template.jq_max_results = Some("250000".parse().unwrap());
+        cfg.template.jq_max_output_bytes = Some("256MiB".parse().unwrap());
+        cfg.template.jq_max_errors = Some("unlimited".parse().unwrap());
+
+        let mut layered = JqLimits::default();
+        layered.apply_overrides(resolve_jq_overrides(&cli_default, Some(&cfg)));
+        assert_eq!(layered.max_results, Some(250_000));
+        assert_eq!(layered.max_output_bytes, Some(256 * 1024 * 1024));
+        assert_eq!(layered.max_errors, None);
+
+        let cli_override = Cli::try_parse_from([
+            "weaver",
+            "--template-jq-max-results",
+            "unlimited",
+            "--template-jq-max-output-bytes",
+            "64MiB",
+            "--template-jq-max-errors",
+            "42",
+            "registry",
+            "check",
+        ])
+        .unwrap();
+        let mut overridden = JqLimits::default();
+        overridden.apply_overrides(resolve_jq_overrides(&cli_override, Some(&cfg)));
+        assert_eq!(overridden.max_results, None);
+        assert_eq!(overridden.max_output_bytes, Some(64 * 1024 * 1024));
+        assert_eq!(overridden.max_errors, Some(42));
     }
 }

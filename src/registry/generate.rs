@@ -93,6 +93,7 @@ pub(crate) fn command(
     args: &RegistryGenerateArgs,
     cfg: Option<&ProjectWeaverConfig>,
     vdir_loader: &VirtualDirectoryLoader,
+    jq_overrides: weaver_common::jq::JqOverrides,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
     info!(
@@ -133,7 +134,7 @@ pub(crate) fn command(
     } else {
         WeaverConfig::try_from_path(loader.root())
     }?;
-    crate::registry::apply_template_config(&mut config, cfg);
+    crate::registry::apply_template_config(&mut config, cfg, jq_overrides);
     let mut output = OutputProcessor::from_template_config(
         config,
         loader,
@@ -245,6 +246,9 @@ mod tests {
             config: None,
             vdir_max_size: None,
             vdir_max_archive_files: None,
+            template_jq_max_results: None,
+            template_jq_max_output_bytes: None,
+            template_jq_max_errors: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Generate(RegistryGenerateArgs {
                     target: Some("rust".to_owned()),
@@ -323,6 +327,9 @@ mod tests {
             config: None,
             vdir_max_size: None,
             vdir_max_archive_files: None,
+            template_jq_max_results: None,
+            template_jq_max_output_bytes: None,
+            template_jq_max_errors: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Generate(RegistryGenerateArgs {
                     target: Some("rust".to_owned()),
@@ -364,6 +371,9 @@ mod tests {
             config: None,
             vdir_max_size: None,
             vdir_max_archive_files: None,
+            template_jq_max_results: None,
+            template_jq_max_output_bytes: None,
+            template_jq_max_errors: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Generate(RegistryGenerateArgs {
                     target: Some("rust".to_owned()),
@@ -479,6 +489,9 @@ mod tests {
                 config: None,
                 vdir_max_size: None,
                 vdir_max_archive_files: None,
+                template_jq_max_results: None,
+                template_jq_max_output_bytes: None,
+                template_jq_max_errors: None,
                 command: Some(Commands::Registry(RegistryCommand {
                     command: RegistrySubCommand::Generate(RegistryGenerateArgs {
                         target: Some("rust".to_owned()),
@@ -556,6 +569,9 @@ mod tests {
             config: None,
             vdir_max_size: None,
             vdir_max_archive_files: None,
+            template_jq_max_results: None,
+            template_jq_max_output_bytes: None,
+            template_jq_max_errors: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Generate(RegistryGenerateArgs {
                     target: Some("markdown".to_owned()),

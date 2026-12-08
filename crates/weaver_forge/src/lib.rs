@@ -23,7 +23,12 @@ use error::Error::{
     WriteGeneratedCodeFailed,
 };
 use weaver_common::error::handle_errors;
+pub use weaver_common::jq::{
+    JqLimits, JqOverrides, DEFAULT_MAX_JQ_ERRORS, DEFAULT_MAX_JQ_OUTPUT_BYTES,
+    DEFAULT_MAX_JQ_RESULTS,
+};
 use weaver_common::log_success;
+pub use weaver_common::CountLimit;
 
 use crate::config::{ApplicationMode, AutoEscapeMode, Params, TemplateConfig, WeaverConfig};
 use crate::debug::error_summary;
@@ -31,7 +36,7 @@ use crate::error::Error::{InvalidConfigFile, InvalidFilePath};
 use crate::extensions::{ansi, case, code, otel, util};
 use crate::file_loader::FileLoader;
 use crate::filter::Filter;
-use crate::jq::{execute_jq_input, JqInput};
+use crate::jq::{execute_jq_input_with_limits, JqInput};
 use crate::v1::registry::{ResolvedGroup, ResolvedRegistry};
 use crate::v2::registry::ForgeResolvedRegistry;
 
@@ -158,6 +163,15 @@ impl Object for ParamsObject {
 
 /// Runs raw JQ filter on a context object.
 pub fn run_filter_raw<T: Serialize>(context: &T, filter: &str) -> Result<serde_json::Value, Error> {
+    run_filter_raw_with_limits(context, filter, JqLimits::default())
+}
+
+/// Runs raw JQ filter on a context object with explicit [`JqLimits`].
+pub fn run_filter_raw_with_limits<T: Serialize>(
+    context: &T,
+    filter: &str,
+    limits: JqLimits,
+) -> Result<serde_json::Value, Error> {
     // Create a read-only context for the filter evaluations
     let context = serde_json::to_value(context).map_err(|e| ContextSerializationFailed {
         error: e.to_string(),
@@ -166,7 +180,7 @@ pub fn run_filter_raw<T: Serialize>(context: &T, filter: &str) -> Result<serde_j
     let filter = Filter::new(filter);
     // TODO - create real filter params
     let filter_params = BTreeMap::new();
-    let filtered_context = filter.apply(&context, &filter_params)?;
+    let filtered_context = filter.apply_with_limits(&context, &filter_params, limits)?;
     Ok(filtered_context)
 }
 
@@ -319,12 +333,13 @@ impl TemplateEngine {
             _ = params.insert(name.clone(), value.clone());
         }
         let filter_params = Self::prepare_jq_context(&params)?;
-        let filtered_context = execute_jq_input(
+        let filtered_context = execute_jq_input_with_limits(
             context,
             filter,
             &filter_params,
             self.file_loader.root(),
             self.target_config.jq_modules.as_deref().unwrap_or_default(),
+            self.target_config.jq_limits(),
         )?;
         engine.add_global("params", Value::from_object(ParamsObject::new(params)));
         let template = engine
@@ -509,11 +524,12 @@ impl TemplateEngine {
         context: &serde_json::Value,
         params: &BTreeMap<String, serde_json::Value>,
     ) -> Result<serde_json::Value, Error> {
-        filter.apply_with_modules(
+        filter.apply_with_modules_and_limits(
             context,
             params,
             self.file_loader.root(),
             self.target_config.jq_modules.as_deref().unwrap_or_default(),
+            self.target_config.jq_limits(),
         )
     }
 
@@ -2289,5 +2305,71 @@ mod tests {
         let template = "{% macro greet(name) %}Hello {{ name }}{% endmacro %}{{ greet('world') }}";
         let out = render_template_from_str(template).expect("normal template should succeed");
         assert_eq!(out, "Hello world");
+    }
+
+    #[test]
+    fn test_template_engine_enforces_configured_jq_limits() {
+        use crate::file_loader::FileSystemFileLoader;
+        use crate::{run_filter_raw_with_limits, JqLimits, JqOverrides};
+
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let target_dir = temp_dir.path().join("test_target");
+        fs::create_dir_all(&target_dir).expect("create target dir");
+        fs::write(target_dir.join("out.j2"), "{{ ctx | length }}").expect("write template");
+
+        let config: WeaverConfig = serde_saphyr::from_str(
+            r#"
+templates:
+  - template: out.j2
+    application_mode: single
+    filter: "range(5)"
+"#,
+        )
+        .expect("parse weaver.yaml");
+
+        let mut tight_config = config.clone();
+        tight_config.apply_jq_overrides(JqOverrides {
+            max_results: Some("3".parse().unwrap()),
+            ..Default::default()
+        });
+        let loader =
+            FileSystemFileLoader::try_new(temp_dir.path().to_path_buf(), "test_target").unwrap();
+        let tight_engine =
+            TemplateEngine::try_new(tight_config, loader, Params::default()).unwrap();
+        let err = tight_engine
+            .generate_to_string(&serde_json::json!({}))
+            .expect_err("tight jq limit should reject 5 values");
+        assert!(format!("{err}").contains("maximum allowed result count of 3"));
+
+        let mut unlimited_config = config;
+        unlimited_config.apply_jq_overrides(JqOverrides {
+            max_results: Some("unlimited".parse().unwrap()),
+            ..Default::default()
+        });
+        let loader =
+            FileSystemFileLoader::try_new(temp_dir.path().to_path_buf(), "test_target").unwrap();
+        let unlimited_engine =
+            TemplateEngine::try_new(unlimited_config, loader, Params::default()).unwrap();
+        let rendered = unlimited_engine
+            .generate_to_string(&serde_json::json!({}))
+            .expect("unlimited jq limit should succeed");
+        assert_eq!(rendered, "5");
+
+        // Also check run_filter_raw_with_limits
+        let raw_err = run_filter_raw_with_limits(
+            &serde_json::json!({}),
+            "range(4)",
+            JqLimits {
+                max_results: Some(2),
+                ..JqLimits::default()
+            },
+        )
+        .expect_err("raw filter limit of 2 should reject 4 values");
+        assert!(format!("{raw_err}").contains("maximum allowed result count of 2"));
+
+        let raw_ok =
+            run_filter_raw_with_limits(&serde_json::json!({}), "range(4)", JqLimits::unlimited())
+                .expect("unlimited raw filter should succeed");
+        assert_eq!(raw_ok, serde_json::json!([0, 1, 2, 3]));
     }
 }

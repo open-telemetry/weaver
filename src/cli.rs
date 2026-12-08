@@ -7,7 +7,7 @@ use crate::registry::RegistryCommand;
 use crate::serve::ServeCommand;
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
-use weaver_common::vdir::{ArchiveFileLimit, ByteSizeLimit};
+use weaver_common::{ByteSizeLimit, CountLimit};
 
 /// Command line arguments.
 #[derive(Parser)]
@@ -56,7 +56,22 @@ pub struct Cli {
     /// Maximum number of entries allowed when extracting `.tar.gz` or `.zip` archives.
     /// Accepts a positive integer or `unlimited` / `0` to disable. [default: 50000]
     #[arg(long, global = true, value_name = "COUNT")]
-    pub vdir_max_archive_files: Option<ArchiveFileLimit>,
+    pub vdir_max_archive_files: Option<CountLimit>,
+
+    /// Maximum number of output values a single `jaq` filter execution may yield.
+    /// Accepts a positive integer or `unlimited` / `0` to disable. [default: 100000]
+    #[arg(long, global = true, value_name = "COUNT")]
+    pub template_jq_max_results: Option<CountLimit>,
+
+    /// Maximum cumulative serialized JSON bytes a single `jaq` filter execution may yield.
+    /// Accepts integer bytes, unit suffixes (e.g. `128MiB`, `1GiB`), or `unlimited` / `0` to disable. [default: 128MiB]
+    #[arg(long, global = true, value_name = "SIZE")]
+    pub template_jq_max_output_bytes: Option<ByteSizeLimit>,
+
+    /// Maximum number of runtime errors collected from a `jaq` filter stream before stopping.
+    /// Accepts a positive integer or `unlimited` / `0` to disable. [default: 1000]
+    #[arg(long, global = true, value_name = "COUNT")]
+    pub template_jq_max_errors: Option<CountLimit>,
 
     /// List of supported commands
     #[command(subcommand)]

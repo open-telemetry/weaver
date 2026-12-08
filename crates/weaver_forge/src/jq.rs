@@ -17,6 +17,7 @@ use jaq_core::{
 };
 use jaq_json::Val;
 use serde::Serialize;
+use weaver_common::jq::JqLimits;
 
 type JqFileType = PathBuf;
 
@@ -35,8 +36,98 @@ fn serde_to_val(v: serde_json::Value) -> Result<Val, Error> {
         .map_err(|e| Error::InternalError(format!("failed to convert JSON value to jaq Val: {e}")))
 }
 
-fn val_to_serde(v: Val) -> serde_json::Value {
-    serde_json::from_str(&v.to_string()).unwrap_or(serde_json::Value::Null)
+fn val_to_serde_bounded(
+    v: &Val,
+    remaining_bytes: Option<u64>,
+    max_output_bytes: Option<u64>,
+) -> Result<(serde_json::Value, u64), String> {
+    let serialized = v.to_string();
+    let len = serialized.len() as u64;
+    if let (Some(remaining), Some(max)) = (remaining_bytes, max_output_bytes) {
+        if len > remaining {
+            return Err(format!(
+                "JQ filter output exceeded maximum allowed size of {max} bytes \
+                 (configure via --template-jq-max-output-bytes or [template].jq_max_output_bytes, \
+                 or set to \"unlimited\" or 0 to disable)"
+            ));
+        }
+    }
+    let json = serde_json::from_str(&serialized).unwrap_or(serde_json::Value::Null);
+    Ok((json, len))
+}
+
+fn filter_limit_error(filter_expr: &str, error: String) -> Error {
+    Error::FilterError {
+        filter: filter_expr.to_owned(),
+        details: vec![FilterErrorDetail {
+            error,
+            source: None,
+        }],
+    }
+}
+
+fn collect_bounded_results<I>(
+    results: I,
+    filter_expr: &str,
+    limits: JqLimits,
+) -> Result<Vec<serde_json::Value>, Error>
+where
+    I: Iterator<Item = Result<Val, jaq_core::Error<Val>>>,
+{
+    let mut errs = Vec::new();
+    let mut values = Vec::new();
+    let mut total_output_bytes = 0u64;
+    for r in results {
+        match r {
+            Ok(v) => {
+                if let Some(max_results) = limits.max_results {
+                    if values.len() >= max_results {
+                        return Err(filter_limit_error(
+                            filter_expr,
+                            format!(
+                                "JQ filter exceeded maximum allowed result count of {max_results} \
+                                 (configure via --template-jq-max-results or [template].jq_max_results, \
+                                 or set to \"unlimited\" or 0 to disable)"
+                            ),
+                        ));
+                    }
+                }
+                let remaining = limits
+                    .max_output_bytes
+                    .map(|max| max.saturating_sub(total_output_bytes));
+                match val_to_serde_bounded(&v, remaining, limits.max_output_bytes) {
+                    Ok((json, len)) => {
+                        total_output_bytes = total_output_bytes.saturating_add(len);
+                        values.push(json);
+                    }
+                    Err(msg) => return Err(filter_limit_error(filter_expr, msg)),
+                }
+            }
+            Err(e) => {
+                errs.push(e);
+                if let Some(max_errors) = limits.max_errors {
+                    if errs.len() >= max_errors {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    if !errs.is_empty() {
+        return Err(Error::FilterError {
+            filter: filter_expr.to_owned(),
+            details: errs
+                .into_iter()
+                .map(|e| FilterErrorDetail {
+                    error: format!("{e}"),
+                    source: None,
+                })
+                .collect(),
+        });
+    }
+
+    Ok(values)
 }
 
 fn unwrap_filter_result(result: ValX<'_, Val>) -> ValR<Val> {
@@ -80,7 +171,17 @@ pub fn execute_jq(
     // Note: This will be exposed with `${key}` as the variable name.
     params: &BTreeMap<String, serde_json::Value>,
 ) -> Result<serde_json::Value, Error> {
-    execute_jq_with_modules(input, filter_expr, params, Path::new("."), &[])
+    execute_jq_with_limits(input, filter_expr, params, JqLimits::default())
+}
+
+/// Executes a JQ filter with explicit [`JqLimits`].
+pub fn execute_jq_with_limits(
+    input: &serde_json::Value,
+    filter_expr: &str,
+    params: &BTreeMap<String, serde_json::Value>,
+    limits: JqLimits,
+) -> Result<serde_json::Value, Error> {
+    execute_jq_with_modules_and_limits(input, filter_expr, params, Path::new("."), &[], limits)
 }
 
 /// Run a JQ filter with user-provided modules available as additional preludes.
@@ -96,8 +197,27 @@ pub fn execute_jq_with_modules(
     module_base: &Path,
     modules: &[PathBuf],
 ) -> Result<serde_json::Value, Error> {
+    execute_jq_with_modules_and_limits(
+        input,
+        filter_expr,
+        params,
+        module_base,
+        modules,
+        JqLimits::default(),
+    )
+}
+
+/// Same as [`execute_jq_with_modules`], using explicit [`JqLimits`].
+pub fn execute_jq_with_modules_and_limits(
+    input: &serde_json::Value,
+    filter_expr: &str,
+    params: &BTreeMap<String, serde_json::Value>,
+    module_base: &Path,
+    modules: &[PathBuf],
+    limits: JqLimits,
+) -> Result<serde_json::Value, Error> {
     let input = JqInput(serde_to_val(input.clone())?);
-    execute_jq_input(&input, filter_expr, params, module_base, modules)
+    execute_jq_input_with_limits(&input, filter_expr, params, module_base, modules, limits)
 }
 
 /// Same as [`execute_jq_with_modules`], for input already converted with [`JqInput::new`].
@@ -107,6 +227,25 @@ pub fn execute_jq_input(
     params: &BTreeMap<String, serde_json::Value>,
     module_base: &Path,
     modules: &[PathBuf],
+) -> Result<serde_json::Value, Error> {
+    execute_jq_input_with_limits(
+        input,
+        filter_expr,
+        params,
+        module_base,
+        modules,
+        JqLimits::default(),
+    )
+}
+
+/// Same as [`execute_jq_input`], using explicit [`JqLimits`].
+pub fn execute_jq_input_with_limits(
+    input: &JqInput,
+    filter_expr: &str,
+    params: &BTreeMap<String, serde_json::Value>,
+    module_base: &Path,
+    modules: &[PathBuf],
+    limits: JqLimits,
 ) -> Result<serde_json::Value, Error> {
     if log::log_enabled!(log::Level::Trace) {
         log::trace!(
@@ -176,32 +315,14 @@ pub fn execute_jq_input(
 
     let ctx = Ctx::<data::JustLut<Val>>::new(&filter.lut, Vars::new(values));
 
-    // Bundle Results
-    let mut errs = Vec::new();
-    let mut values = Vec::new();
-    for r in filter
-        .id
-        .run((ctx, input.0.clone()))
-        .map(unwrap_filter_result)
-    {
-        match r {
-            Ok(v) => values.push(val_to_serde(v)),
-            Err(e) => errs.push(e),
-        }
-    }
-
-    if !errs.is_empty() {
-        return Err(Error::FilterError {
-            filter: filter_expr.to_owned(),
-            details: errs
-                .into_iter()
-                .map(|e| FilterErrorDetail {
-                    error: format!("{e}"),
-                    source: None,
-                })
-                .collect(),
-        });
-    }
+    let mut values = collect_bounded_results(
+        filter
+            .id
+            .run((ctx, input.0.clone()))
+            .map(unwrap_filter_result),
+        filter_expr,
+        limits,
+    )?;
 
     if log::log_enabled!(log::Level::Trace) {
         log::trace!(
@@ -811,5 +932,145 @@ mod tests {
                 .to_string(),
             "\"halt is not supported\""
         );
+    }
+
+    #[test]
+    fn test_infinite_generator_is_bounded() {
+        let input = json!(1);
+        let err = execute_jq(&input, "repeat(.)", &BTreeMap::new())
+            .expect_err("infinite generator must fail");
+        let msg = format!("{err}");
+        assert!(
+            msg.contains("maximum allowed result count"),
+            "expected result count limit error, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn test_cartesian_product_is_bounded() {
+        let input = json!({});
+        let err = execute_jq(&input, "range(1000) | range(1000)", &BTreeMap::new())
+            .expect_err("cartesian filter must fail");
+        let msg = format!("{err}");
+        assert!(
+            msg.contains("maximum allowed result count"),
+            "expected result count limit error, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn test_infinite_error_stream_is_bounded() {
+        let input = json!(1);
+        let err = execute_jq(&input, "repeat(.) | error(\"boom\")", &BTreeMap::new())
+            .expect_err("infinite error stream must fail");
+        let Error::FilterError { details, .. } = err else {
+            panic!("expected FilterError");
+        };
+        assert_eq!(details.len(), weaver_common::jq::DEFAULT_MAX_JQ_ERRORS);
+    }
+
+    #[test]
+    fn test_output_byte_limit_is_enforced() {
+        use weaver_common::jq::JqLimits;
+
+        let iter = std::iter::repeat_n(Ok(jaq_json::Val::from("abcdefghij".to_owned())), 10);
+        let limits = JqLimits {
+            max_results: Some(100),
+            max_output_bytes: Some(32),
+            max_errors: Some(10),
+        };
+        let err = super::collect_bounded_results(iter, ".", limits)
+            .expect_err("byte limit must reject oversized output");
+        let msg = format!("{err}");
+        assert!(
+            msg.contains("maximum allowed size")
+                && msg.contains("--template-jq-max-output-bytes")
+                && msg.contains("[template].jq_max_output_bytes"),
+            "expected actionable size limit error, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn test_custom_and_unlimited_jq_limits() {
+        use weaver_common::jq::JqLimits;
+
+        let params = BTreeMap::new();
+
+        // Result count limit: custom Some(3) rejects 5 values; Some(5) and None allow them.
+        let small_result_limit = JqLimits {
+            max_results: Some(3),
+            ..JqLimits::default()
+        };
+        let err =
+            super::execute_jq_with_limits(&json!(null), "range(5)", &params, small_result_limit)
+                .expect_err("result limit of 3 must reject 5 values");
+        let msg = format!("{err}");
+        assert!(
+            msg.contains("maximum allowed result count of 3")
+                && msg.contains("--template-jq-max-results")
+                && msg.contains("[template].jq_max_results"),
+            "unexpected result limit message: {msg}"
+        );
+
+        let exact_result_limit = JqLimits {
+            max_results: Some(5),
+            ..JqLimits::default()
+        };
+        assert_eq!(
+            super::execute_jq_with_limits(&json!(null), "range(5)", &params, exact_result_limit)
+                .unwrap(),
+            json!([0, 1, 2, 3, 4])
+        );
+        assert_eq!(
+            super::execute_jq_with_limits(&json!(null), "range(5)", &params, JqLimits::unlimited())
+                .unwrap(),
+            json!([0, 1, 2, 3, 4])
+        );
+
+        // Output byte limit: None (unlimited) succeeds past a tighter byte limit.
+        let tiny_bytes = JqLimits {
+            max_output_bytes: Some(8),
+            ..JqLimits::default()
+        };
+        assert!(
+            super::execute_jq_with_limits(&json!("hello world"), ".", &params, tiny_bytes).is_err()
+        );
+        assert_eq!(
+            super::execute_jq_with_limits(
+                &json!("hello world"),
+                ".",
+                &params,
+                JqLimits::unlimited()
+            )
+            .unwrap(),
+            json!("hello world")
+        );
+
+        // Error limit: custom Some(2) caps errors; None collects all finite errors.
+        let small_error_limit = JqLimits {
+            max_errors: Some(2),
+            ..JqLimits::default()
+        };
+        let Error::FilterError { details, .. } = super::execute_jq_with_limits(
+            &json!(null),
+            "range(5) | error(\"boom\")",
+            &params,
+            small_error_limit,
+        )
+        .unwrap_err() else {
+            panic!("expected FilterError");
+        };
+        assert_eq!(details.len(), 2);
+
+        let Error::FilterError { details, .. } = super::execute_jq_with_limits(
+            &json!(null),
+            "range(5) | error(\"boom\")",
+            &params,
+            JqLimits::unlimited(),
+        )
+        .unwrap_err() else {
+            panic!("expected FilterError");
+        };
+        assert_eq!(details.len(), 5);
     }
 }

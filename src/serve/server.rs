@@ -17,6 +17,7 @@ use miette::Diagnostic;
 use serde::Serialize;
 use tower_http::cors::{Any, CorsLayer};
 use utoipa::OpenApi;
+use weaver_common::jq::JqLimits;
 use weaver_forge::v2::{
     attribute::Attribute, entity::Entity, event::Event, metric::Metric,
     registry::ForgeResolvedRegistry, span::Span,
@@ -37,6 +38,8 @@ pub struct AppState {
     pub search_ctx: SearchContext,
     /// Full registry statistics, serialized once at startup and served verbatim.
     pub stats_json: String,
+    /// Configurable bounds enforced for `/api/v1/registry/filter` JQ expressions.
+    pub jq_limits: JqLimits,
 }
 
 /// Error type for server operations.
@@ -141,11 +144,13 @@ async fn openapi_spec() -> Json<utoipa::openapi::OpenApi> {
 /// * `registry` - The resolved V2 registry to serve.
 /// * `stats_json` - Full registry statistics, pre-serialized to JSON at startup.
 /// * `cors_origins` - Optional CORS origins. Use "*" for any origin, comma-separated for specific origins, or None for no CORS.
+/// * `jq_limits` - Bounds enforced on `/api/v1/registry/filter` JQ evaluations.
 pub async fn run_server(
     bind_addr: SocketAddr,
     registry: ForgeResolvedRegistry,
     stats_json: String,
     cors_origins: Option<&str>,
+    jq_limits: JqLimits,
 ) -> Result<(), Error> {
     // Build search context once at startup
     let search_ctx = SearchContext::from_registry(&registry);
@@ -154,6 +159,7 @@ pub async fn run_server(
         registry,
         search_ctx,
         stats_json,
+        jq_limits,
     });
 
     let mut app = Router::new()

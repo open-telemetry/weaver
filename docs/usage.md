@@ -46,6 +46,9 @@ Manage semantic convention registry and telemetry schema workflows (OpenTelemetr
 * `--config <CONFIG>` — Path to a `.weaver.toml` project config file. When set, skips the upward-walk discovery from the current working directory
 * `--vdir-max-size <SIZE>` — Maximum size for HTTP downloads and total uncompressed archive extraction. Accepts integer bytes, unit suffixes (e.g. `512MiB`, `1GiB`, `100MB`), or `unlimited` / `0` to disable. [default: 512MiB]
 * `--vdir-max-archive-files <COUNT>` — Maximum number of entries allowed when extracting `.tar.gz` or `.zip` archives. Accepts a positive integer or `unlimited` / `0` to disable. [default: 50000]
+* `--template-jq-max-results <COUNT>` — Maximum number of output values a single `jaq` filter execution may yield. Accepts a positive integer or `unlimited` / `0` to disable. [default: 100000]
+* `--template-jq-max-output-bytes <SIZE>` — Maximum cumulative serialized JSON bytes a single `jaq` filter execution may yield. Accepts integer bytes, unit suffixes (e.g. `128MiB`, `1GiB`), or `unlimited` / `0` to disable. [default: 128MiB]
+* `--template-jq-max-errors <COUNT>` — Maximum number of runtime errors collected from a `jaq` filter stream before stopping. Accepts a positive integer or `unlimited` / `0` to disable. [default: 1000]
 
 
 

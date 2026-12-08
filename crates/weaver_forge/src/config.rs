@@ -31,6 +31,10 @@ use dirs::home_dir;
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use weaver_common::{
+    jq::{JqLimits, JqOverrides},
+    ByteSizeLimit, CountLimit,
+};
 
 use crate::error::Error;
 use crate::error::Error::InvalidConfigFile;
@@ -78,6 +82,15 @@ pub struct WeaverConfig {
     pub(crate) acronyms: Option<Vec<String>>,
     /// JQ modules added to Weaver's built-in filter prelude.
     pub(crate) jq_modules: Option<Vec<PathBuf>>,
+    /// Maximum number of output values a single `jaq` filter execution may yield.
+    #[serde(default)]
+    pub(crate) jq_max_results: Option<CountLimit>,
+    /// Maximum cumulative serialized JSON bytes a single `jaq` filter execution may yield.
+    #[serde(default)]
+    pub(crate) jq_max_output_bytes: Option<ByteSizeLimit>,
+    /// Maximum number of runtime errors collected from a `jaq` filter stream before stopping.
+    #[serde(default)]
+    pub(crate) jq_max_errors: Option<CountLimit>,
 }
 
 /// Case convention for naming of functions and structs.
@@ -494,6 +507,9 @@ impl Default for WeaverConfig {
             templates: None,
             acronyms: None,
             jq_modules: None,
+            jq_max_results: None,
+            jq_max_output_bytes: None,
+            jq_max_errors: None,
         }
     }
 }
@@ -683,6 +699,37 @@ impl WeaverConfig {
             self.acronyms = child.acronyms;
         }
         self.merge_jq_modules(child.jq_modules);
+        self.apply_jq_overrides(JqOverrides {
+            max_results: child.jq_max_results,
+            max_output_bytes: child.jq_max_output_bytes,
+            max_errors: child.jq_max_errors,
+        });
+    }
+
+    /// Applies explicit [`JqOverrides`] (e.g. from `.weaver.toml` `[template]` or CLI flags)
+    /// on top of this template package configuration.
+    pub fn apply_jq_overrides(&mut self, overrides: JqOverrides) {
+        if overrides.max_results.is_some() {
+            self.jq_max_results = overrides.max_results;
+        }
+        if overrides.max_output_bytes.is_some() {
+            self.jq_max_output_bytes = overrides.max_output_bytes;
+        }
+        if overrides.max_errors.is_some() {
+            self.jq_max_errors = overrides.max_errors;
+        }
+    }
+
+    /// Resolves the effective [`JqLimits`] for template filter evaluation.
+    #[must_use]
+    pub fn jq_limits(&self) -> JqLimits {
+        let mut limits = JqLimits::default();
+        limits.apply_overrides(JqOverrides {
+            max_results: self.jq_max_results,
+            max_output_bytes: self.jq_max_output_bytes,
+            max_errors: self.jq_max_errors,
+        });
+        limits
     }
 
     /// Merge additional acronyms from a higher-precedence source, such as the
@@ -1227,5 +1274,29 @@ mod tests {
         assert!(config.acronyms.is_none());
 
         Ok(())
+    }
+
+    #[test]
+    fn test_jq_limits_override_and_resolve() {
+        let mut base = WeaverConfig::default();
+        assert_eq!(base.jq_limits(), weaver_common::jq::JqLimits::default());
+
+        let child: WeaverConfig = serde_saphyr::from_str(
+            "jq_max_results: 500\njq_max_output_bytes: '64MiB'\njq_max_errors: 25\n",
+        )
+        .unwrap();
+        base.override_with(child);
+        assert_eq!(base.jq_limits().max_results, Some(500));
+        assert_eq!(base.jq_limits().max_output_bytes, Some(64 * 1024 * 1024));
+        assert_eq!(base.jq_limits().max_errors, Some(25));
+
+        base.apply_jq_overrides(weaver_common::jq::JqOverrides {
+            max_results: Some("unlimited".parse().unwrap()),
+            max_output_bytes: None,
+            max_errors: Some("0".parse().unwrap()),
+        });
+        assert_eq!(base.jq_limits().max_results, None);
+        assert_eq!(base.jq_limits().max_output_bytes, Some(64 * 1024 * 1024));
+        assert_eq!(base.jq_limits().max_errors, None);
     }
 }
