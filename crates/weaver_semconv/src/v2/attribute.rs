@@ -8,7 +8,7 @@ use std::fmt::{Display, Formatter};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::deprecated::Deprecated;
+use crate::v2::deprecated::Deprecated;
 use crate::v2::stability::Stability;
 use crate::v2::{signal_id::SignalId, CommonFields};
 use crate::YamlValue;
@@ -190,13 +190,8 @@ pub struct EnumEntriesSpec {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     /// Stability of this enum value.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stability: Option<Stability>,
+    pub stability: Stability,
     /// Deprecation note.
-    #[serde(
-        deserialize_with = "crate::deprecated::deserialize_option_deprecated",
-        default
-    )]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deprecated: Option<Deprecated>,
     /// Annotations for the member.
@@ -219,12 +214,8 @@ struct EnumEntriesSpecDeserialize {
     /// It defaults to an empty string.
     note: Option<String>,
     /// Stability of this enum value.
-    stability: Option<Stability>,
+    stability: Stability,
     /// Deprecation note.
-    #[serde(
-        deserialize_with = "crate::deprecated::deserialize_option_deprecated",
-        default
-    )]
     #[serde(skip_serializing_if = "Option::is_none")]
     deprecated: Option<Deprecated>,
     /// Annotations for the member.
@@ -579,17 +570,29 @@ mod tests {
             ("deprecated:\n  reason: obsoleted", "deprecated"),
         ] {
             let yaml = format!("ref: my.attribute\n{field}\n");
-            let err = serde_yaml::from_str::<AttributeRef>(&yaml)
+            let err = serde_saphyr::from_str::<AttributeRef>(&yaml)
                 .expect_err("stability/deprecated must not be allowed on attribute refs");
-            assert_eq!(
-                err.to_string(),
-                format!(
+            assert!(
+                err.to_string().contains(&format!(
                     "unknown field `{name}`, expected one of \
-                     `ref`, `brief`, `examples`, `requirement_level`, `note`, `annotations` \
-                     at line 2 column 1"
-                )
+                     ref, brief, examples, requirement_level, note, annotations"
+                )),
+                "unexpected error: {err}"
             );
         }
+    }
+
+    #[test]
+    fn test_enum_member_requires_stability() {
+        let err = serde_saphyr::from_str::<EnumEntriesSpec>("id: foo\nvalue: foo\n")
+            .expect_err("stability must be required on enum members");
+        assert!(
+            err.to_string().contains("missing field `stability`"),
+            "unexpected error: {err}"
+        );
+        let member =
+            serde_saphyr::from_str::<EnumEntriesSpec>("id: foo\nstability: stable\n").unwrap();
+        assert_eq!(member.stability, Stability::Stable);
     }
 
     #[test]
@@ -668,7 +671,7 @@ mod tests {
             value: ValueSpec::Int(200),
             brief: None,
             note: None,
-            stability: None,
+            stability: Stability::Development,
             deprecated: None,
             annotations: Default::default(),
         };
@@ -730,9 +733,10 @@ mod tests {
         let yaml = r#"
 id: error_code
 brief: An error code
+stability: stable
 "#;
         let entry: EnumEntriesSpec =
-            serde_yaml::from_str(yaml).expect("Failed to deserialize EnumEntriesSpec");
+            serde_saphyr::from_str(yaml).expect("Failed to deserialize EnumEntriesSpec");
         assert_eq!(entry.id, "error_code");
         // When value is omitted, it defaults to String(id)
         assert_eq!(entry.value, ValueSpec::String("error_code".to_owned()));

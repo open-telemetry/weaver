@@ -3,15 +3,18 @@
 #![allow(rustdoc::broken_intra_doc_links)]
 #![doc = include_str!("../README.md")]
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::{Display, Formatter};
 use std::fs::metadata;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use globset::Glob;
 use miette::Diagnostic;
+use regorus::utils::limits::{ExecutionTimerConfig, LimitError};
 use serde::Serialize;
-use serde_json::to_value;
+use serde_json::{to_value, Value};
 use walkdir::DirEntry;
 
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
@@ -24,6 +27,8 @@ mod finding;
 // Import finding so we don't need to expose deeper into the crate.
 pub use crate::finding::FindingLevel;
 pub use crate::finding::PolicyFinding;
+mod finding_modifier;
+pub use finding_modifier::{FindingMatcher, FindingModifier, NameMatcher};
 
 /// Default semconv rules/functions for the semantic convention registry.
 pub const SEMCONV_REGO: &str = include_str!("../../../defaults/rego/semconv.rego");
@@ -179,8 +184,15 @@ impl Display for PolicyStage {
     }
 }
 
+/// Default wall-clock execution limit enforced per policy evaluation (30 seconds).
+pub const DEFAULT_EXECUTION_TIME_LIMIT: Duration = weaver_common::limits::DEFAULT_DURATION_LIMIT;
+
+/// Number of Rego evaluation steps between wall-clock timer checks.
+const DEFAULT_EXECUTION_CHECK_INTERVAL: NonZeroU32 =
+    NonZeroU32::new(1_000).expect("execution check interval must be non-zero");
+
 /// The policy engine.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Engine {
     // The `regorus` policy engine.
     engine: regorus::Engine,
@@ -191,13 +203,80 @@ pub struct Engine {
     // Policy packages loaded. This is used to check if a policy package has been imported
     // before evaluating it.
     policy_packages: HashSet<String>,
+    finding_modifier: Option<FindingModifier>,
+}
+
+/// A value converted to the policy engine's representation. A clone shares the converted data.
+#[derive(Debug, Clone)]
+pub struct InputValue(regorus::Value);
+
+impl InputValue {
+    /// The null value.
+    #[must_use]
+    pub fn null() -> Self {
+        Self(regorus::Value::Null)
+    }
+
+    /// Converts a JSON value.
+    pub fn from_json(json: Value) -> Result<Self, Error> {
+        serde_json::from_value(json)
+            .map(Self)
+            .map_err(|e| Error::InvalidInput {
+                error: e.to_string(),
+            })
+    }
+
+    /// Builds an object from named fields.
+    #[must_use]
+    pub fn object<'a>(fields: impl IntoIterator<Item = (&'a str, InputValue)>) -> Self {
+        let object: BTreeMap<regorus::Value, regorus::Value> = fields
+            .into_iter()
+            .map(|(name, value)| (regorus::Value::from(name), value.0))
+            .collect();
+        Self(regorus::Value::from(object))
+    }
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Engine {
-    /// Creates a new policy engine.
+    /// Creates a new policy engine configured with the default execution time limit.
     #[must_use]
     pub fn new() -> Self {
-        Default::default()
+        let mut engine = Self {
+            engine: regorus::Engine::new(),
+            coverage_enabled: false,
+            policy_package_count: 0,
+            policy_packages: HashSet::new(),
+            finding_modifier: None,
+        };
+        engine.set_execution_timer(Some(DEFAULT_EXECUTION_TIME_LIMIT));
+        engine
+    }
+
+    /// Configures the Rego execution wall-clock timer, or disables it when `limit` is `None`.
+    pub fn set_execution_timer(&mut self, limit: Option<Duration>) {
+        match limit {
+            Some(limit) => {
+                self.engine
+                    .set_execution_timer_config(ExecutionTimerConfig {
+                        limit,
+                        check_interval: DEFAULT_EXECUTION_CHECK_INTERVAL,
+                    });
+            }
+            None => {
+                self.engine.clear_execution_timer_config();
+            }
+        }
+    }
+
+    /// Sets compiled finding filters for every policy stage.
+    pub fn set_finding_filters(&mut self, filters: Vec<FindingMatcher>) {
+        self.finding_modifier = FindingModifier::from_matchers(filters);
     }
 
     /// Enables the coverage report.
@@ -358,7 +437,7 @@ impl Engine {
 
         // OPA Rego requires data documents to be structured values. We deserialize the
         // content here to validate the structure and pass it to the engine.
-        let parsed_value: serde_json::Value = match extension {
+        let parsed_value: Value = match extension {
             "json" => {
                 log::debug!("Including JSON data file {}", file_path.display());
                 serde_json::from_str(&content).map_err(|e| Error::InvalidData {
@@ -367,7 +446,7 @@ impl Engine {
             }
             "yaml" | "yml" => {
                 log::debug!("Including YAML data file {}", file_path.display());
-                serde_yaml::from_str(&content).map_err(|e| Error::InvalidData {
+                serde_saphyr::from_str(&content).map_err(|e| Error::InvalidData {
                     error: format!("Invalid YAML file {}: {}", file_path.display(), e),
                 })?
             }
@@ -396,7 +475,7 @@ impl Engine {
         for key in components.into_iter().rev() {
             let mut map = serde_json::Map::new();
             let _ = map.insert(key, wrapped);
-            wrapped = serde_json::Value::Object(map);
+            wrapped = Value::Object(map);
         }
 
         self.add_data(&wrapped)?;
@@ -531,13 +610,13 @@ impl Engine {
         let json_input = to_value(input).map_err(|e| Error::InvalidInput {
             error: e.to_string(),
         })?;
-
-        let value: regorus::Value =
-            serde_json::from_value(json_input).map_err(|e| Error::InvalidInput {
-                error: e.to_string(),
-            })?;
-        self.engine.set_input(value);
+        self.set_input_value(InputValue::from_json(json_input)?);
         Ok(())
+    }
+
+    /// Sets an already converted input document.
+    pub fn set_input_value(&mut self, input: InputValue) {
+        self.engine.set_input(input.0);
     }
 
     /// Returns true if there are any policy packages for a given stage.
@@ -559,8 +638,20 @@ impl Engine {
         let value = self
             .engine
             .eval_rule(format!("data.{stage}.deny"))
-            .map_err(|e| Error::ViolationEvaluationError {
-                error: e.to_string(),
+            .map_err(|e| {
+                let error = if e.chain().any(|cause| {
+                    matches!(
+                        cause.downcast_ref::<LimitError>(),
+                        Some(LimitError::TimeLimitExceeded { .. })
+                    )
+                }) {
+                    format!(
+                        "{e}. Increase it with `--policy-timeout <DURATION>` or `[policy].timeout` in `.weaver.toml` (use `unlimited` or `0` to disable)"
+                    )
+                } else {
+                    e.to_string()
+                };
+                Error::ViolationEvaluationError { error }
             })?;
 
         // Print the coverage report if enabled
@@ -592,7 +683,13 @@ impl Engine {
                 error: e.to_string(),
             })?;
 
-        Ok(violations)
+        let Some(modifier) = &self.finding_modifier else {
+            return Ok(violations);
+        };
+        Ok(violations
+            .into_iter()
+            .filter_map(|finding| modifier.apply(finding))
+            .collect())
     }
 }
 
@@ -638,7 +735,7 @@ fn is_hidden(entry: &DirEntry) -> bool {
 mod tests {
     use std::collections::HashMap;
 
-    use serde_yaml::Value;
+    use serde_json::Value;
 
     use weaver_common::error::format_errors;
 
@@ -652,11 +749,11 @@ mod tests {
         assert_eq!(policy_package, "data.before_resolution");
 
         let old_semconv = std::fs::read_to_string("data/registries/registry.network.old.yaml")?;
-        let old_semconv: Value = serde_yaml::from_str(&old_semconv)?;
+        let old_semconv: Value = serde_saphyr::from_str(&old_semconv)?;
         engine.add_data(&old_semconv)?;
 
         let new_semconv = std::fs::read_to_string("data/registries/registry.network.new.yaml")?;
-        let new_semconv: Value = serde_yaml::from_str(&new_semconv)?;
+        let new_semconv: Value = serde_saphyr::from_str(&new_semconv)?;
         engine.set_input(&new_semconv)?;
 
         let expected_violations: HashMap<String, PolicyFinding> = vec![
@@ -720,7 +817,7 @@ mod tests {
     /// The main registry and its dependency both define `host`, and each brief
     /// says where the definition came from. `core` is transitive: only `dep`
     /// depends on it.
-    fn entity_input(associations: serde_json::Value) -> serde_json::Value {
+    fn entity_input(associations: Value) -> Value {
         serde_json::json!({
             "schema_url": "https://example.com/main/1.0.0",
             "registry": {
@@ -741,14 +838,21 @@ mod tests {
                 },
             },
             "dependency_graph": {
-                "https://example.com/main/1.0.0": ["https://example.com/dep/1.0.0"],
-                "https://example.com/dep/1.0.0": ["https://example.com/core/1.0.0"],
+                "https://example.com/main/1.0.0": [
+                    {"schema_url": "https://example.com/dep/1.0.0"},
+                ],
+                "https://example.com/dep/1.0.0": [
+                    {
+                        "schema_url": "https://example.com/core/1.0.0",
+                        "upgraded_from": "https://example.com/core/0.9.0",
+                    },
+                ],
             },
         })
     }
 
     /// A reference into the dependency.
-    fn dep_ref(r#type: &str) -> serde_json::Value {
+    fn dep_ref(r#type: &str) -> Value {
         serde_json::json!({
             "type": r#type,
             "provenance": {"source": "https://example.com/dep/1.0.0"},
@@ -756,7 +860,7 @@ mod tests {
     }
 
     /// A reference into the dependency of the dependency.
-    fn core_ref(r#type: &str) -> serde_json::Value {
+    fn core_ref(r#type: &str) -> Value {
         serde_json::json!({
             "type": r#type,
             "provenance": {"source": "https://example.com/core/1.0.0"},
@@ -765,7 +869,7 @@ mod tests {
 
     /// Runs the entity policy over an input and returns the messages it reports,
     /// sorted.
-    fn resolved_entities(input: &serde_json::Value) -> Vec<String> {
+    fn resolved_entities(input: &Value) -> Vec<String> {
         let mut engine = Engine::new();
         _ = engine
             .add_policy("defaults/rego/semconv.rego", SEMCONV_REGO)
@@ -825,6 +929,19 @@ mod tests {
         );
     }
 
+    /// A leaf naming a pre-upgrade declared URL resolves to the upgraded dependency.
+    #[test]
+    fn test_lookup_entity_from_an_upgraded_dependency_url() {
+        let upgraded_ref = serde_json::json!({
+            "type": "service",
+            "provenance": {"source": "https://example.com/core/0.9.0"},
+        });
+        assert_eq!(
+            resolved_entities(&entity_input(serde_json::json!([upgraded_ref]))),
+            vec!["service -> core service"]
+        );
+    }
+
     /// A leaf names an entity type or the id of an entity refinement.
     #[test]
     fn test_lookup_entity_finds_a_refinement() {
@@ -863,7 +980,7 @@ mod tests {
 
         let new_semconv =
             std::fs::read_to_string("data/registries/registry.network.new.yaml").unwrap();
-        let new_semconv: Value = serde_yaml::from_str(&new_semconv).unwrap();
+        let new_semconv: Value = serde_saphyr::from_str(&new_semconv).unwrap();
         engine.set_input(&new_semconv).unwrap();
 
         let result = engine.check(PolicyStage::BeforeResolution);
@@ -897,11 +1014,11 @@ mod tests {
         assert!(result.is_ok());
 
         let old_semconv = std::fs::read_to_string("data/registries/registry.network.old.yaml")?;
-        let old_semconv: Value = serde_yaml::from_str(&old_semconv)?;
+        let old_semconv: Value = serde_saphyr::from_str(&old_semconv)?;
         engine.add_data(&old_semconv)?;
 
         let new_semconv = std::fs::read_to_string("data/registries/registry.network.new.yaml")?;
-        let new_semconv: Value = serde_yaml::from_str(&new_semconv)?;
+        let new_semconv: Value = serde_saphyr::from_str(&new_semconv)?;
         engine.set_input(&new_semconv)?;
 
         let expected_violations: HashMap<String, PolicyFinding> = vec![
@@ -1167,5 +1284,47 @@ mod tests {
         let mut engine = Engine::new();
         let result = engine.add_policies(temp_dir.path(), "[");
         assert!(matches!(result, Err(Error::InvalidGlobPattern { .. })));
+    }
+
+    #[test]
+    fn test_execution_timer_bounds_runaway_rego_evaluation_and_supports_unlimited() {
+        let rego = r#"
+package after_resolution
+import rego.v1
+
+deny contains finding if {
+    heavy := [x | some i in numbers.range(1, 200); some j in numbers.range(1, 200); x := i + j]
+    count(heavy) == 0
+    finding := {"type": "test", "message": "unreachable", "level": "violation"}
+}
+"#;
+        // 1. Default timer starts enabled (`DEFAULT_EXECUTION_TIME_LIMIT`).
+        let mut bounded = Engine::default();
+        bounded.set_execution_timer(Some(std::time::Duration::from_nanos(1)));
+        let pkg = bounded
+            .add_policy("work.rego", rego)
+            .expect("valid rego policy");
+        assert_eq!(pkg, "data.after_resolution");
+
+        let mut cloned_bounded = bounded.clone();
+        let err = cloned_bounded
+            .check(PolicyStage::AfterResolution)
+            .expect_err("comprehension should hit 1ns execution timer");
+        match err {
+            Error::ViolationEvaluationError { error } => {
+                assert!(error.contains("--policy-timeout"), "error: {error}");
+                assert!(error.contains("[policy].timeout"), "error: {error}");
+                assert!(error.contains("unlimited"), "error: {error}");
+            }
+            other => panic!("expected ViolationEvaluationError, got {other:?}"),
+        }
+
+        // 2. Setting `None` disables the execution timer (even across clone()).
+        bounded.set_execution_timer(None);
+        let mut cloned_unlimited = bounded.clone();
+        let findings = cloned_unlimited
+            .check(PolicyStage::AfterResolution)
+            .expect("unlimited execution timer should allow evaluation to complete");
+        assert!(findings.is_empty());
     }
 }

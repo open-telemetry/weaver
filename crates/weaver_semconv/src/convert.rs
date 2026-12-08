@@ -16,7 +16,8 @@ use crate::v1::{
     group::{
         AttributeGroupVisibilitySpec as V1VisibilitySpec, GroupSpec as V1GroupSpec,
         GroupType as V1GroupType, GroupWildcard as V1GroupWildcard,
-        InstrumentSpec as V1InstrumentSpec, SpanKindSpec as V1SpanKindSpec, SpanName as V1SpanName,
+        InstrumentSpec as V1InstrumentSpec, LinkAttributeRef as V1LinkAttributeRef,
+        SpanKindSpec as V1SpanKindSpec, SpanLink as V1SpanLink, SpanName as V1SpanName,
         SpanNameTemplate as V1SpanNameTemplate, TemplatePart as V1TemplatePart,
     },
     manifest::{
@@ -27,6 +28,7 @@ use crate::v1::{
     signal_requirement_level::SignalRequirementLevel as V1SignalRequirementLevel,
     stability::Stability as V1Stability,
 };
+use crate::v2::deprecated::Deprecated as V2Deprecated;
 use crate::v2::{
     attribute::{
         AttributeDef, AttributeOrGroupRef, AttributeRef, AttributeType as V2AttributeType,
@@ -47,9 +49,10 @@ use crate::v2::{
     metric::{InstrumentSpec as V2InstrumentSpec, Metric, MetricRefinement},
     signal_requirement_level::SignalRequirementLevel as V2SignalRequirementLevel,
     span::{
-        Span, SpanAttributeOrGroupRef, SpanAttributeRef, SpanKindSpec as V2SpanKindSpec,
-        SpanName as V2SpanName, SpanNameTemplate as V2SpanNameTemplate, SpanRefinement,
-        SpanRefinementAttributeOrGroupRef, TemplatePart as V2TemplatePart,
+        LinkAttributeRef as V2LinkAttributeRef, Span, SpanAttributeOrGroupRef, SpanAttributeRef,
+        SpanKindSpec as V2SpanKindSpec, SpanLink as V2SpanLink, SpanName as V2SpanName,
+        SpanNameTemplate as V2SpanNameTemplate, SpanRefinement, SpanRefinementAttributeOrGroupRef,
+        TemplatePart as V2TemplatePart,
     },
     stability::Stability as V2Stability,
     Imports as V2Imports, SemConvSpecV2,
@@ -109,8 +112,8 @@ pub(crate) fn v2_enum_entry_to_v1(e: V2EnumEntriesSpec) -> V1EnumEntriesSpec {
         value: v2_value_to_v1(e.value),
         brief: e.brief,
         note: e.note,
-        stability: e.stability.map(v2_stability_to_v1),
-        deprecated: e.deprecated,
+        stability: Some(v2_stability_to_v1(e.stability)),
+        deprecated: e.deprecated.map(Into::into),
         annotations: e.annotations,
     }
 }
@@ -188,9 +191,9 @@ pub(crate) fn v2_attribute_to_v1(attr: AttributeDef) -> V1AttributeSpec {
         tag: None,
         requirement_level: Default::default(),
         sampling_relevant: None,
-        note: attr.common.note,
+        note: attr.common.note.unwrap_or_default(),
         stability: Some(v2_stability_to_v1(attr.common.stability)),
-        deprecated: attr.common.deprecated,
+        deprecated: attr.common.deprecated.map(Into::into),
         annotations: if attr.common.annotations.is_empty() {
             None
         } else {
@@ -441,6 +444,34 @@ pub fn v2_span_name_to_v1(s: V2SpanName) -> V1SpanName {
     }
 }
 
+/// Converts a V2 span link into its V1 carrier form.
+#[must_use]
+pub fn v2_span_link_to_v1(link: V2SpanLink) -> V1SpanLink {
+    V1SpanLink {
+        r#ref: link.r#ref.to_string(),
+        brief: link.brief,
+        note: link.note,
+        attributes: link
+            .attributes
+            .into_iter()
+            .map(v2_link_attribute_to_v1)
+            .collect(),
+    }
+}
+
+/// Converts a V2 span link attribute reference into its V1 carrier form.
+#[must_use]
+pub fn v2_link_attribute_to_v1(a: V2LinkAttributeRef) -> V1LinkAttributeRef {
+    V1LinkAttributeRef {
+        r#ref: a.base.r#ref,
+        brief: a.base.brief,
+        examples: a.base.examples.map(v2_examples_to_v1),
+        requirement_level: a.base.requirement_level.map(v2_requirement_level_to_v1),
+        note: a.base.note,
+        annotations: a.base.annotations,
+    }
+}
+
 /// Converts a V2 stability level to V1.
 #[must_use]
 pub fn v2_stability_to_v1(s: V2Stability) -> V1Stability {
@@ -573,7 +604,7 @@ impl From<V2RegistryManifest> for V1RegistryManifest {
 pub(crate) fn v2_metric_to_v1(metric: Metric) -> V1GroupSpec {
     let (attribute_refs, include_groups) = split_attributes_and_groups_to_v1(metric.attributes);
     V1GroupSpec {
-        id: format!("metric.{}", &metric.name),
+        id: format!("metric.{}", metric.name),
         r#type: V1GroupType::Metric,
         brief: metric.common.brief,
         note: metric.common.note,
@@ -582,7 +613,7 @@ pub(crate) fn v2_metric_to_v1(metric: Metric) -> V1GroupSpec {
         include_groups,
         attribute_unrefs: vec![],
         stability: Some(v2_stability_to_v1(metric.common.stability)),
-        deprecated: metric.common.deprecated,
+        deprecated: metric.common.deprecated.map(Into::into),
         attributes: attribute_refs,
         span_kind: None,
         events: Default::default(),
@@ -605,6 +636,7 @@ pub(crate) fn v2_metric_to_v1(metric: Metric) -> V1GroupSpec {
         visibility: None,
         is_v2: true,
         span_name: None,
+        span_links: Vec::new(),
         requirement_level: metric
             .requirement_level
             .map(v2_signal_requirement_level_to_v1),
@@ -620,13 +652,13 @@ pub(crate) fn v2_metric_refinement_to_v1(r: MetricRefinement) -> V1GroupSpec {
         id: r.id.to_string(),
         r#type: V1GroupType::Metric,
         brief: r.brief.unwrap_or_default(),
-        note: r.note.unwrap_or_default(),
+        note: r.note,
         prefix: Default::default(),
-        extends: Some(format!("metric.{}", &r.r#ref)),
+        extends: Some(format!("metric.{}", r.r#ref)),
         include_groups,
         attribute_unrefs,
         stability: r.stability.map(v2_stability_to_v1),
-        deprecated: r.deprecated,
+        deprecated: r.deprecated.map(Into::into),
         attributes: attribute_refs,
         span_kind: None,
         events: Default::default(),
@@ -643,12 +675,14 @@ pub(crate) fn v2_metric_refinement_to_v1(r: MetricRefinement) -> V1GroupSpec {
         },
         entity_associations: r
             .entity_associations
+            .unwrap_or_default()
             .into_iter()
             .map(v2_entity_association_to_v1)
             .collect(),
         visibility: None,
         is_v2: true,
         span_name: None,
+        span_links: Vec::new(),
         requirement_level: None,
     }
 }
@@ -658,7 +692,7 @@ pub(crate) fn v2_metric_refinement_to_v1(r: MetricRefinement) -> V1GroupSpec {
 pub(crate) fn v2_span_to_v1(span: Span) -> V1GroupSpec {
     let (attribute_refs, include_groups) = split_span_attributes_and_groups_to_v1(span.attributes);
     V1GroupSpec {
-        id: format!("span.{}", &span.r#type),
+        id: format!("span.{}", span.r#type),
         r#type: V1GroupType::Span,
         brief: span.common.brief,
         note: span.common.note,
@@ -667,14 +701,14 @@ pub(crate) fn v2_span_to_v1(span: Span) -> V1GroupSpec {
         include_groups,
         attribute_unrefs: vec![],
         stability: Some(v2_stability_to_v1(span.common.stability)),
-        deprecated: span.common.deprecated,
+        deprecated: span.common.deprecated.map(Into::into),
         attributes: attribute_refs,
         span_kind: Some(v2_span_kind_to_v1(span.kind)),
         events: vec![],
         metric_name: None,
         instrument: None,
         unit: None,
-        name: Some(format!("{}", &span.r#type)),
+        name: Some(format!("{}", span.r#type)),
         display_name: None,
         body: None,
         annotations: if span.common.annotations.is_empty() {
@@ -690,6 +724,7 @@ pub(crate) fn v2_span_to_v1(span: Span) -> V1GroupSpec {
         visibility: None,
         is_v2: true,
         span_name: Some(v2_span_name_to_v1(span.name)),
+        span_links: span.links.into_iter().map(v2_span_link_to_v1).collect(),
         requirement_level: span
             .requirement_level
             .map(v2_signal_requirement_level_to_v1),
@@ -705,20 +740,20 @@ pub(crate) fn v2_span_refinement_to_v1(r: SpanRefinement) -> V1GroupSpec {
         id: r.id.to_string(),
         r#type: V1GroupType::Span,
         brief: r.brief.unwrap_or_default(),
-        note: r.note.unwrap_or_default(),
+        note: r.note,
         prefix: Default::default(),
-        extends: Some(format!("span.{}", &r.r#ref)),
+        extends: Some(format!("span.{}", r.r#ref)),
         include_groups,
         attribute_unrefs,
         stability: r.stability.map(v2_stability_to_v1),
-        deprecated: r.deprecated,
+        deprecated: r.deprecated.map(Into::into),
         attributes: attribute_refs,
         span_kind: None,
         events: vec![],
         metric_name: None,
         instrument: None,
         unit: None,
-        name: Some(format!("{}", &r.id)),
+        name: Some(format!("{}", r.id)),
         display_name: None,
         body: None,
         annotations: if r.annotations.is_empty() {
@@ -728,12 +763,14 @@ pub(crate) fn v2_span_refinement_to_v1(r: SpanRefinement) -> V1GroupSpec {
         },
         entity_associations: r
             .entity_associations
+            .unwrap_or_default()
             .into_iter()
             .map(v2_entity_association_to_v1)
             .collect(),
         visibility: None,
         is_v2: true,
         span_name: r.name.map(v2_span_name_to_v1),
+        span_links: Vec::new(),
         requirement_level: None,
     }
 }
@@ -743,7 +780,7 @@ pub(crate) fn v2_span_refinement_to_v1(r: SpanRefinement) -> V1GroupSpec {
 pub(crate) fn v2_event_to_v1(event: Event) -> V1GroupSpec {
     let (attribute_refs, include_groups) = split_attributes_and_groups_to_v1(event.attributes);
     V1GroupSpec {
-        id: format!("event.{}", &event.name),
+        id: format!("event.{}", event.name),
         r#type: V1GroupType::Event,
         brief: event.common.brief,
         note: event.common.note,
@@ -752,7 +789,7 @@ pub(crate) fn v2_event_to_v1(event: Event) -> V1GroupSpec {
         include_groups,
         attribute_unrefs: vec![],
         stability: Some(v2_stability_to_v1(event.common.stability)),
-        deprecated: event.common.deprecated,
+        deprecated: event.common.deprecated.map(Into::into),
         attributes: attribute_refs,
         span_kind: None,
         events: Default::default(),
@@ -775,6 +812,7 @@ pub(crate) fn v2_event_to_v1(event: Event) -> V1GroupSpec {
         visibility: None,
         is_v2: true,
         span_name: None,
+        span_links: Vec::new(),
         requirement_level: event
             .requirement_level
             .map(v2_signal_requirement_level_to_v1),
@@ -790,13 +828,13 @@ pub(crate) fn v2_event_refinement_to_v1(r: EventRefinement) -> V1GroupSpec {
         id: r.id.to_string(),
         r#type: V1GroupType::Event,
         brief: r.brief.unwrap_or_default(),
-        note: r.note.unwrap_or_default(),
+        note: r.note,
         prefix: Default::default(),
-        extends: Some(format!("event.{}", &r.r#ref)),
+        extends: Some(format!("event.{}", r.r#ref)),
         include_groups,
         attribute_unrefs,
         stability: r.stability.map(v2_stability_to_v1),
-        deprecated: r.deprecated,
+        deprecated: r.deprecated.map(Into::into),
         attributes: attribute_refs,
         span_kind: None,
         events: vec![],
@@ -813,12 +851,14 @@ pub(crate) fn v2_event_refinement_to_v1(r: EventRefinement) -> V1GroupSpec {
         },
         entity_associations: r
             .entity_associations
+            .unwrap_or_default()
             .into_iter()
             .map(v2_entity_association_to_v1)
             .collect(),
         visibility: None,
         is_v2: true,
         span_name: None,
+        span_links: Vec::new(),
         requirement_level: None,
     }
 }
@@ -839,7 +879,7 @@ pub(crate) fn v2_entity_to_v1(entity: Entity) -> V1GroupSpec {
         .collect();
 
     V1GroupSpec {
-        id: format!("entity.{}", &entity.r#type),
+        id: format!("entity.{}", entity.r#type),
         r#type: V1GroupType::Entity,
         brief: entity.common.brief,
         note: entity.common.note,
@@ -848,7 +888,7 @@ pub(crate) fn v2_entity_to_v1(entity: Entity) -> V1GroupSpec {
         include_groups: vec![],
         attribute_unrefs: vec![],
         stability: Some(v2_stability_to_v1(entity.common.stability)),
-        deprecated: entity.common.deprecated,
+        deprecated: entity.common.deprecated.map(Into::into),
         attributes,
         span_kind: None,
         events: Default::default(),
@@ -867,6 +907,7 @@ pub(crate) fn v2_entity_to_v1(entity: Entity) -> V1GroupSpec {
         visibility: None,
         is_v2: true,
         span_name: None,
+        span_links: Vec::new(),
         requirement_level: entity
             .requirement_level
             .map(v2_signal_requirement_level_to_v1),
@@ -895,13 +936,13 @@ pub(crate) fn v2_entity_refinement_to_v1(r: EntityRefinement) -> V1GroupSpec {
         id: r.id.to_string(),
         r#type: V1GroupType::Entity,
         brief: r.brief.unwrap_or_default(),
-        note: r.note.unwrap_or_default(),
+        note: r.note,
         prefix: Default::default(),
-        extends: Some(format!("entity.{}", &r.r#ref)),
+        extends: Some(format!("entity.{}", r.r#ref)),
         include_groups: vec![],
         attribute_unrefs,
         stability: r.stability.map(v2_stability_to_v1),
-        deprecated: r.deprecated,
+        deprecated: r.deprecated.map(Into::into),
         attributes,
         span_kind: None,
         events: Default::default(),
@@ -920,6 +961,7 @@ pub(crate) fn v2_entity_refinement_to_v1(r: EntityRefinement) -> V1GroupSpec {
         visibility: None,
         is_v2: true,
         span_name: None,
+        span_links: Vec::new(),
         requirement_level: None,
     }
 }
@@ -933,10 +975,10 @@ pub(crate) fn v2_attribute_group_to_v1(ag: AttributeGroup) -> V1GroupSpec {
                 split_attributes_and_groups_to_v1(internal.attributes);
 
             V1GroupSpec {
-                id: format!("{}", &internal.id),
+                id: format!("{}", internal.id),
                 r#type: V1GroupType::AttributeGroup,
-                brief: format!("{}", &internal.id),
-                note: "".to_owned(),
+                brief: format!("{}", internal.id),
+                note: None,
                 prefix: Default::default(),
                 extends: None,
                 include_groups,
@@ -958,6 +1000,7 @@ pub(crate) fn v2_attribute_group_to_v1(ag: AttributeGroup) -> V1GroupSpec {
                 visibility: Some(V1VisibilitySpec::Internal),
                 is_v2: true,
                 span_name: None,
+                span_links: Vec::new(),
             }
         }
         AttributeGroup::Public(public) => {
@@ -973,7 +1016,7 @@ pub(crate) fn v2_attribute_group_to_v1(ag: AttributeGroup) -> V1GroupSpec {
                 include_groups,
                 attribute_unrefs: vec![],
                 stability: Some(v2_stability_to_v1(public.common.stability)),
-                deprecated: public.common.deprecated,
+                deprecated: public.common.deprecated.map(Into::into),
                 attributes,
                 span_kind: None,
                 events: vec![],
@@ -993,6 +1036,7 @@ pub(crate) fn v2_attribute_group_to_v1(ag: AttributeGroup) -> V1GroupSpec {
                 visibility: Some(V1VisibilitySpec::Public),
                 is_v2: true,
                 span_name: None,
+                span_links: Vec::new(),
             }
         }
     }
@@ -1039,6 +1083,7 @@ pub fn v2_to_v1_spec(spec: SemConvSpecV2, file_name: &str) -> SemConvSpecV1 {
             brief: "<synthetic v2>".to_owned(),
             is_v2: true,
             span_name: None,
+            span_links: Vec::new(),
             ..Default::default()
         });
     }
@@ -1133,7 +1178,7 @@ pub(crate) fn v1_enum_entry_to_v2(e: V1EnumEntriesSpec) -> V2EnumEntriesSpec {
         value: v1_value_to_v2(e.value),
         brief: e.brief,
         note: e.note,
-        stability,
+        stability: stability.unwrap_or_default(),
         deprecated,
         annotations: e.annotations,
     }
@@ -1260,19 +1305,22 @@ pub fn v1_span_name_to_v2(s: V1SpanName) -> V2SpanName {
 ///
 /// In V1, `stability: deprecated` was valid, whereas in V2 `Deprecated` is no longer a stability level.
 /// When encountering `V1Stability::Deprecated`, its V2 stability is set to `V2Stability::Development`
-/// ("experimental") and its `deprecated` field defaults to `Deprecated::Unspecified` if not already set.
+/// ("experimental") and its `deprecated` field defaults to `Uncategorized` if not already set.
 /// This matches the state of semantic conventions when Stability::Deprecated was first removed.
+///
+/// v1 plain string deprecations become `Uncategorized`.
 #[must_use]
 pub fn v1_stability_and_deprecated_to_v2(
     stability: Option<V1Stability>,
     deprecated: Option<Deprecated>,
-) -> (Option<V2Stability>, Option<Deprecated>) {
+) -> (Option<V2Stability>, Option<V2Deprecated>) {
+    let deprecated = deprecated.map(V2Deprecated::from);
     match stability {
         #[allow(deprecated)]
         Some(V1Stability::Deprecated) => (
             Some(V2Stability::Development),
             deprecated.or_else(|| {
-                Some(Deprecated::Unspecified {
+                Some(V2Deprecated::Uncategorized {
                     note: "converted from no-note legacy V1 deprecation".to_owned(),
                 })
             }),
@@ -1519,7 +1567,7 @@ mod tests {
         let mut annotations = BTreeMap::new();
         let _ = annotations.insert(
             "custom_key".to_owned(),
-            YamlValue(serde_yaml::Value::String("custom_val".to_owned())),
+            YamlValue(serde_json::Value::String("custom_val".to_owned())),
         );
 
         let v2_enum_entry = V2EnumEntriesSpec {
@@ -1527,8 +1575,8 @@ mod tests {
             value: V2ValueSpec::String("SUCCESS".to_owned()),
             brief: Some("Success status".to_owned()),
             note: Some("Detailed status note".to_owned()),
-            stability: Some(V2Stability::Stable),
-            deprecated: Some(Deprecated::Renamed {
+            stability: V2Stability::Stable,
+            deprecated: Some(V2Deprecated::Renamed {
                 renamed_to: "new_ok".to_owned(),
                 note: Some("Use new_ok instead".to_owned()),
             }),
@@ -1580,7 +1628,7 @@ mod tests {
                 value: V2ValueSpec::Int(1),
                 brief: None,
                 note: None,
-                stability: None,
+                stability: V2Stability::Development,
                 deprecated: None,
                 annotations: Default::default(),
             }],
@@ -1754,7 +1802,7 @@ mod tests {
         let mut annotations = BTreeMap::new();
         let _ = annotations.insert(
             "tier".to_owned(),
-            YamlValue(serde_yaml::Value::String("core".to_owned())),
+            YamlValue(serde_json::Value::String("core".to_owned())),
         );
 
         let attr_def = AttributeDef {
@@ -1763,9 +1811,9 @@ mod tests {
             examples: Some(V2Examples::Int(200)),
             common: CommonFields {
                 brief: "HTTP response status code".to_owned(),
-                note: "Note text".to_owned(),
+                note: Some("Note text".to_owned()),
                 stability: V2Stability::Stable,
-                deprecated: Some(Deprecated::Renamed {
+                deprecated: Some(V2Deprecated::Renamed {
                     renamed_to: "response.status_code".to_owned(),
                     note: Some("Use response.status_code".to_owned()),
                 }),
@@ -1917,7 +1965,7 @@ attributes:
   - ref: some_attr
   - ref_group: some_group
 "#;
-        let metric = serde_yaml::from_str::<Metric>(yaml).expect("Failed to parse YAML string");
+        let metric = serde_saphyr::from_str::<Metric>(yaml).expect("Failed to parse YAML string");
         let v1_group = v2_metric_to_v1(metric);
         assert_eq!(v1_group.id, "metric.my_metric");
         assert_eq!(v1_group.r#type, V1GroupType::Metric);
@@ -1949,7 +1997,7 @@ attributes:
                 annotations: Default::default(),
             })],
             annotations: Default::default(),
-            entity_associations: vec![],
+            entity_associations: None,
         };
 
         let v1_group = v2_metric_refinement_to_v1(refinement);
@@ -1972,7 +2020,7 @@ attributes:
             },
             common: CommonFields {
                 brief: "Client HTTP span".to_owned(),
-                note: "Span details".to_owned(),
+                note: Some("Span details".to_owned()),
                 stability: V2Stability::Stable,
                 deprecated: None,
                 annotations: Default::default(),
@@ -1989,6 +2037,7 @@ attributes:
                 sampling_relevant: Some(true),
             })],
             entity_associations: vec![],
+            links: vec![],
             requirement_level: None,
         };
 
@@ -2022,7 +2071,7 @@ attributes:
             deprecated: None,
             attributes: vec![],
             annotations: Default::default(),
-            entity_associations: vec![],
+            entity_associations: None,
         };
 
         let v1_group = v2_span_refinement_to_v1(refinement);
@@ -2071,7 +2120,7 @@ attributes:
             name: SignalId::from("exception"),
             common: CommonFields {
                 brief: "An exception occurred".to_owned(),
-                note: "Event details".to_owned(),
+                note: Some("Event details".to_owned()),
                 stability: V2Stability::Stable,
                 deprecated: None,
                 annotations: Default::default(),
@@ -2107,7 +2156,7 @@ attributes:
             deprecated: None,
             attributes: vec![],
             annotations: Default::default(),
-            entity_associations: vec![],
+            entity_associations: None,
         };
 
         let v1_group = v2_event_refinement_to_v1(refinement);
@@ -2127,7 +2176,7 @@ description:
 brief: Test entity
 stability: stable
 "#;
-        let entity = serde_yaml::from_str::<Entity>(yaml).expect("Failed to parse YAML string");
+        let entity = serde_saphyr::from_str::<Entity>(yaml).expect("Failed to parse YAML string");
         let v1_group = v2_entity_to_v1(entity);
         assert_eq!(v1_group.id, "entity.my_entity");
         assert_eq!(v1_group.r#type, V1GroupType::Entity);
@@ -2245,7 +2294,7 @@ stability: stable
             id: SignalId::from("public.group"),
             common: CommonFields {
                 brief: "Public attribute group".to_owned(),
-                note: "Group notes".to_owned(),
+                note: Some("Group notes".to_owned()),
                 stability: V2Stability::Stable,
                 deprecated: None,
                 annotations: Default::default(),
@@ -2298,7 +2347,7 @@ stability: stable
                 examples: Some(V2Examples::String("GET".to_owned())),
                 common: CommonFields {
                     brief: "HTTP method".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: V2Stability::Stable,
                     deprecated: None,
                     annotations: Default::default(),
@@ -2310,7 +2359,7 @@ stability: stable
                 unit: "ms".to_owned(),
                 common: CommonFields {
                     brief: "Server duration".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: V2Stability::Stable,
                     deprecated: None,
                     annotations: Default::default(),
@@ -2371,7 +2420,7 @@ stability: stable
         assert_eq!(stab, Some(V2Stability::Development));
         assert_eq!(
             dep,
-            Some(Deprecated::Unspecified {
+            Some(V2Deprecated::Uncategorized {
                 note: "converted from no-note legacy V1 deprecation".to_owned()
             })
         );
@@ -2385,7 +2434,7 @@ stability: stable
             Some(existing_dep.clone()),
         );
         assert_eq!(stab, Some(V2Stability::Development));
-        assert_eq!(dep, Some(existing_dep));
+        assert_eq!(dep, Some(existing_dep.into()));
 
         // Test v1_enum_entry_to_v2 with deprecated stability
         let v1_entry = V1EnumEntriesSpec {
@@ -2398,10 +2447,24 @@ stability: stable
             annotations: None,
         };
         let v2_entry = v1_enum_entry_to_v2(v1_entry);
-        assert_eq!(v2_entry.stability, Some(V2Stability::Development));
+        assert_eq!(v2_entry.stability, V2Stability::Development);
+
+        let v1_entry_no_stability = V1EnumEntriesSpec {
+            id: "foo".to_owned(),
+            value: V1ValueSpec::String("bar".to_owned()),
+            brief: None,
+            note: None,
+            stability: None,
+            deprecated: None,
+            annotations: None,
+        };
+        assert_eq!(
+            v1_enum_entry_to_v2(v1_entry_no_stability).stability,
+            V2Stability::default()
+        );
         assert_eq!(
             v2_entry.deprecated,
-            Some(Deprecated::Unspecified {
+            Some(V2Deprecated::Uncategorized {
                 note: "converted from no-note legacy V1 deprecation".to_owned()
             })
         );

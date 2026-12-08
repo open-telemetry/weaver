@@ -9,7 +9,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    deprecated::Deprecated,
+    v2::deprecated::Deprecated,
     v2::{
         attribute::{AttributeOrGroupRef, RefinementAttributeOrGroupRef},
         entity_association::EntityAssociation,
@@ -99,11 +99,14 @@ pub struct MetricRefinement {
     pub attributes: Vec<RefinementAttributeOrGroupRef>,
     /// Which resources this metric should be associated with.
     ///
+    /// When `None` (omitted), inherits the parent metric's entity associations.
+    /// When `Some(list)`, replaces the parent's entity associations (an empty list clears them).
+    ///
     /// The list is an implicit `one_of` (telemetry must satisfy at least one entry); each entry is an
     /// entity reference or a nested `one_of`/`all_of` expression.
     #[serde(default)]
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub entity_associations: Vec<EntityAssociation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entity_associations: Option<Vec<EntityAssociation>>,
 
     /// Refines the brief description of the signal.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -136,7 +139,7 @@ instrument: histogram
 unit: s
 requirement_level: opt_in
 "#;
-        let metric = serde_yaml::from_str::<Metric>(yaml).expect("Failed to parse YAML string");
+        let metric = serde_saphyr::from_str::<Metric>(yaml).expect("Failed to parse YAML string");
         assert_eq!(metric.instrument, InstrumentSpec::Histogram);
         assert_eq!(metric.unit, "s");
     }

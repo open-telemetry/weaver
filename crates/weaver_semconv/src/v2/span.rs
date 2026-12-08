@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    deprecated::Deprecated,
+    v2::deprecated::Deprecated,
     v2::{
         attribute::{AttributeRef, AttributeUnref},
         entity_association::EntityAssociation,
@@ -443,6 +443,45 @@ pub fn split_span_attributes_and_groups(
     (attribute_refs, groups)
 }
 
+/// Declares a link from this span to another span.
+///
+/// Span links model relations that do not fit the parent/child tree,
+/// for example a batch consumer span that links to the creation
+/// context of each message it processes.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+#[serde(rename_all = "snake_case")]
+pub struct SpanLink {
+    /// The type of the span this link points at (the link's target),
+    /// not the type of the span that declares the link.
+    pub r#ref: SignalId,
+    /// The brief description of the link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brief: Option<String>,
+    /// The more elaborate description of the link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// List of attributes expected on the link itself.
+    /// Attribute-group references are not supported on links; each entry
+    /// is a single attribute reference.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub attributes: Vec<LinkAttributeRef>,
+}
+
+/// A reference to an attribute expected on a span link.
+///
+/// Links carry a dedicated reference type without sampling relevance:
+/// a link can be attached before or after the span starts.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+#[serde(rename_all = "snake_case")]
+pub struct LinkAttributeRef {
+    /// Baseline attribute reference.
+    #[serde(flatten)]
+    pub base: AttributeRef,
+}
+
 /// Defines a new Span signal.
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -466,6 +505,10 @@ pub struct Span {
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub entity_associations: Vec<EntityAssociation>,
+    /// Declares links from this span to other spans.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<SpanLink>,
     /// The requirement level of the span. Defaults to 'recommended' when omitted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requirement_level: Option<SignalRequirementLevel>,
@@ -493,12 +536,14 @@ pub struct SpanRefinement {
     pub attributes: Vec<SpanRefinementAttributeOrGroupRef>,
     /// Which resources this span should be associated with.
     ///
+    /// When `None` (omitted), inherits the parent span's entity associations.
+    /// When `Some(list)`, replaces the parent's entity associations (an empty list clears them).
+    ///
     /// The list is an implicit `one_of` (telemetry must satisfy at least one entry); each entry is an
     /// entity reference or a nested `one_of`/`all_of` expression.
-    /// Note: This field is currently not propagated during resolution.
     #[serde(default)]
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub entity_associations: Vec<EntityAssociation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entity_associations: Option<Vec<EntityAssociation>>,
 
     /// Refines the brief description of the signal.
     /// Note: This field is currently not propagated during resolution.
@@ -527,6 +572,97 @@ pub struct SpanRefinement {
 mod tests {
     use super::*;
     use crate::v2::attribute::AttributeRef;
+    use crate::v2::attribute::{BasicRequirementLevelSpec, RequirementLevel};
+
+    #[test]
+    fn test_span_links_deserialization() {
+        // A span with two links: one minimal, one full.
+        let span: Span = serde_saphyr::from_str(
+            r#"type: messaging.consumer.process
+name:
+  note: "process {messaging.destination.name}"
+stability: stable
+kind: consumer
+brief: Processes a batch of messages.
+links:
+  - ref: messaging.producer.publish
+  - ref: messaging.producer.publish
+    brief: One link per message in the batch.
+    attributes:
+      - ref: messaging.message.id
+        requirement_level: required
+"#,
+        )
+        .expect("Failed to parse span with links");
+
+        assert_eq!(span.links.len(), 2);
+
+        // The minimal link: only `ref`; everything else defaults.
+        let minimal = &span.links[0];
+        assert_eq!(minimal.r#ref.to_string(), "messaging.producer.publish");
+        assert!(minimal.brief.is_none());
+        assert!(minimal.attributes.is_empty());
+
+        // The full link carries a brief and one attribute ref with a level.
+        let full = &span.links[1];
+        assert_eq!(
+            full.brief.as_deref(),
+            Some("One link per message in the batch.")
+        );
+        assert_eq!(full.attributes.len(), 1);
+        assert_eq!(
+            full.attributes[0].base.requirement_level,
+            Some(RequirementLevel::Basic(BasicRequirementLevelSpec::Required))
+        );
+
+        // A span without a `links` key parses to an empty list.
+        let without: Span = serde_saphyr::from_str(
+            r#"type: my_span
+name:
+  note: "{some} {name}"
+stability: stable
+kind: client
+brief: Test span
+"#,
+        )
+        .expect("Failed to parse span without links");
+        assert!(without.links.is_empty());
+    }
+
+    #[test]
+    fn test_span_link_rejects_attribute_group_ref() {
+        // Both illegal shapes must fail at parse time: a bare group entry
+        // on the missing `ref`, a group key next to a valid `ref` as unknown.
+        let span_yaml = |attribute_entry: &str| {
+            format!(
+                r#"type: my_span
+name:
+  note: "{{some}} {{name}}"
+stability: stable
+kind: client
+brief: Test span
+links:
+  - ref: other_span
+    attributes:
+      - {attribute_entry}
+"#
+            )
+        };
+        let err = serde_saphyr::from_str::<Span>(&span_yaml("ref_group: some.group"))
+            .expect_err("a bare ref_group entry must not parse");
+        assert!(
+            err.to_string().contains("missing field `ref`"),
+            "unexpected parse error: {err}"
+        );
+        let err = serde_saphyr::from_str::<Span>(&span_yaml(
+            "ref: real.attr\n        ref_group: some.group",
+        ))
+        .expect_err("a ref_group key next to a ref must not parse");
+        assert!(
+            err.to_string().contains("unknown field `ref_group`"),
+            "unexpected parse error: {err}"
+        );
+    }
 
     #[test]
     fn test_span_attribute_ref_rejects_stability_and_deprecated() {
@@ -535,7 +671,7 @@ mod tests {
             ("deprecated:\n  reason: obsoleted", "deprecated"),
         ] {
             let yaml = format!("ref: my.attribute\n{field}\n");
-            let err = serde_yaml::from_str::<SpanAttributeRef>(&yaml)
+            let err = serde_saphyr::from_str::<SpanAttributeRef>(&yaml)
                 .expect_err("stability/deprecated must not be allowed on span attribute refs");
             assert!(err.to_string().contains(&format!("unknown field `{name}`")));
         }
@@ -746,7 +882,7 @@ templates:
   - "HTTP"
 note: "test note"
 "#;
-        let parsed: SpanName = serde_yaml::from_str(yaml).unwrap();
+        let parsed: SpanName = serde_saphyr::from_str(yaml).unwrap();
         assert_eq!(parsed.templates.len(), 3);
         assert_eq!(
             parsed.templates[0].pattern,
@@ -757,13 +893,13 @@ note: "test note"
 
         // Backwards compatibility: note only
         let yaml_note_only = "note: free form note\n";
-        let parsed_note: SpanName = serde_yaml::from_str(yaml_note_only).unwrap();
+        let parsed_note: SpanName = serde_saphyr::from_str(yaml_note_only).unwrap();
         assert!(parsed_note.templates.is_empty());
         assert_eq!(parsed_note.note.as_deref(), Some("free form note"));
 
         // Roundtrip serialization: templates serialize as objects with pattern, attributes, parts
-        let serialized = serde_yaml::to_string(&parsed).unwrap();
-        let roundtrip: SpanName = serde_yaml::from_str(&serialized).unwrap();
+        let serialized = serde_saphyr::to_string(&parsed).unwrap();
+        let roundtrip: SpanName = serde_saphyr::from_str(&serialized).unwrap();
         assert_eq!(roundtrip, parsed);
 
         // JSON roundtrip
@@ -776,14 +912,14 @@ note: "test note"
 pattern: "HTTP"
 unknown_key: "val"
 "#;
-        assert!(serde_yaml::from_str::<SpanNameTemplate>(invalid_yaml).is_err());
+        assert!(serde_saphyr::from_str::<SpanNameTemplate>(invalid_yaml).is_err());
 
         // Inconsistent attributes rejected
         let inconsistent_yaml = r#"
 pattern: "{a}"
 attributes: ["b"]
 "#;
-        assert!(serde_yaml::from_str::<SpanNameTemplate>(inconsistent_yaml).is_err());
+        assert!(serde_saphyr::from_str::<SpanNameTemplate>(inconsistent_yaml).is_err());
 
         let inconsistent_parts = r#"
 pattern: "{a}"
@@ -791,7 +927,7 @@ parts:
   - type: literal
     value: "a"
 "#;
-        assert!(serde_yaml::from_str::<SpanNameTemplate>(inconsistent_parts).is_err());
+        assert!(serde_saphyr::from_str::<SpanNameTemplate>(inconsistent_parts).is_err());
 
         let complete_object = r#"
 pattern: "{a}"
@@ -800,9 +936,9 @@ parts:
   - type: attribute
     attribute: "a"
 "#;
-        assert!(serde_yaml::from_str::<SpanNameTemplate>(complete_object).is_ok());
-        assert!(serde_yaml::from_str::<SpanNameTemplate>("{}").is_err());
-        assert!(serde_yaml::from_str::<SpanNameTemplate>("pattern: ''").is_err());
+        assert!(serde_saphyr::from_str::<SpanNameTemplate>(complete_object).is_ok());
+        assert!(serde_saphyr::from_str::<SpanNameTemplate>("{}").is_err());
+        assert!(serde_saphyr::from_str::<SpanNameTemplate>("pattern: ''").is_err());
 
         let invalid_type = serde_json::from_str::<SpanNameTemplate>("42").unwrap_err();
         assert!(invalid_type

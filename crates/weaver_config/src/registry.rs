@@ -5,10 +5,29 @@
 //! These sections apply to all subcommands that accept them (check, generate,
 //! live-check, etc.). CLI flags always take precedence over config values.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
+use serde_json::Value;
+use weaver_checker::{Error as CheckerError, FindingMatcher};
+use weaver_common::vdir::{ArchiveFileLimit, ByteSizeLimit};
+use weaver_common::DurationLimit;
+
+/// Virtual directory download and archive extraction limits (`[vdir]` in `.weaver.toml`).
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+#[schemars(inline)]
+pub struct VdirConfig {
+    /// Maximum size in bytes for HTTP downloads and total uncompressed archive extraction.
+    /// Accepts non-negative integers, byte-size strings (e.g. `"512MiB"`, `"1GiB"`), or
+    /// `"unlimited"` / `0` to disable.
+    pub max_size: Option<ByteSizeLimit>,
+    /// Maximum number of entries allowed when extracting `.tar.gz` or `.zip` archives.
+    /// Accepts non-negative integers or `"unlimited"` / `0` to disable.
+    pub max_archive_files: Option<ArchiveFileLimit>,
+}
 
 /// Registry configuration — where to load the semantic convention registry from.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, JsonSchema)]
@@ -37,6 +56,41 @@ pub struct PolicyConfig {
     pub skip: Option<bool>,
     /// Display the policy coverage report.
     pub display_policy_coverage: Option<bool>,
+    /// Maximum wall-clock execution duration for Rego policy evaluation.
+    /// Accepts duration strings (e.g. `"30s"`, `"500ms"`, `"2m"`), integer seconds,
+    /// or `"unlimited"` / `0` to disable.
+    pub timeout: Option<DurationLimit>,
+    /// Finding filters scoped by signal type, signal name, or context.
+    pub finding_filters: Option<Vec<PolicyFindingFilter>>,
+}
+
+/// Excludes finding IDs within an optional signal and context scope.
+#[derive(Debug, Clone, Deserialize, PartialEq, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyFindingFilter {
+    /// Finding IDs to exclude.
+    pub exclude: Vec<String>,
+    /// Optional exact signal type.
+    pub signal_type: Option<String>,
+    /// Optional signal name glob patterns.
+    #[serde(default)]
+    pub signal_names: Vec<String>,
+    /// Context keys that must match; additional finding keys are allowed.
+    #[serde(default)]
+    pub context: BTreeMap<String, Value>,
+}
+
+impl TryFrom<&PolicyFindingFilter> for FindingMatcher {
+    type Error = CheckerError;
+
+    fn try_from(filter: &PolicyFindingFilter) -> Result<Self, Self::Error> {
+        Self::new(
+            &filter.exclude,
+            filter.signal_type.as_deref(),
+            &filter.signal_names,
+            &filter.context,
+        )
+    }
 }
 
 /// Diagnostic output configuration.
@@ -54,7 +108,36 @@ pub struct DiagnosticsConfig {
 
 #[cfg(test)]
 mod tests {
+    use super::{CheckerError, FindingMatcher, PolicyFindingFilter};
     use crate::WeaverConfig;
+
+    #[test]
+    fn policy_filters_reject_live_check_only_fields() {
+        for (key, value) in [
+            ("sample_names", serde_json::json!(["device"])),
+            ("exclude_samples", serde_json::json!(["device"])),
+            ("min_level", serde_json::json!("violation")),
+        ] {
+            let mut config = serde_json::json!({"exclude": ["removed"]});
+            config[key] = value;
+            assert!(serde_json::from_value::<PolicyFindingFilter>(config).is_err());
+        }
+    }
+
+    #[test]
+    fn policy_filter_conversion_rejects_invalid_patterns() {
+        let filter: PolicyFindingFilter = toml::from_str(
+            r#"
+            exclude = ["removed"]
+            signal_names = ["["]
+            "#,
+        )
+        .unwrap();
+        assert!(matches!(
+            FindingMatcher::try_from(&filter),
+            Err(CheckerError::InvalidGlobPattern { .. })
+        ));
+    }
 
     #[test]
     fn test_parse_shared_sections() {
@@ -121,5 +204,83 @@ v2 = true
         assert!(config.registry.path.is_none());
         assert!(config.policy.paths.is_none());
         assert!(config.diagnostics.format.is_none());
+        assert!(config.vdir.max_size.is_none());
+        assert!(config.vdir.max_archive_files.is_none());
+    }
+
+    #[test]
+    fn test_parse_vdir_limits_config() {
+        let toml = r#"
+[vdir]
+max_size = "1GiB"
+max_archive_files = 100000
+"#;
+        let config: WeaverConfig = toml::from_str(toml).expect("Failed to parse TOML");
+        assert_eq!(
+            config.vdir.max_size.and_then(|l| l.as_bytes()),
+            Some(1024 * 1024 * 1024)
+        );
+        assert_eq!(
+            config.vdir.max_archive_files.and_then(|l| l.as_count()),
+            Some(100_000)
+        );
+
+        let unlimited_toml = r#"
+[vdir]
+max_size = "unlimited"
+max_archive_files = 0
+"#;
+        let unlimited_cfg: WeaverConfig =
+            toml::from_str(unlimited_toml).expect("Failed to parse unlimited TOML");
+        assert_eq!(
+            unlimited_cfg.vdir.max_size.map(|l| l.as_bytes()),
+            Some(None)
+        );
+        assert_eq!(
+            unlimited_cfg.vdir.max_archive_files.map(|l| l.as_count()),
+            Some(None)
+        );
+
+        let int_toml = r#"
+[vdir]
+max_size = 2048
+max_archive_files = "unlimited"
+"#;
+        let int_cfg: WeaverConfig = toml::from_str(int_toml).expect("Failed to parse int TOML");
+        assert_eq!(int_cfg.vdir.max_size.and_then(|l| l.as_bytes()), Some(2048));
+        assert_eq!(
+            int_cfg.vdir.max_archive_files.map(|l| l.as_count()),
+            Some(None)
+        );
+    }
+
+    #[test]
+    fn test_parse_policy_timeout_config() {
+        let dur_toml = r#"
+[policy]
+timeout = "500ms"
+"#;
+        let dur_cfg: WeaverConfig = toml::from_str(dur_toml).expect("valid policy duration");
+        assert_eq!(
+            dur_cfg.policy.timeout.and_then(|l| l.as_duration()),
+            Some(std::time::Duration::from_millis(500))
+        );
+
+        let secs_toml = r#"
+[policy]
+timeout = 45
+"#;
+        let secs_cfg: WeaverConfig =
+            toml::from_str(secs_toml).expect("valid policy integer seconds");
+        assert_eq!(
+            secs_cfg.policy.timeout.and_then(|l| l.as_duration()),
+            Some(std::time::Duration::from_secs(45))
+        );
+
+        for raw in ["\"unlimited\"", "\"none\"", "0", "\"0\""] {
+            let toml = format!("[policy]\ntimeout = {raw}\n");
+            let cfg: WeaverConfig = toml::from_str(&toml).expect("valid unlimited policy timeout");
+            assert_eq!(cfg.policy.timeout.map(|l| l.as_duration()), Some(None));
+        }
     }
 }

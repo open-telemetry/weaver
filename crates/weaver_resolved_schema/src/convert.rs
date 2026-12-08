@@ -68,7 +68,7 @@ impl V2CatalogBuilder {
                         && a.r#type == v2_type
                         && a.examples == v2_examples
                         && a.common.brief == attribute.brief
-                        && a.common.note == attribute.note
+                        && a.common.note.as_deref().unwrap_or_default() == attribute.note
                         && a.common.stability == expected_v2_stability
                         && a.common.deprecated == expected_v2_deprecated
                         && attribute
@@ -188,7 +188,7 @@ fn convert_v1_stability_and_deprecated(
     deprecated: &Option<weaver_semconv::deprecated::Deprecated>,
 ) -> (
     weaver_semconv::v2::stability::Stability,
-    Option<weaver_semconv::deprecated::Deprecated>,
+    Option<weaver_semconv::v2::deprecated::Deprecated>,
 ) {
     let (stab, dep) = weaver_semconv::convert::v1_stability_and_deprecated_to_v2(
         stability.clone(),
@@ -253,6 +253,81 @@ fn convert_attribute_ref<'a>(
     let attr = c.attribute(attr_ref).ok_or_else(not_found)?;
     let v2_ref = v2_catalog.convert_ref(attr).ok_or_else(not_found)?;
     Ok((attr, v2_ref))
+}
+
+/// Resolves one link attribute by name to a v2 catalog reference. The
+/// resolver already placed the (possibly overridden) attribute in the
+/// catalog, so a miss here is a broken registry and fails loudly.
+fn convert_span_link_attribute(
+    ar: &weaver_semconv::v1::group::LinkAttributeRef,
+    g: &V1Group,
+    link: &weaver_semconv::v1::group::SpanLink,
+    c: &V1Catalog,
+    v2_catalog: &V2CatalogBuilder,
+) -> Result<span::LinkAttributeRef, crate::error::Error> {
+    let not_found = || crate::error::Error::SpanLinkAttributeNotFound {
+        group_id: g.id.clone(),
+        link_ref: link.r#ref.clone(),
+        attribute: ar.r#ref.clone(),
+    };
+    let (root, _) = c.root_attribute(&ar.r#ref).ok_or_else(not_found)?;
+    // Overrides produce their own catalog entry during resolution; rebuild
+    // the overridden value to find that entry.
+    let mut merged = root.clone();
+    if let Some(brief) = &ar.brief {
+        merged.brief = brief.clone();
+    }
+    if let Some(note) = &ar.note {
+        merged.note = note.clone();
+    }
+    if let Some(examples) = &ar.examples {
+        merged.examples = Some(examples.clone());
+    }
+    if !ar.annotations.is_empty() {
+        merged.annotations = Some(ar.annotations.clone());
+    }
+    let base = v2_catalog.convert_ref(&merged).ok_or_else(not_found)?;
+    Ok(span::LinkAttributeRef {
+        base,
+        requirement_level: weaver_semconv::convert::v1_requirement_level_to_v2(
+            ar.requirement_level
+                .clone()
+                .unwrap_or_else(|| merged.requirement_level.clone()),
+        ),
+    })
+}
+
+/// Converts the span links carried on a v1 group into resolved links;
+/// link attributes map by name to the catalog entries the resolver placed.
+fn convert_span_links(
+    g: &V1Group,
+    span_types: &HashSet<SignalId>,
+    validate_targets: bool,
+    c: &V1Catalog,
+    v2_catalog: &V2CatalogBuilder,
+) -> Result<Vec<span::SpanLink>, crate::error::Error> {
+    let mut links = Vec::new();
+    for link in g.span_links.iter() {
+        // The caller scopes validation: refinements and imported spans skip
+        // it, because their link targets may live in a dependency.
+        if validate_targets && !span_types.contains(&SignalId::from(link.r#ref.clone())) {
+            return Err(crate::error::Error::SpanLinkTargetNotFound {
+                group_id: g.id.clone(),
+                link_ref: link.r#ref.clone(),
+            });
+        }
+        let mut attributes = Vec::new();
+        for ar in link.attributes.iter() {
+            attributes.push(convert_span_link_attribute(ar, g, link, c, v2_catalog)?);
+        }
+        links.push(span::SpanLink {
+            r#ref: SignalId::from(link.r#ref.clone()),
+            brief: link.brief.clone(),
+            note: link.note.clone(),
+            attributes,
+        });
+    }
+    Ok(links)
 }
 
 /// Converts a V1 registry + catalog to V2.
@@ -348,7 +423,7 @@ pub fn convert_v1_to_v2(
                 examples,
                 common: CommonFields {
                     brief: a.brief,
-                    note: a.note,
+                    note: (!a.note.is_empty()).then_some(a.note),
                     stability,
                     deprecated,
                     annotations: a.annotations.unwrap_or_default(),
@@ -369,6 +444,8 @@ pub fn convert_v1_to_v2(
     let mut entities = Vec::new();
     let mut entity_refinements = Vec::new();
     let mut attribute_groups = Vec::new();
+    // Every entity without identity, so they are all reported at once.
+    let mut missing_identity = Vec::new();
 
     for g in r.groups.iter().filter(|g| g.r#type == GroupType::Entity) {
         let is_refinement = is_refinement_of(g);
@@ -395,14 +472,25 @@ pub fn convert_v1_to_v2(
                     group_id: g.id.clone(),
                 });
             };
-            r.groups
-                .iter()
-                .find(|base| &base.id == extends_group)
-                .map(entity_type_of)
-                .unwrap_or_else(|| fix_group_id("entity.", extends_group))
+            match r.groups.iter().find(|base| &base.id == extends_group) {
+                Some(base) if base.r#type != GroupType::Entity => {
+                    return Err(crate::error::Error::RefinementBaseNotFound {
+                        group_id: g.id.clone(),
+                    });
+                }
+                Some(base) => entity_type_of(base),
+                None => fix_group_id("entity.", extends_group),
+            }
         } else {
             entity_type_of(g)
         };
+        if id_attrs.is_empty() {
+            missing_identity.push(crate::error::Error::EntityMissingIdentity {
+                group_id: g.id.clone(),
+                provenance: g.provenance(),
+            });
+            continue;
+        }
         let entity = V2Entity {
             r#type: entity_type,
             identity: id_attrs,
@@ -424,6 +512,9 @@ pub fn convert_v1_to_v2(
             });
         }
     }
+    if !missing_identity.is_empty() {
+        return Err(crate::error::Error::compound_error(missing_identity));
+    }
 
     let local_entities: HashMap<SignalId, Option<provenance::DependencyRef>> = entity_refinements
         .iter()
@@ -439,6 +530,15 @@ pub fn convert_v1_to_v2(
         dep_index: &dep_index,
         origins: &r.entity_association_origins,
     };
+
+    // Span link targets are validated against this set. Refinements are
+    // excluded: a link targets a span type, not a refinement id.
+    let span_types: HashSet<SignalId> = r
+        .groups
+        .iter()
+        .filter(|g| g.r#type == GroupType::Span && !is_refinement_of(g))
+        .map(|g| fix_span_group_id(&g.id))
+        .collect();
 
     for g in r.groups.iter() {
         match g.r#type {
@@ -470,6 +570,10 @@ pub fn convert_v1_to_v2(
                         note: g.name.clone(),
                     });
                 if !is_refinement {
+                    let provenance = get_provenance(g);
+                    let validate_targets = provenance.source.is_none();
+                    let links =
+                        convert_span_links(g, &span_types, validate_targets, &c, &v2_catalog)?;
                     let span = V2Span {
                         r#type: fix_span_group_id(&g.id),
                         kind: span_kind,
@@ -479,10 +583,11 @@ pub fn convert_v1_to_v2(
                             &entity_refs,
                             &g.id,
                         )?,
+                        links,
                         requirement_level: g.requirement_level.clone().map(Into::into),
                         common: group_common_fields(g),
                         attributes: span_attributes,
-                        provenance: get_provenance(g),
+                        provenance,
                     };
                     spans.push(span.clone());
                     span_refinements.push(V2SpanRefinement {
@@ -498,6 +603,8 @@ pub fn convert_v1_to_v2(
                         });
                     };
                     let span_type = fix_span_group_id(extends_group);
+                    let provenance = get_provenance(g);
+                    let links = convert_span_links(g, &span_types, false, &c, &v2_catalog)?;
                     span_refinements.push(V2SpanRefinement {
                         id: fix_span_group_id(&g.id),
                         span: V2Span {
@@ -509,10 +616,11 @@ pub fn convert_v1_to_v2(
                                 &entity_refs,
                                 &g.id,
                             )?,
+                            links,
                             requirement_level: g.requirement_level.clone().map(Into::into),
                             common: group_common_fields(g),
                             attributes: span_attributes,
-                            provenance: get_provenance(g),
+                            provenance,
                         },
                     });
                 }
@@ -698,7 +806,233 @@ mod tests {
     use crate::v2::attribute::AttributeRef;
     use weaver_semconv::provenance::Provenance;
     use weaver_semconv::v1::group::InstrumentSpec as V1InstrumentSpec;
+    use weaver_semconv::v1::group::{LinkAttributeRef as V1LinkAttributeRef, SpanLink};
     use weaver_semconv::v1::stability::Stability;
+
+    /// Builds a minimal v1 span group carrying the given span links.
+    fn span_group_with_links(id: &str, links: Vec<SpanLink>) -> V1Group {
+        V1Group {
+            id: id.to_owned(),
+            r#type: GroupType::Span,
+            brief: "".to_owned(),
+            note: None,
+            prefix: "".to_owned(),
+            extends: None,
+            stability: Some(Stability::Stable),
+            deprecated: None,
+            attributes: vec![],
+            span_kind: Some(weaver_semconv::v1::group::SpanKindSpec::Client),
+            events: vec![],
+            metric_name: None,
+            instrument: None,
+            unit: None,
+            requirement_level: None,
+            name: Some("span name".to_owned()),
+            lineage: None,
+            display_name: None,
+            body: None,
+            annotations: None,
+            entity_associations: vec![],
+            visibility: None,
+            is_v2: true,
+            span_name: None,
+            span_links: links,
+        }
+    }
+
+    /// Runs the conversion over the given groups and returns the error it
+    /// must produce.
+    fn convert_links_err(
+        v1_catalog: crate::v1::catalog::Catalog,
+        groups: Vec<V1Group>,
+    ) -> crate::error::Error {
+        let v1_registry = V1Registry {
+            registry_url: "my.schema.url".to_owned(),
+            entity_association_origins: Default::default(),
+            groups,
+        };
+        convert_v1_to_v2(v1_catalog, v1_registry, BTreeSet::new())
+            .expect_err("conversion must fail")
+    }
+
+    /// Builds a minimal string attribute with the given name.
+    fn test_attribute(name: &str) -> crate::v1::attribute::Attribute {
+        use weaver_semconv::v1::attribute::{
+            AttributeType, BasicRequirementLevelSpec, PrimitiveOrArrayTypeSpec, RequirementLevel,
+        };
+        crate::v1::attribute::Attribute {
+            name: name.to_owned(),
+            r#type: AttributeType::PrimitiveOrArray(PrimitiveOrArrayTypeSpec::String),
+            brief: "a test attribute".to_owned(),
+            examples: None,
+            tag: None,
+            requirement_level: RequirementLevel::Basic(BasicRequirementLevelSpec::Recommended),
+            sampling_relevant: None,
+            note: "".to_owned(),
+            stability: Some(Stability::Stable),
+            deprecated: None,
+            prefix: false,
+            tags: None,
+            annotations: None,
+            value: None,
+            role: None,
+        }
+    }
+
+    /// Builds a minimal span link to the given target type.
+    fn link_to(target: &str) -> SpanLink {
+        SpanLink {
+            r#ref: target.to_owned(),
+            brief: None,
+            note: None,
+            attributes: vec![],
+        }
+    }
+
+    /// Builds a minimal link attribute reference with the given overrides.
+    fn link_attribute(name: &str, brief: Option<&str>) -> V1LinkAttributeRef {
+        V1LinkAttributeRef {
+            r#ref: name.to_owned(),
+            brief: brief.map(str::to_owned),
+            examples: None,
+            requirement_level: None,
+            note: None,
+            annotations: Default::default(),
+        }
+    }
+
+    #[test]
+    fn test_span_link_target_not_found() {
+        let err = convert_links_err(
+            crate::v1::catalog::test_utils::CatalogBuilder::default().build(),
+            vec![span_group_with_links("span.a", vec![link_to("missing")])],
+        );
+        assert!(matches!(
+            err,
+            crate::error::Error::SpanLinkTargetNotFound { .. }
+        ));
+    }
+
+    #[test]
+    fn test_imported_span_link_target_in_dependency_not_imported() {
+        use weaver_semconv::schema_url::SchemaUrl;
+
+        let dep_url = SchemaUrl::try_from("https://dep.example.com/schemas/1.0.0").unwrap();
+        let mut imported_span = span_group_with_links(
+            "dep.consumer",
+            // The target is defined in the dependency, not imported locally.
+            vec![link_to("dep.producer")],
+        );
+        imported_span.lineage = Some(crate::v1::lineage::GroupLineage::new(Provenance::new(
+            dep_url.clone(),
+            "dep.yaml",
+        )));
+
+        let v1_catalog = crate::v1::catalog::test_utils::CatalogBuilder::default().build();
+        let v1_registry = V1Registry {
+            registry_url: "https://my.schema.url".to_owned(),
+            entity_association_origins: Default::default(),
+            groups: vec![imported_span],
+        };
+        let mut deps = BTreeSet::new();
+        _ = deps.insert(dep_url);
+
+        let result = convert_v1_to_v2(v1_catalog, v1_registry, deps);
+        assert!(
+            result.is_ok(),
+            "an imported span that links an unimported dependency span must not fail target validation: {:?}",
+            result.err()
+        );
+    }
+
+    #[test]
+    fn test_span_link_attribute_override_variant_missing_from_catalog() {
+        // The resolver places one catalog entry per override combination; a
+        // conversion that finds the root but not the overridden variant
+        // fails loudly.
+        let mut builder = crate::v1::catalog::test_utils::CatalogBuilder::default();
+        _ = builder.add(test_attribute("test.key"), Some("registry.test"));
+        let mut link = link_to("b");
+        link.attributes = vec![link_attribute("test.key", Some("an override"))];
+        let err = convert_links_err(
+            builder.build(),
+            vec![
+                span_group_with_links("span.a", vec![link]),
+                span_group_with_links("span.b", vec![]),
+            ],
+        );
+        assert!(matches!(
+            err,
+            crate::error::Error::SpanLinkAttributeNotFound { .. }
+        ));
+    }
+
+    #[test]
+    fn test_span_link_annotation_override_binds_variant() {
+        // An annotations-only override must bind the overridden catalog
+        // entry, not the root that differs only in annotations.
+        let mut annotations = BTreeMap::new();
+        _ = annotations.insert(
+            "code_generation".to_owned(),
+            serde_json::from_str::<weaver_semconv::YamlValue>("\"exclude\"").unwrap(),
+        );
+
+        let mut builder = crate::v1::catalog::test_utils::CatalogBuilder::default();
+        let root = test_attribute("test.key");
+        let mut variant = root.clone();
+        variant.annotations = Some(annotations.clone());
+        _ = builder.add(root, Some("registry.test"));
+        _ = builder.add(variant, None);
+
+        let mut link = link_to("b");
+        link.attributes = vec![V1LinkAttributeRef {
+            r#ref: "test.key".to_owned(),
+            brief: None,
+            examples: None,
+            requirement_level: None,
+            note: None,
+            annotations: annotations.clone(),
+        }];
+        let v1_registry = V1Registry {
+            registry_url: "my.schema.url".to_owned(),
+            entity_association_origins: Default::default(),
+            groups: vec![
+                span_group_with_links("span.a", vec![link]),
+                span_group_with_links("span.b", vec![]),
+            ],
+        };
+        let (v2_catalog, registry, _, _) =
+            convert_v1_to_v2(builder.build(), v1_registry, BTreeSet::new())
+                .expect("conversion must succeed");
+
+        let span = registry
+            .spans
+            .iter()
+            .find(|s| &*s.r#type == "a")
+            .expect("span.a must be in the output");
+        let base = span.links[0].attributes[0].base;
+        assert_eq!(
+            v2_catalog[base.0 as usize].common.annotations, annotations,
+            "the link must bind the annotated variant, not the root"
+        );
+    }
+
+    #[test]
+    fn test_span_link_attribute_unknown_name_not_found() {
+        let mut link = link_to("b");
+        link.attributes = vec![link_attribute("nope.key", None)];
+        let err = convert_links_err(
+            crate::v1::catalog::test_utils::CatalogBuilder::default().build(),
+            vec![
+                span_group_with_links("span.a", vec![link]),
+                span_group_with_links("span.b", vec![]),
+            ],
+        );
+        assert!(matches!(
+            err,
+            crate::error::Error::SpanLinkAttributeNotFound { .. }
+        ));
+    }
 
     #[test]
     fn test_convert_span_v1_to_v2() {
@@ -760,7 +1094,7 @@ mod tests {
                 id: "span.test".to_owned(),
                 r#type: GroupType::Span,
                 brief: "brief".to_owned(),
-                note: "note".to_owned(),
+                note: Some("note".to_owned()),
                 prefix: "".to_owned(),
                 extends: None,
                 stability: Some(Stability::Stable),
@@ -781,6 +1115,7 @@ mod tests {
                 visibility: None,
                 is_v2: false,
                 span_name: None,
+                span_links: Vec::new(),
             }],
         };
 
@@ -886,7 +1221,7 @@ mod tests {
                     id: "metric.http.server.duration".to_owned(),
                     r#type: GroupType::Metric,
                     brief: "Duration".to_owned(),
-                    note: "Note".to_owned(),
+                    note: Some("Note".to_owned()),
                     prefix: "".to_owned(),
                     extends: None,
                     stability: Some(Stability::Stable),
@@ -907,12 +1242,13 @@ mod tests {
                     visibility: None,
                     is_v2: false,
                     span_name: None,
+                    span_links: Vec::new(),
                 },
                 V1Group {
                     id: "metric.http.server.duration.refined".to_owned(),
                     r#type: GroupType::Metric,
                     brief: "Refined duration".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     prefix: "".to_owned(),
                     extends: Some("metric.http.server.duration".to_owned()),
                     stability: Some(Stability::Stable),
@@ -933,6 +1269,7 @@ mod tests {
                     visibility: None,
                     is_v2: false,
                     span_name: None,
+                    span_links: Vec::new(),
                 },
             ],
         };
@@ -967,7 +1304,7 @@ mod tests {
                     id: "event.exception".to_owned(),
                     r#type: GroupType::Event,
                     brief: "An exception occurred".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     prefix: "".to_owned(),
                     extends: None,
                     stability: Some(Stability::Stable),
@@ -988,12 +1325,13 @@ mod tests {
                     visibility: None,
                     is_v2: false,
                     span_name: None,
+                    span_links: Vec::new(),
                 },
                 V1Group {
                     id: "event.exception.refined".to_owned(),
                     r#type: GroupType::Event,
                     brief: "Refined exception".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     prefix: "".to_owned(),
                     extends: Some("event.exception".to_owned()),
                     stability: Some(Stability::Stable),
@@ -1014,6 +1352,7 @@ mod tests {
                     visibility: None,
                     is_v2: false,
                     span_name: None,
+                    span_links: Vec::new(),
                 },
             ],
         };
@@ -1091,7 +1430,7 @@ mod tests {
                     id: "entity.k8s.pod".to_owned(),
                     r#type: GroupType::Entity,
                     brief: "Kubernetes pod".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     prefix: "".to_owned(),
                     extends: None,
                     stability: Some(Stability::Stable),
@@ -1112,12 +1451,13 @@ mod tests {
                     visibility: None,
                     is_v2: false,
                     span_name: None,
+                    span_links: Vec::new(),
                 },
                 V1Group {
                     id: "entity.k8s.pod.refined".to_owned(),
                     r#type: GroupType::Entity,
                     brief: "Refined pod".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     prefix: "".to_owned(),
                     extends: Some("entity.k8s.pod".to_owned()),
                     stability: Some(Stability::Stable),
@@ -1125,7 +1465,7 @@ mod tests {
                     name: None,
                     lineage: Some(entity_lineage),
                     display_name: None,
-                    attributes: vec![],
+                    attributes: vec![id_ref],
                     span_kind: None,
                     events: vec![],
                     metric_name: None,
@@ -1138,6 +1478,7 @@ mod tests {
                     visibility: None,
                     is_v2: false,
                     span_name: None,
+                    span_links: Vec::new(),
                 },
             ],
         };
@@ -1187,7 +1528,7 @@ mod tests {
                     id: "attribute_group.public_grp".to_owned(),
                     r#type: GroupType::AttributeGroup,
                     brief: "Public group".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     prefix: "".to_owned(),
                     extends: None,
                     stability: Some(Stability::Stable),
@@ -1210,12 +1551,13 @@ mod tests {
                     ),
                     is_v2: false,
                     span_name: None,
+                    span_links: Vec::new(),
                 },
                 V1Group {
                     id: "attribute_group.internal_grp".to_owned(),
                     r#type: GroupType::AttributeGroup,
                     brief: "Internal group".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     prefix: "".to_owned(),
                     extends: None,
                     stability: Some(Stability::Stable),
@@ -1238,6 +1580,7 @@ mod tests {
                     ),
                     is_v2: false,
                     span_name: None,
+                    span_links: Vec::new(),
                 },
             ],
         };
@@ -1265,7 +1608,7 @@ mod tests {
                 id: id.to_owned(),
                 r#type: r#type.clone(),
                 brief: "".to_owned(),
-                note: "".to_owned(),
+                note: None,
                 prefix: "".to_owned(),
                 extends: None,
                 stability: Some(Stability::Stable),
@@ -1286,6 +1629,7 @@ mod tests {
                 visibility: None,
                 is_v2: false,
                 span_name: None,
+                span_links: Vec::new(),
             }
         };
 
@@ -1390,7 +1734,7 @@ mod tests {
                 id: "event.unnamed".to_owned(),
                 r#type: GroupType::Event,
                 brief: "".to_owned(),
-                note: "".to_owned(),
+                note: None,
                 prefix: "".to_owned(),
                 extends: None,
                 stability: Some(Stability::Stable),
@@ -1411,6 +1755,7 @@ mod tests {
                 visibility: None,
                 is_v2: false,
                 span_name: None,
+                span_links: Vec::new(),
             }],
         };
         let err = convert_v1_to_v2(
@@ -1434,7 +1779,7 @@ mod tests {
                 id: "span.refined".to_owned(),
                 r#type: GroupType::Span,
                 brief: "".to_owned(),
-                note: "".to_owned(),
+                note: None,
                 prefix: "".to_owned(),
                 extends: Some("span.base".to_owned()),
                 stability: Some(Stability::Stable),
@@ -1455,6 +1800,7 @@ mod tests {
                 visibility: None,
                 is_v2: false,
                 span_name: None,
+                span_links: Vec::new(),
             }],
         };
         let err = convert_v1_to_v2(V1Catalog::default(), registry_no_span_base, BTreeSet::new())
@@ -1472,7 +1818,7 @@ mod tests {
                 id: "span.db".to_owned(),
                 r#type: GroupType::Span,
                 brief: "".to_owned(),
-                note: "".to_owned(),
+                note: None,
                 prefix: "".to_owned(),
                 extends: None,
                 stability: Some(Stability::Stable),
@@ -1497,6 +1843,7 @@ mod tests {
                 visibility: None,
                 is_v2: false,
                 span_name: None,
+                span_links: Vec::new(),
             }],
         };
         let err = convert_v1_to_v2(V1Catalog::default(), registry_bad_assoc, BTreeSet::new())
@@ -1533,6 +1880,18 @@ mod tests {
     #[test]
     fn test_convert_entity_associations_complex_and_provenance() {
         use weaver_semconv::v1::entity_association::EntityAssociation as SpecAssociation;
+        let mut builder = crate::v1::catalog::test_utils::CatalogBuilder::default();
+        let identity = builder.add(
+            serde_json::from_value(serde_json::json!({
+                "name": "server.id",
+                "type": "string",
+                "brief": "Server identifier",
+                "requirement_level": "required",
+                "role": "identifying"
+            }))
+            .unwrap(),
+            None,
+        );
         let dep_url: SchemaUrl = "http://external.dep/1.0.0".try_into().unwrap();
         let mut deps = BTreeSet::new();
         let _ = deps.insert(dep_url.clone());
@@ -1546,7 +1905,7 @@ mod tests {
             id: "entity.local_server".to_owned(),
             r#type: GroupType::Entity,
             brief: "".to_owned(),
-            note: "".to_owned(),
+            note: None,
             prefix: "".to_owned(),
             extends: None,
             stability: Some(Stability::Stable),
@@ -1554,7 +1913,7 @@ mod tests {
             name: Some("local_server".to_owned()),
             lineage: None,
             display_name: None,
-            attributes: vec![],
+            attributes: vec![identity],
             span_kind: None,
             events: vec![],
             metric_name: None,
@@ -1567,13 +1926,14 @@ mod tests {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         };
 
         let span_group = V1Group {
             id: "span.db_query".to_owned(),
             r#type: GroupType::Span,
             brief: "".to_owned(),
-            note: "".to_owned(),
+            note: None,
             prefix: "".to_owned(),
             extends: None,
             stability: Some(Stability::Stable),
@@ -1604,6 +1964,7 @@ mod tests {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         };
 
         let registry = V1Registry {
@@ -1612,7 +1973,7 @@ mod tests {
             groups: vec![entity_group, span_group],
         };
 
-        let (_, reg, _, _) = convert_v1_to_v2(V1Catalog::default(), registry, deps).unwrap();
+        let (_, reg, _, _) = convert_v1_to_v2(builder.build(), registry, deps).unwrap();
         assert_eq!(reg.spans.len(), 1);
         let span = &reg.spans[0];
         assert_eq!(span.entity_associations.len(), 2);
@@ -1676,7 +2037,7 @@ mod tests {
             id: "span.test_span".to_owned(),
             r#type: GroupType::Span,
             brief: "span brief".to_owned(),
-            note: "".to_owned(),
+            note: None,
             prefix: "".to_owned(),
             extends: None,
             stability: Some(Stability::Stable),
@@ -1697,6 +2058,7 @@ mod tests {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         };
 
         let registry = V1Registry {
@@ -1771,7 +2133,7 @@ mod tests {
             id: "entity.k8s.pod".to_owned(),
             r#type: GroupType::Entity,
             brief: "Kubernetes pod".to_owned(),
-            note: "".to_owned(),
+            note: None,
             prefix: "".to_owned(),
             extends: None,
             stability: Some(Stability::Stable),
@@ -1792,6 +2154,7 @@ mod tests {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         };
 
         let registry = V1Registry {
@@ -1799,6 +2162,64 @@ mod tests {
             entity_association_origins: Default::default(),
             groups: vec![entity_group],
         };
+
+        let missing_identity_ids = |result: Result<_, crate::error::Error>| match result {
+            Err(crate::error::Error::CompoundError(errors)) => errors
+                .into_iter()
+                .map(|e| match e {
+                    crate::error::Error::EntityMissingIdentity { group_id, .. } => group_id,
+                    other => panic!("Expected EntityMissingIdentity, got {other:?}"),
+                })
+                .collect::<Vec<_>>(),
+            other => panic!("Expected CompoundError, got {other:?}"),
+        };
+
+        for attributes in [vec![], vec![ref_desc]] {
+            let mut invalid_registry = registry.clone();
+            invalid_registry.groups[0].attributes = attributes;
+            assert_eq!(
+                missing_identity_ids(convert_v1_to_v2(
+                    catalog.clone(),
+                    invalid_registry,
+                    BTreeSet::new()
+                )),
+                vec!["entity.k8s.pod".to_owned()]
+            );
+        }
+
+        // Every entity without identity is reported, not just the first. An
+        // entity from a dependency names the registry and file to fix.
+        let mut invalid_registry = registry.clone();
+        invalid_registry.groups[0].attributes = vec![];
+        let mut second = invalid_registry.groups[0].clone();
+        second.id = "entity.k8s.node".to_owned();
+        second.attributes = vec![ref_desc];
+        second.lineage = Some(crate::v1::lineage::GroupLineage::new(Provenance::new(
+            SchemaUrl::try_from("https://dep.example.com/schemas/1.0.0").unwrap(),
+            "dep/entities.yaml",
+        )));
+        invalid_registry.groups.push(second);
+        let result = convert_v1_to_v2(catalog.clone(), invalid_registry, BTreeSet::new());
+        let rendered = result.as_ref().err().map(ToString::to_string);
+        let messages: Vec<String> = match &result {
+            Err(crate::error::Error::CompoundError(errors)) => {
+                errors.iter().map(ToString::to_string).collect()
+            }
+            other => panic!("Expected CompoundError, got {other:?}"),
+        };
+        assert_eq!(
+            missing_identity_ids(result),
+            vec!["entity.k8s.pod".to_owned(), "entity.k8s.node".to_owned()]
+        );
+        assert_eq!(
+            messages,
+            vec![
+                "Entity entity.k8s.pod has no identity attributes. Add at least one identifying attribute before converting to V2 schema.".to_owned(),
+                "Entity entity.k8s.node (defined in https://dep.example.com/schemas/1.0.0:dep/entities.yaml) has no identity attributes. Add at least one identifying attribute before converting to V2 schema.".to_owned(),
+            ]
+        );
+        // The CLI shows the compound error itself: one message per line.
+        assert_eq!(rendered, Some(messages.join("\n")));
 
         let (catalog_v2, reg, _, _) = convert_v1_to_v2(catalog, registry, BTreeSet::new()).unwrap();
         assert_eq!(catalog_v2.len(), 2);
@@ -1814,10 +2235,11 @@ mod tests {
     #[test]
     fn test_span_refinement_name_note_propagates() {
         let span_refinement_group = V1Group {
+            span_links: Vec::new(),
             id: "span.http.client.refinement".to_owned(),
             r#type: GroupType::Span,
             brief: "HTTP client span refinement".to_owned(),
-            note: "".to_owned(),
+            note: None,
             prefix: "".to_owned(),
             extends: Some("http.client".to_owned()),
             stability: Some(Stability::Stable),
@@ -1899,7 +2321,7 @@ mod tests {
             id: "attribute_group.test.group".to_owned(),
             r#type: GroupType::AttributeGroup,
             brief: "a public group".to_owned(),
-            note: "".to_owned(),
+            note: None,
             prefix: "".to_owned(),
             extends: None,
             stability: Some(Stability::Stable),
@@ -1920,6 +2342,7 @@ mod tests {
             visibility: Some(weaver_semconv::v1::group::AttributeGroupVisibilitySpec::Public),
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         };
 
         let registry = V1Registry {
@@ -1957,7 +2380,7 @@ mod tests {
             id: "entity.missing_base".to_owned(),
             r#type: GroupType::Entity,
             brief: "entity refinement without base".to_owned(),
-            note: "".to_owned(),
+            note: None,
             prefix: "".to_owned(),
             extends: None,
             stability: Some(Stability::Stable),
@@ -1978,6 +2401,7 @@ mod tests {
             visibility: None,
             is_v2: true,
             span_name: None,
+            span_links: Vec::new(),
         };
 
         let registry = V1Registry {
@@ -2000,7 +2424,7 @@ mod tests {
             id: "entity.dangling_attr".to_owned(),
             r#type: GroupType::Entity,
             brief: "entity referencing missing attr".to_owned(),
-            note: "".to_owned(),
+            note: None,
             prefix: "".to_owned(),
             extends: None,
             stability: Some(Stability::Stable),
@@ -2021,6 +2445,7 @@ mod tests {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         };
 
         let registry = V1Registry {
@@ -2045,7 +2470,7 @@ mod tests {
                 id: "metric_group.test".to_owned(),
                 r#type: GroupType::MetricGroup,
                 brief: "metric group".to_owned(),
-                note: "".to_owned(),
+                note: None,
                 prefix: "".to_owned(),
                 extends: None,
                 stability: Some(Stability::Stable),
@@ -2066,12 +2491,13 @@ mod tests {
                 visibility: None,
                 is_v2: false,
                 span_name: None,
+                span_links: Vec::new(),
             },
             V1Group {
                 id: "scope.test".to_owned(),
                 r#type: GroupType::Scope,
                 brief: "scope group".to_owned(),
-                note: "".to_owned(),
+                note: None,
                 prefix: "".to_owned(),
                 extends: None,
                 stability: Some(Stability::Stable),
@@ -2092,6 +2518,7 @@ mod tests {
                 visibility: None,
                 is_v2: false,
                 span_name: None,
+                span_links: Vec::new(),
             },
         ];
         let registry = V1Registry {
@@ -2149,7 +2576,7 @@ mod tests {
             id: "span.my_group".to_owned(),
             r#type: GroupType::Span,
             brief: "span with source attribute".to_owned(),
-            note: "".to_owned(),
+            note: None,
             prefix: "".to_owned(),
             extends: None,
             stability: Some(Stability::Stable),
@@ -2170,6 +2597,7 @@ mod tests {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         };
 
         let registry = V1Registry {
@@ -2220,7 +2648,7 @@ mod tests {
             id: "metric.http.server.duration".to_owned(),
             r#type: GroupType::Metric,
             brief: "Duration".to_owned(),
-            note: "".to_owned(),
+            note: None,
             prefix: "".to_owned(),
             extends: None,
             stability: Some(Stability::Stable),
@@ -2241,6 +2669,7 @@ mod tests {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         };
 
         let mut latest_group = baseline_group.clone();
@@ -2298,7 +2727,7 @@ mod tests {
         assert_eq!(v2_latest.registry.metrics.len(), 1);
         assert!(matches!(
             &v2_latest.registry.metrics[0].common.deprecated,
-            Some(Deprecated::Renamed { renamed_to, .. }) if renamed_to == "http.server.request.duration"
+            Some(weaver_semconv::v2::deprecated::Deprecated::Renamed { renamed_to, .. }) if renamed_to == "http.server.request.duration"
         ));
 
         // Diffing converted V2 schemas detects the rename
@@ -2326,7 +2755,7 @@ mod tests {
             id: "metric.test".to_owned(),
             r#type: GroupType::Metric,
             brief: "Test metric".to_owned(),
-            note: String::new(),
+            note: None,
             prefix: String::new(),
             extends: None,
             stability: None,
@@ -2347,6 +2776,7 @@ mod tests {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         };
 
         let v1_schema = V1ResolvedSchema {
@@ -2387,7 +2817,7 @@ mod tests {
             examples: None,
             common: CommonFields {
                 brief: "Server port".to_owned(),
-                note: String::new(),
+                note: None,
                 stability: Stability::Stable,
                 deprecated: None,
                 annotations: Default::default(),
@@ -2401,7 +2831,7 @@ mod tests {
             examples: None,
             common: CommonFields {
                 brief: "Server address".to_owned(),
-                note: String::new(),
+                note: None,
                 stability: Stability::Stable,
                 deprecated: None,
                 annotations: Default::default(),
@@ -2434,7 +2864,7 @@ mod tests {
             examples: None,
             common: CommonFields {
                 brief: "brief".to_owned(),
-                note: "note".to_owned(),
+                note: Some("note".to_owned()),
                 // What `convert_v1_to_v2` stores for an attribute with no stability.
                 stability: Stability::default(),
                 deprecated: None,
@@ -2483,7 +2913,7 @@ mod tests {
             examples: None,
             common: CommonFields {
                 brief: brief.clone(),
-                note: note.clone(),
+                note: Some(note.clone()),
                 stability: stability.clone(),
                 deprecated: None,
                 annotations: annotations.clone(),
@@ -2573,7 +3003,7 @@ mod tests {
                 id: "span.legacy.test".to_owned(),
                 r#type: GroupType::Span,
                 brief: "Legacy span".to_owned(),
-                note: String::new(),
+                note: None,
                 prefix: String::new(),
                 extends: None,
                 stability: Some(deprecated_v1),
@@ -2594,6 +3024,7 @@ mod tests {
                 visibility: None,
                 is_v2: false,
                 span_name: None,
+                span_links: Vec::new(),
             }],
             entity_association_origins: Default::default(),
         };
@@ -2623,7 +3054,7 @@ mod tests {
         );
         assert_eq!(
             attr.common.deprecated,
-            Some(weaver_semconv::deprecated::Deprecated::Unspecified {
+            Some(weaver_semconv::v2::deprecated::Deprecated::Uncategorized {
                 note: "converted from no-note legacy V1 deprecation".to_owned(),
             })
         );
@@ -2636,7 +3067,7 @@ mod tests {
         );
         assert_eq!(
             span.common.deprecated,
-            Some(weaver_semconv::deprecated::Deprecated::Unspecified {
+            Some(weaver_semconv::v2::deprecated::Deprecated::Uncategorized {
                 note: "converted from no-note legacy V1 deprecation".to_owned(),
             })
         );

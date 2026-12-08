@@ -44,6 +44,8 @@ Manage semantic convention registry and telemetry schema workflows (OpenTelemetr
 * `--future` — Enable the most recent validation rules for the semconv registry. It is recommended to enable this flag when checking a new registry. Note: `semantic_conventions` main branch should always enable this flag
 * `--allow-git-credentials` — Allow git credential helpers when cloning registries from private repositories. By default, git operations are isolated and cannot access global git config or credential helpers. Enable this flag to authenticate with private registries using your system's configured git credential helpers (e.g., osxkeychain, git-credential-manager)
 * `--config <CONFIG>` — Path to a `.weaver.toml` project config file. When set, skips the upward-walk discovery from the current working directory
+* `--vdir-max-size <SIZE>` — Maximum size for HTTP downloads and total uncompressed archive extraction. Accepts integer bytes, unit suffixes (e.g. `512MiB`, `1GiB`, `100MB`), or `unlimited` / `0` to disable. [default: 512MiB]
+* `--vdir-max-archive-files <COUNT>` — Maximum number of entries allowed when extracting `.tar.gz` or `.zip` archives. Accepts a positive integer or `unlimited` / `0` to disable. [default: 50000]
 
 
 
@@ -113,6 +115,7 @@ The process exits with a code of 0 if the registry validation is successful.
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]
 * `--diagnostic-template <DIAGNOSTIC_TEMPLATE>` — Path to the directory where the diagnostic templates are located. [default: diagnostic_templates]
 * `--diagnostic-stdout <DIAGNOSTIC_STDOUT>` — Send the output to stdout instead of stderr. [default: false]
@@ -167,6 +170,7 @@ The process exits with a code of 0 if the generation is successful.
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--future` — Enable the most recent validation rules for the semconv registry. It is recommended to enable this flag when checking a new registry
 
   Default value: `false`
@@ -217,6 +221,7 @@ Please use 'weaver registry generate' or 'weaver registry package' instead.
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]
 * `--diagnostic-template <DIAGNOSTIC_TEMPLATE>` — Path to the directory where the diagnostic templates are located. [default: diagnostic_templates]
 * `--diagnostic-stdout <DIAGNOSTIC_STDOUT>` — Send the output to stdout instead of stderr. [default: false]
@@ -458,6 +463,7 @@ This uses the standard OpenTelemetry SDK, defaulting to OTLP gRPC on localhost:4
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]
 * `--diagnostic-template <DIAGNOSTIC_TEMPLATE>` — Path to the directory where the diagnostic templates are located. [default: diagnostic_templates]
 * `--diagnostic-stdout <DIAGNOSTIC_STDOUT>` — Send the output to stdout instead of stderr. [default: false]
@@ -468,7 +474,7 @@ This uses the standard OpenTelemetry SDK, defaulting to OTLP gRPC on localhost:4
 
   Possible values: `true`, `false`
 
-* `--endpoint <ENDPOINT>` — Endpoint for the OTLP receiver. OTEL_EXPORTER_OTLP_ENDPOINT env var will override this. [default: http://localhost:4317]
+* `--endpoint <ENDPOINT>` — Endpoint for the OTLP receiver. When not set here or in the config file, `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT`, then `OTEL_EXPORTER_OTLP_ENDPOINT`, apply. The default is `http://localhost:4317`
 
 
 
@@ -504,6 +510,7 @@ Includes: Flexible input ingestion, configurable assessment, and template-based 
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `-D`, `--param <PARAM>` — Parameters key=value, defined in the command line, to pass to the templates. The value must be a valid YAML value
 * `--params <PARAMS>` — Parameters, defined in a YAML file, to pass to the templates
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]
@@ -529,21 +536,23 @@ Includes: Flexible input ingestion, configurable assessment, and template-based 
   Possible values: `true`, `false`
 
 * `--fail-on <FAIL_ON>` — Findings at this level or higher cause a non-zero exit code. Levels (highest→lowest): violation, improvement, information. Use `none` to never fail. [default: violation]
+* `--fail-on-coverage-below <FAIL_ON_COVERAGE_BELOW>` — Fail when the registry coverage is below this fraction (0 to 1). The `coverage` section of the config file scopes what is counted
 * `-o`, `--output <OUTPUT>` — Path to save generated artifacts. Use "none" to suppress output, "http" to serve the report at GET /report on the admin port until POST /shutdown (the inactivity timeout is then ignored)
-* `--otlp-grpc-address <OTLP_GRPC_ADDRESS>` — Address used by the gRPC OTLP listener
+* `--otlp-grpc-address <OTLP_GRPC_ADDRESS>` — Address used by the gRPC and HTTP OTLP listeners and the admin port
 * `--otlp-grpc-port <OTLP_GRPC_PORT>` — Port used by the gRPC OTLP listener. 0 picks a free port
+* `--otlp-http-port <OTLP_HTTP_PORT>` — Port used by the HTTP OTLP listener (binary protobuf). 0 picks a free port
 * `--emit-otlp-logs <EMIT_OTLP_LOGS>` — Enable OTLP log emission for live check policy findings
 
   Possible values: `true`, `false`
 
-* `--otlp-logs-endpoint <OTLP_LOGS_ENDPOINT>` — OTLP endpoint for log emission
+* `--otlp-logs-endpoint <OTLP_LOGS_ENDPOINT>` — OTLP endpoint for log emission. When not set here or in the config file, `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, then `OTEL_EXPORTER_OTLP_ENDPOINT`, apply. The default is `http://localhost:4317`
 * `--otlp-logs-stdout <OTLP_LOGS_STDOUT>` — Use stdout for OTLP log emission (debug mode)
 
   Possible values: `true`, `false`
 
 * `--admin-port <ADMIN_PORT>` — Port used by the HTTP admin port (endpoints: /health, /stop, /report, /shutdown)
 * `--inactivity-timeout <INACTIVITY_TIMEOUT>` — Max inactivity time in seconds before stopping the listener
-* `--advice-policies <ADVICE_POLICIES>` — Advice policies directory or virtual directory. Set this to override the default policies
+* `--advice-policies <ADVICE_POLICIES>` — Advice policies file, directory or virtual directory. Set this to override the default policies; `builtin://otel.rego` adds them back. Can be specified multiple times
 * `--advice-data <ADVICE_DATA>` — Virtual directory, file, or glob pattern pointing to additional JSON/YAML files to load into OPA rego data (other extensions are ignored). Files are nested in OPA data using their relative path inside the glob base directory (e.g. schemas/user.json is loaded at data.user)
 * `--advice-preprocessor <ADVICE_PREPROCESSOR>` — Advice preprocessor. A jq script to preprocess the registry data before passing to rego
 
@@ -582,7 +591,7 @@ The server communicates over stdio using JSON-RPC.
 
   Possible values: `true`, `false`
 
-* `--advice-policies <ADVICE_POLICIES>` — Advice policies directory or virtual directory. Set this to override the default policies
+* `--advice-policies <ADVICE_POLICIES>` — Advice policies file, directory or virtual directory. Set this to override the default policies; `builtin://otel.rego` adds them back. Can be specified multiple times
 * `--advice-preprocessor <ADVICE_PREPROCESSOR>` — Advice preprocessor. A jq script to preprocess the registry data before passing to rego
 * `--advice-data <ADVICE_DATA>` — Virtual directory, file, or glob pattern pointing to additional JSON/YAML files to load into OPA rego data. Files are nested in OPA data using their relative path inside the glob base directory (e.g. schemas/user.json is loaded at data.user)
 
@@ -603,8 +612,9 @@ Generates a schema file by inferring the schema from a OTLP message.
   Possible values: `true`, `false`
 
 * `-o`, `--output <OUTPUT>` — Output folder for generated YAML files. [default: ./inferred-registry/]
-* `--otlp-grpc-address <OTLP_GRPC_ADDRESS>` — Address used by the gRPC OTLP listener. [default: 127.0.0.1]
+* `--otlp-grpc-address <OTLP_GRPC_ADDRESS>` — Address used by the gRPC and HTTP OTLP listeners and the admin port. [default: 127.0.0.1]
 * `--otlp-grpc-port <OTLP_GRPC_PORT>` — Port used by the gRPC OTLP listener. [default: 4317]
+* `--otlp-http-port <OTLP_HTTP_PORT>` — Port used by the HTTP OTLP listener (binary protobuf). [default: 4318]
 * `--admin-port <ADMIN_PORT>` — Port used by the HTTP admin server (endpoints: /stop). [default: 8080]
 * `--inactivity-timeout <INACTIVITY_TIMEOUT>` — Seconds of inactivity before auto-stop (0 = never). [default: 60]
 
@@ -642,6 +652,7 @@ Packages a semantic convention registry into a self-contained artifact.
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]
 * `--diagnostic-template <DIAGNOSTIC_TEMPLATE>` — Path to the directory where the diagnostic templates are located. [default: diagnostic_templates]
 * `--diagnostic-stdout <DIAGNOSTIC_STDOUT>` — Send the output to stdout instead of stderr. [default: false]
@@ -734,6 +745,7 @@ Start the API server (Experimental)
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--bind <BIND>` — Address to bind the server to. [default: 127.0.0.1:8080]
 * `--cors-origins <CORS_ORIGINS>` — Allowed CORS origins (comma-separated). Use '*' for any origin. If not specified, CORS is disabled (same-origin only)
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]

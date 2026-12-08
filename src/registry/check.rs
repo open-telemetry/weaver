@@ -8,8 +8,7 @@ use crate::{DiagnosticArgs, ExitDirectives};
 use clap::Args;
 use log::info;
 use weaver_common::diagnostic::DiagnosticMessages;
-use weaver_common::http_auth::HttpAuthResolver;
-use weaver_common::vdir::VirtualDirectoryPath;
+use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_config::{WeaverCommand, WeaverConfig};
 use weaver_macros::weaver_command;
 use weaver_semconv::registry_repo::RegistryRepo;
@@ -42,7 +41,7 @@ pub struct RegistryCheckArgs {
 pub(crate) fn command(
     args: &RegistryCheckArgs,
     cfg: Option<&WeaverConfig>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
     let mut diag_msgs = DiagnosticMessages::empty();
@@ -52,7 +51,7 @@ pub(crate) fn command(
         &cmd_config.registry,
         &cmd_config.policy,
         &cmd_config.resolve,
-        auth,
+        vdir_loader,
     );
 
     // Initialize the main registry.
@@ -62,7 +61,7 @@ pub(crate) fn command(
     let baseline = if let Some(br) = args.baseline_registry.as_ref() {
         // ignore non-fatal loading warnings for baseline.
         let mut ignored = DiagnosticMessages::empty();
-        let registry_repo = RegistryRepo::try_new_with_auth(None, br, &mut vec![], auth)?;
+        let registry_repo = RegistryRepo::try_new_with_loader(None, br, &mut vec![], vdir_loader)?;
         Some(weaver.load_and_resolve_repo(registry_repo, &mut ignored)?)
     } else {
         None
@@ -92,13 +91,80 @@ mod tests {
         semconv_registry, PolicyArgs, RegistryArgs, RegistryCommand, RegistrySubCommand,
     };
     use crate::run_command;
-    use weaver_common::http_auth::HttpAuthResolver;
-    use weaver_common::vdir::VirtualDirectoryPath;
+    use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 
     #[test]
     fn test_config_cli_consistency() {
         use crate::registry::tests::assert_config_cli_consistency;
         assert_config_cli_consistency::<RegistryCheckArgs>();
+    }
+
+    #[test]
+    fn test_policy_finding_filter_config_reaches_engine() {
+        use clap::Parser;
+        let dir = tempfile::tempdir().unwrap();
+        let policy = dir.path().join("test.rego");
+        std::fs::write(
+            &policy,
+            r#"
+            package after_resolution
+            import rego.v1
+            deny contains {"id": "test_removed", "message": "removed", "level": "violation", "signal_type": "entity", "signal_name": "device"}
+        "#,
+        )
+        .unwrap();
+        let config = dir.path().join(".weaver.toml");
+        std::fs::write(
+            &config,
+            r#"
+            [[policy.finding_filters]]
+            exclude = ["test_removed"]
+            signal_type = "entity"
+            signal_names = ["dev*"]
+        "#,
+        )
+        .unwrap();
+        let model = dir.path().join("model");
+        std::fs::create_dir_all(&model).unwrap();
+        std::fs::write(
+            model.join("registry.yaml"),
+            r#"
+            groups:
+              - id: registry.example
+                type: attribute_group
+                brief: Example attributes.
+                attributes:
+                  - id: example.name
+                    type: string
+                    brief: Example name.
+                    stability: development
+                    examples: [example]
+        "#,
+        )
+        .unwrap();
+        let cli = Cli::try_parse_from([
+            "weaver",
+            "--config",
+            config.to_str().unwrap(),
+            "registry",
+            "check",
+            "-r",
+            model.to_str().unwrap(),
+            "-p",
+            policy.to_str().unwrap(),
+        ])
+        .unwrap();
+        assert_eq!(run_command(&cli).exit_code, 0);
+        std::fs::write(
+            &config,
+            r#"
+            [[policy.finding_filters]]
+            exclude = ["test_removed"]
+            signal_names = ["host"]
+        "#,
+        )
+        .unwrap();
+        assert_eq!(run_command(&cli).exit_code, 1);
     }
 
     #[test]
@@ -109,6 +175,8 @@ mod tests {
             future: false,
             allow_git_credentials: false,
             config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Check(RegistryCheckArgs {
                     registry: RegistryArgs {
@@ -138,6 +206,8 @@ mod tests {
             future: false,
             allow_git_credentials: false,
             config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Check(RegistryCheckArgs {
                     registry: RegistryArgs {
@@ -178,7 +248,7 @@ mod tests {
             }),
         };
 
-        let cmd_result = semconv_registry(&registry_cmd, None, &HttpAuthResolver::empty());
+        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
         // Violations should be observed.
         assert!(cmd_result.command_result.is_err());
         if let Err(diag_msgs) = cmd_result.command_result {
@@ -214,7 +284,7 @@ mod tests {
                 diagnostic: Default::default(),
             }),
         };
-        let cmd_result = semconv_registry(&registry_cmd, None, &HttpAuthResolver::empty());
+        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
         // V2 Violations should be observed.
         assert!(cmd_result.command_result.is_err());
         if let Err(diag_msgs) = cmd_result.command_result {
@@ -253,7 +323,7 @@ mod tests {
                 diagnostic: Default::default(),
             }),
         };
-        let cmd_result = semconv_registry(&registry_cmd, None, &HttpAuthResolver::empty());
+        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
         assert!(cmd_result.command_result.is_err());
         if let Err(diag_msgs) = cmd_result.command_result {
             // The metric names two entities of the dependency. Only `host` is
@@ -295,7 +365,7 @@ mod tests {
                 diagnostic: Default::default(),
             }),
         };
-        let cmd_result = semconv_registry(&registry_cmd, None, &HttpAuthResolver::empty());
+        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
         // V2 Violations should be observed.
         assert!(cmd_result.command_result.is_err());
         if let Err(diag_msgs) = cmd_result.command_result {
@@ -332,7 +402,7 @@ mod tests {
                 diagnostic: Default::default(),
             }),
         };
-        let cmd_result = semconv_registry(&registry_cmd, None, &HttpAuthResolver::empty());
+        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
         // V2 should warn about before_resolution.
         assert!(cmd_result.command_result.is_err());
         if let Err(diag_msgs) = cmd_result.command_result {
@@ -346,6 +416,35 @@ mod tests {
                 diag_msgs.len(),
                 1 /* Unstable file version */
                 + 1 /* before_resolution warning */
+            );
+        }
+    }
+
+    #[test]
+    fn test_v2_entity_refinement_without_identity() {
+        let registry_cmd = RegistryCommand {
+            command: RegistrySubCommand::Check(RegistryCheckArgs {
+                registry: RegistryArgs {
+                    registry: Some(VirtualDirectoryPath::LocalFolder {
+                        path: "crates/weaver_resolver/data/registry-test-v2-9-identity-refinement-no-identity/registry".to_owned(),
+                    }),
+                    v2: Some(true),
+                    ..Default::default()
+                },
+                baseline_registry: None,
+                policy: PolicyArgs {
+                    ..Default::default()
+                },
+                diagnostic: Default::default(),
+            }),
+        };
+        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
+        assert!(cmd_result.command_result.is_err());
+        if let Err(diag_msgs) = cmd_result.command_result {
+            let messages = format!("{diag_msgs:?}");
+            assert!(
+                messages.contains("Entity refinement `tiny.legacy.refined` cannot refine `entity.tiny.legacy`: `entity.tiny.legacy` does not declare any `identity` attributes and is not valid under the v2 schema"),
+                "expected refinement without identity error, got: {messages}"
             );
         }
     }

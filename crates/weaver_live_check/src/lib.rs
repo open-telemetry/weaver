@@ -2,6 +2,7 @@
 
 //! This crate provides the weaver_live_check library
 
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use finding_modifier::FindingModifier;
@@ -29,8 +30,8 @@ use weaver_forge::{
     v2::registry::ForgeResolvedRegistry,
 };
 use weaver_semconv::{
-    deprecated::Deprecated,
     v1::{attribute::AttributeType, group::InstrumentSpec, stability::Stability},
+    v2::deprecated::Deprecated,
 };
 
 /// Serializes an enum value to its serde name, for example `internal`.
@@ -82,7 +83,9 @@ pub mod text_file_ingester;
 pub mod text_stdin_ingester;
 
 // Re-export statistics types from stats module
-pub use stats::{CumulativeStatistics, DisabledStatistics, LiveCheckStatistics, MatcherStatistics};
+pub use stats::{
+    CoverageScope, CumulativeStatistics, DisabledStatistics, LiveCheckStatistics, MatcherStatistics,
+};
 
 /// Attribute key in advice context
 pub const ATTRIBUTE_KEY_ADVICE_CONTEXT_KEY: &str = "attribute_key";
@@ -90,10 +93,8 @@ pub const ATTRIBUTE_KEY_ADVICE_CONTEXT_KEY: &str = "attribute_key";
 pub const ATTRIBUTE_VALUE_ADVICE_CONTEXT_KEY: &str = "attribute_value";
 ///Attribute type key in advice context
 pub const ATTRIBUTE_TYPE_ADVICE_CONTEXT_KEY: &str = "attribute_type";
-/// Deprecation reason key in advice context
-pub const DEPRECATION_REASON_ADVICE_CONTEXT_KEY: &str = "deprecation_reason";
-/// Deprecation note key in advice context
-pub const DEPRECATION_NOTE_ADVICE_CONTEXT_KEY: &str = "deprecation_note";
+/// Deprecation key in advice context, holds the structured `deprecated` value
+pub const DEPRECATED_ADVICE_CONTEXT_KEY: &str = "deprecated";
 /// Stability key in advice context
 pub const STABILITY_ADVICE_CONTEXT_KEY: &str = "stability";
 /// Unit key in advice context
@@ -120,6 +121,14 @@ pub const DEFAULT_LIVE_CHECK_REGO: &str =
 /// Default live check rego policy path - used in error messages
 pub const DEFAULT_LIVE_CHECK_REGO_POLICY_PATH: &str =
     "defaults/policies/live_check_advice/otel.rego";
+
+/// Embedded rego helpers in the `live_check_advice.builtin` package, loaded with every policy
+pub const DEFAULT_LIVE_CHECK_REGO_HELPERS: &str =
+    include_str!("../../../defaults/policies/live_check_advice/builtin.rego");
+
+/// Rego helpers path - used in error messages
+pub const DEFAULT_LIVE_CHECK_REGO_HELPERS_PATH: &str =
+    "defaults/policies/live_check_advice/builtin.rego";
 
 /// Embedded default live check jq preprocessor
 pub const DEFAULT_LIVE_CHECK_JQ: &str = include_str!("../../../defaults/jq/advice.jq");
@@ -156,10 +165,10 @@ impl VersionedAttribute {
 
     /// Get the type of the attribute
     #[must_use]
-    pub fn r#type(&self) -> std::borrow::Cow<'_, AttributeType> {
+    pub fn r#type(&self) -> Cow<'_, AttributeType> {
         match self {
-            VersionedAttribute::V1(attr) => std::borrow::Cow::Borrowed(&attr.r#type),
-            VersionedAttribute::V2(attr) => std::borrow::Cow::Owned(
+            VersionedAttribute::V1(attr) => Cow::Borrowed(&attr.r#type),
+            VersionedAttribute::V2(attr) => Cow::Owned(
                 weaver_semconv::convert::v2_attribute_type_to_v1(attr.r#type.clone()),
             ),
         }
@@ -167,10 +176,10 @@ impl VersionedAttribute {
 
     /// Get the deprecated field of the attribute
     #[must_use]
-    pub fn deprecated(&self) -> &Option<Deprecated> {
+    pub fn deprecated(&self) -> Option<Cow<'_, Deprecated>> {
         match self {
-            VersionedAttribute::V1(attr) => &attr.deprecated,
-            VersionedAttribute::V2(attr) => &attr.common.deprecated,
+            VersionedAttribute::V1(attr) => attr.deprecated.clone().map(|d| Cow::Owned(d.into())),
+            VersionedAttribute::V2(attr) => attr.common.deprecated.as_ref().map(Cow::Borrowed),
         }
     }
 
@@ -213,12 +222,12 @@ impl VersionedSignal {
 
     /// Get the deprecated field of the signal
     #[must_use]
-    pub fn deprecated(&self) -> &Option<Deprecated> {
+    pub fn deprecated(&self) -> Option<Cow<'_, Deprecated>> {
         match self {
-            VersionedSignal::Group(group) => &group.as_ref().deprecated,
-            VersionedSignal::Metric(metric) => &metric.common.deprecated,
-            VersionedSignal::Span(span) => &span.common.deprecated,
-            VersionedSignal::Event(event) => &event.common.deprecated,
+            VersionedSignal::Group(group) => group.deprecated.clone().map(|d| Cow::Owned(d.into())),
+            VersionedSignal::Metric(metric) => metric.common.deprecated.as_ref().map(Cow::Borrowed),
+            VersionedSignal::Span(span) => span.common.deprecated.as_ref().map(Cow::Borrowed),
+            VersionedSignal::Event(event) => event.common.deprecated.as_ref().map(Cow::Borrowed),
         }
     }
 
@@ -329,6 +338,21 @@ pub enum Error {
     /// `search_all_attributes` is set against a v1 registry.
     #[error("`search_all_attributes` requires a v2 registry. A v1 registry has no dependencies to search.")]
     SearchAllAttributesRequiresV2Registry,
+
+    /// `coverage` is configured against a v1 registry.
+    #[error("The `coverage` settings require a v2 registry.")]
+    CoverageRequiresV2Registry,
+
+    /// The `coverage` patterns select nothing from the registry.
+    #[error("The `coverage` patterns match no attribute, metric, event or span in the registry.")]
+    CoverageScopeEmpty,
+
+    /// `coverage.fail_below` is not a fraction.
+    #[error("`coverage.fail_below` must be between 0 and 1, got {value}.")]
+    InvalidCoverageThreshold {
+        /// The configured value.
+        value: f32,
+    },
 
     /// A matcher sets `signal` for a sample type that has no signal.
     #[error("Matcher `{id}` sets `signal`, which a `{sample_type}` matcher does not allow. Use `attribute_groups` instead.")]
@@ -509,11 +533,18 @@ impl Sample {
     #[must_use]
     pub fn resource(&self) -> Option<&SampleResource> {
         match self {
-            Sample::Span(s) => s.resource.as_deref(),
-            Sample::Metric(m) => m.resource.as_deref(),
-            Sample::Log(l) => l.resource.as_deref(),
-            Sample::Profile(p) => p.resource.as_deref(),
             Sample::Resource(r) => Some(r),
+            _ => self.shared_resource().map(Rc::as_ref),
+        }
+    }
+
+    /// Returns the shared parent resource of a signal sample.
+    pub(crate) fn shared_resource(&self) -> Option<&Rc<SampleResource>> {
+        match self {
+            Sample::Span(s) => s.resource.as_ref(),
+            Sample::Metric(m) => m.resource.as_ref(),
+            Sample::Log(l) => l.resource.as_ref(),
+            Sample::Profile(p) => p.resource.as_ref(),
             _ => None,
         }
     }
@@ -521,11 +552,16 @@ impl Sample {
     /// Returns the instrumentation scope that produced the signal, if available.
     #[must_use]
     pub fn instrumentation_scope(&self) -> Option<&SampleInstrumentationScope> {
+        self.shared_instrumentation_scope().map(Rc::as_ref)
+    }
+
+    /// Returns the shared instrumentation scope of a signal sample.
+    pub(crate) fn shared_instrumentation_scope(&self) -> Option<&Rc<SampleInstrumentationScope>> {
         match self {
-            Sample::Span(s) => s.instrumentation_scope.as_deref(),
-            Sample::Metric(m) => m.instrumentation_scope.as_deref(),
-            Sample::Log(l) => l.instrumentation_scope.as_deref(),
-            Sample::Profile(p) => p.instrumentation_scope.as_deref(),
+            Sample::Span(s) => s.instrumentation_scope.as_ref(),
+            Sample::Metric(m) => m.instrumentation_scope.as_ref(),
+            Sample::Log(l) => l.instrumentation_scope.as_ref(),
+            Sample::Profile(p) => p.instrumentation_scope.as_ref(),
             _ => None,
         }
     }
@@ -795,6 +831,7 @@ mod tests {
         SampleSpan {
             name: "operation".to_owned(),
             kind: SpanKindSpec::Internal,
+            r#type: None,
             status: Some(Status {
                 code: StatusCode::Ok,
                 message: String::new(),
@@ -904,7 +941,7 @@ mod tests {
             samples: vec![Sample::Log(sample_log_with_timestamp(Some(
                 "timestamp".to_owned(),
             )))],
-            statistics: LiveCheckStatistics::Disabled(DisabledStatistics),
+            statistics: LiveCheckStatistics::Disabled(DisabledStatistics::default()),
         };
 
         let json = serde_json::to_value(report).expect("serialize report");
@@ -915,7 +952,7 @@ mod tests {
     fn report_without_captured_timestamp_omits_it_from_samples() {
         let report = LiveCheckReport {
             samples: vec![Sample::Log(sample_log_with_timestamp(None))],
-            statistics: LiveCheckStatistics::Disabled(DisabledStatistics),
+            statistics: LiveCheckStatistics::Disabled(DisabledStatistics::default()),
         };
 
         let json = serde_json::to_value(report).expect("serialize report");

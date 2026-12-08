@@ -4,19 +4,22 @@
 //! - Comparing it to a semantic convention registry.
 //! - Running built-in and custom policies to provide advice on how to improve the telemetry.
 
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use axum::http::Uri;
+
 use clap::Args;
 use include_dir::{include_dir, Dir};
-use serde_yaml::Value;
+use serde_json::Value;
 
 use log::info;
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
-use weaver_common::http_auth::HttpAuthResolver;
-use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryPath};
-use weaver_common::{log_success, log_warn};
+use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
+use weaver_common::{log_info, log_success, log_warn};
 use weaver_config::{FailOnLevel, WeaverConfig};
+use weaver_emit::DEFAULT_OTLP_ENDPOINT;
 use weaver_forge::{OutputProcessor, OutputTarget};
 use weaver_live_check::advice::{
     Advisor, DeprecatedAdvisor, EnumAdvisor, RegoAdvisor, StabilityAdvisor, TypeAdvisor,
@@ -28,13 +31,13 @@ use weaver_live_check::live_checker::LiveChecker;
 use weaver_live_check::text_file_ingester::TextFileIngester;
 use weaver_live_check::text_stdin_ingester::TextStdinIngester;
 use weaver_live_check::{
-    sample_resource::SampleResource, CumulativeStatistics, DisabledStatistics, Error, Ingester,
-    LiveCheckReport, LiveCheckRunner, LiveCheckStatistics, Sample, VersionedRegistry,
+    CumulativeStatistics, DisabledStatistics, Error, Ingester, LiveCheckReport, LiveCheckRunner,
+    LiveCheckStatistics, Sample, VersionedRegistry,
 };
 use weaver_macros::weaver_command;
 
 use crate::registry::generate::{generate_params_shared, parse_key_val};
-use crate::registry::{load_config, PolicyArgs, RegistryArgs};
+use crate::registry::{load_config, resolve_advice_policies, PolicyArgs, RegistryArgs};
 use crate::weaver::WeaverEngine;
 use crate::{DiagnosticArgs, ExitDirectives};
 use weaver_config::WeaverCommand;
@@ -85,7 +88,7 @@ impl From<String> for InputFormat {
 #[weaver_command(
     section = "live-check",
     config_type = "::weaver_config::LiveCheckConfig",
-    extra_config_only = "finding_filters,finding_level_overrides,matchers"
+    extra_config_only = "finding_filters,finding_level_overrides,matchers,coverage_include,coverage_exclude"
 )]
 #[derive(Debug, Args, WeaverCommand)]
 pub struct RegistryLiveCheckArgs {
@@ -158,6 +161,12 @@ pub struct RegistryLiveCheckArgs {
     #[config(default = "violation")]
     fail_on: Option<FailOnLevel>,
 
+    /// Fail when the registry coverage is below this fraction (0 to 1).
+    /// The `coverage` section of the config file scopes what is counted.
+    #[arg(long)]
+    #[config(path = "coverage.fail_below", optional)]
+    fail_on_coverage_below: Option<f32>,
+
     /// Path to save generated artifacts. Use "none" to suppress output,
     /// "http" to serve the report at GET /report on the admin port until POST /shutdown
     /// (the inactivity timeout is then ignored).
@@ -165,7 +174,7 @@ pub struct RegistryLiveCheckArgs {
     #[config]
     output: Option<PathBuf>,
 
-    /// Address used by the gRPC OTLP listener.
+    /// Address used by the gRPC and HTTP OTLP listeners and the admin port.
     #[clap(long)]
     #[config(path = "otlp.grpc_address")]
     otlp_grpc_address: Option<String>,
@@ -175,14 +184,21 @@ pub struct RegistryLiveCheckArgs {
     #[config(path = "otlp.grpc_port")]
     otlp_grpc_port: Option<u16>,
 
+    /// Port used by the HTTP OTLP listener (binary protobuf). 0 picks a free port.
+    #[clap(long)]
+    #[config(path = "otlp.http_port")]
+    otlp_http_port: Option<u16>,
+
     /// Enable OTLP log emission for live check policy findings.
     #[arg(long, num_args = 0..=1, default_missing_value = "true")]
     #[config(path = "emit.otlp_logs")]
     emit_otlp_logs: Option<bool>,
 
-    /// OTLP endpoint for log emission.
+    /// OTLP endpoint for log emission. When not set here or in the config file,
+    /// `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, then `OTEL_EXPORTER_OTLP_ENDPOINT`,
+    /// apply. The default is `http://localhost:4317`.
     #[arg(long)]
-    #[config(path = "emit.otlp_logs_endpoint")]
+    #[config(path = "emit.otlp_logs_endpoint", optional)]
     otlp_logs_endpoint: Option<String>,
 
     /// Use stdout for OTLP log emission (debug mode).
@@ -200,10 +216,10 @@ pub struct RegistryLiveCheckArgs {
     #[config(path = "otlp.inactivity_timeout")]
     inactivity_timeout: Option<u64>,
 
-    /// Advice policies directory or virtual directory. Set this to override the default policies.
+    /// Advice policies file, directory or virtual directory. Set this to override the default policies; `builtin://otel.rego` adds them back. Can be specified multiple times.
     #[arg(long)]
     #[config]
-    advice_policies: Option<VirtualDirectoryPath>,
+    advice_policies: Option<Vec<VirtualDirectoryPath>>,
 
     /// Virtual directory, file, or glob pattern pointing to additional JSON/YAML files to load into OPA rego data (other extensions are ignored). Files are nested in OPA data using their relative path inside the glob base directory (e.g. schemas/user.json is loaded at data.user).
     #[arg(long)]
@@ -223,6 +239,48 @@ fn default_advisors() -> Vec<Box<dyn Advisor>> {
         Box::new(TypeAdvisor),
         Box::new(EnumAdvisor),
     ]
+}
+
+/// Where the OTLP SDK sends finding logs: the configured endpoint, then
+/// `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, then `OTEL_EXPORTER_OTLP_ENDPOINT`, then
+/// the default. This mirrors the SDK, which does not expose the value it picks.
+fn logs_endpoint(configured: Option<&str>, env: impl Fn(&str) -> Option<String>) -> String {
+    let from_env = |var: &str| env(var).filter(|value| !value.is_empty());
+    configured
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .or_else(|| from_env("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"))
+        .or_else(|| from_env("OTEL_EXPORTER_OTLP_ENDPOINT"))
+        .unwrap_or_else(|| DEFAULT_OTLP_ENDPOINT.to_owned())
+}
+
+/// True when `endpoint` reaches the `listener` of this process: the same port
+/// on a loopback or unspecified host, or on the listener's own address.
+/// Host names other than `localhost` are not resolved. An endpoint that does
+/// not parse is left to the exporter to report.
+fn is_own_listener(endpoint: &str, listener: SocketAddr) -> bool {
+    let Ok(uri) = endpoint.parse::<Uri>() else {
+        return false;
+    };
+    let Some(host) = uri.host() else {
+        return false;
+    };
+    // Without a scheme the SDK uses https.
+    let default_port = if uri.scheme_str() == Some("http") {
+        80
+    } else {
+        443
+    };
+    if uri.port_u16().unwrap_or(default_port) != listener.port() {
+        return false;
+    }
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    host.trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<IpAddr>()
+        .is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified() || ip == listener.ip())
 }
 
 /// Generate output for a complete report - handles line-oriented special case
@@ -249,11 +307,28 @@ fn generate_report(
     }
 }
 
+/// The most unseen names a coverage failure lists.
+const MAX_UNSEEN_LISTED: usize = 20;
+
+/// The first unseen names, and how many were left out.
+fn unseen_summary(unseen: &[&str]) -> String {
+    let listed = unseen
+        .iter()
+        .take(MAX_UNSEEN_LISTED)
+        .copied()
+        .collect::<Vec<_>>()
+        .join(", ");
+    match unseen.len().saturating_sub(MAX_UNSEEN_LISTED) {
+        0 => listed,
+        more => format!("{listed}, and {more} more"),
+    }
+}
+
 /// Perform a live check on sample data by comparing it to a semantic convention registry.
 pub(crate) fn command(
     args: &RegistryLiveCheckArgs,
     cfg: Option<&WeaverConfig>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let mut exit_code = 0;
 
@@ -262,15 +337,10 @@ pub(crate) fn command(
     let registry_args = cmd_config.registry;
     let policy_args = cmd_config.policy;
 
-    // --no-stats disables the statistics accumulator, so --fail-on cannot be
-    // evaluated. Warn the user so the silent no-op is visible.
-    if config.no_stats && config.fail_on != FailOnLevel::None {
-        log_warn(format!(
-            "--no-stats disables statistics; --fail-on={} cannot be enforced. \
-             The command will exit 0 regardless of findings. \
-             Pass --fail-on=none to suppress this warning.",
-            config.fail_on
-        ));
+    if config.no_stats && config.coverage.fail_below.is_some() {
+        return Err(DiagnosticMessages::from(crate::registry::Error::Config {
+            error: "--fail-on-coverage-below needs statistics; remove --no-stats.".to_owned(),
+        }));
     }
 
     let input_source = InputSource::from(config.input_source.clone());
@@ -309,7 +379,12 @@ pub(crate) fn command(
     info!("Resolving registry `{}`", registry_args.registry);
 
     let mut diag_msgs = DiagnosticMessages::empty();
-    let weaver = WeaverEngine::new(&registry_args, &policy_args, &cmd_config.resolve, auth);
+    let weaver = WeaverEngine::new(
+        &registry_args,
+        &policy_args,
+        &cmd_config.resolve,
+        vdir_loader,
+    );
     let resolved_registry = weaver.load_and_resolve_main(&mut diag_msgs)?;
     let registry = match resolved_registry {
         crate::weaver::Resolved::V2(resolved_v2) => {
@@ -333,15 +408,17 @@ pub(crate) fn command(
         live_checker.search_all_attributes()?;
     }
 
-    let advice_policies_dir =
-        VirtualDirectory::try_from_opt_with_auth(config.advice_policies.as_ref(), auth)
-            .map_err(DiagnosticMessages::from_error)?;
+    live_checker.set_coverage(&config.coverage)?;
 
-    let advice_data_dir =
-        VirtualDirectory::try_from_opt_with_auth(config.advice_data.as_ref(), auth)
-            .map_err(DiagnosticMessages::from_error)?;
+    let (advice_policies, _advice_policies_dirs) = resolve_advice_policies(
+        config.advice_policies.as_deref().unwrap_or_default(),
+        vdir_loader,
+    )?;
 
-    let policy_path = advice_policies_dir.as_ref().map(VirtualDirectory::path_buf);
+    let advice_data_dir = vdir_loader
+        .open_opt(config.advice_data.as_ref())
+        .map_err(DiagnosticMessages::from_error)?;
+
     let data_pattern = advice_data_dir
         .as_ref()
         .map(|v| v.path_str().map(ToOwned::to_owned))
@@ -350,10 +427,11 @@ pub(crate) fn command(
 
     let rego_advisor = RegoAdvisor::new(
         &live_checker,
-        &policy_path,
+        &advice_policies,
         &config.advice_preprocessor,
         &data_pattern,
-    )?;
+    )?
+    .with_policy_timeout(policy_args.timeout.as_duration());
     live_checker.add_advisor(Box::new(rego_advisor));
 
     // Prepare the ingester
@@ -385,6 +463,7 @@ pub(crate) fn command(
             let otlp = OtlpIngester {
                 otlp_grpc_address: config.otlp.grpc_address.clone(),
                 otlp_grpc_port: config.otlp.grpc_port,
+                otlp_http_port: config.otlp.http_port,
                 admin_port: config.otlp.admin_port,
                 inactivity_timeout,
             };
@@ -421,7 +500,25 @@ pub(crate) fn command(
         let emitter = if config.emit.otlp_logs_stdout {
             weaver_live_check::otlp_logger::OtlpEmitter::new_stdout()
         } else {
-            weaver_live_check::otlp_logger::OtlpEmitter::new_grpc(&config.emit.otlp_logs_endpoint)?
+            let endpoint = logs_endpoint(config.emit.otlp_logs_endpoint.as_deref(), |var| {
+                std::env::var(var).ok()
+            });
+            // Checked before any sample is read, so a loop can never start.
+            let own_listener = listener.as_ref().and_then(|handle| {
+                handle
+                    .addrs()
+                    .iter()
+                    .find(|addr| is_own_listener(&endpoint, **addr))
+            });
+            if let Some(addr) = own_listener {
+                return Err(crate::registry::Error::EmitLoop {
+                    endpoint,
+                    listener: addr.to_string(),
+                }
+                .into());
+            }
+            log_info(format!("Emitting findings as OTLP logs to {endpoint}"));
+            weaver_live_check::otlp_logger::OtlpEmitter::new_grpc(&endpoint)?
         };
         live_checker.otlp_emitter = Some(std::rc::Rc::new(emitter));
     }
@@ -436,26 +533,14 @@ pub(crate) fn command(
     };
 
     let mut stats = if config.no_stats {
-        LiveCheckStatistics::Disabled(DisabledStatistics)
+        LiveCheckStatistics::Disabled(DisabledStatistics::default())
     } else {
         LiveCheckStatistics::Cumulative(CumulativeStatistics::new(&live_checker.registry))
     };
 
     let mut samples = Vec::new();
-    let mut current_resource: Option<std::rc::Rc<SampleResource>> = None;
     for mut sample in ingester {
-        // Track the most-recently-seen resource and attach it to signals that carry one.
-        // This mirrors what the OTLP ingester does when building metrics/logs/spans from
-        // OTLP protocol buffers, and allows JSON file inputs to associate a resource.
-        match &mut sample {
-            Sample::Resource(r) => current_resource = Some(std::rc::Rc::new(r.clone())),
-            Sample::Metric(m) => m.resource = current_resource.clone(),
-            Sample::Log(l) => l.resource = current_resource.clone(),
-            Sample::Span(s) => s.resource = current_resource.clone(),
-            _ => {}
-        }
         sample.run_live_check(&mut live_checker, &mut stats, None, &sample.clone())?;
-        //TODO: Check for violations and set exit_code here for no-stats mode
         if report_mode {
             samples.push(sample);
         } else {
@@ -464,13 +549,25 @@ pub(crate) fn command(
         }
     }
 
-    stats.finalize(live_checker.matchers());
-    // Set exit_code based on the configured --fail-on threshold. `None`
-    // threshold means "never fail". `should_fail` returns false for disabled
-    // stats; the startup check above warns about --no-stats + non-`none` gates.
+    stats.finalize(&live_checker);
+    // A `None` threshold never fails.
     if let Some(threshold) = config.fail_on.as_finding_threshold() {
         if stats.should_fail(threshold) {
             exit_code = 1;
+        }
+    }
+
+    if let (Some(threshold), Some(coverage)) =
+        (config.coverage.fail_below, stats.registry_coverage())
+    {
+        if coverage < threshold {
+            diag_msgs.extend_from_vec(vec![DiagnosticMessage::new(
+                crate::registry::Error::CoverageBelowThreshold {
+                    coverage,
+                    threshold,
+                    unseen: unseen_summary(&stats.unseen(live_checker.coverage_scope())),
+                },
+            )]);
         }
     }
 
@@ -575,7 +672,9 @@ mod tests {
         sample_instrumentation_scope::SampleInstrumentationScope, LiveCheckResult, Sample,
     };
 
-    use super::{RegistryLiveCheckArgs, DEFAULT_LIVE_CHECK_TEMPLATES};
+    use super::{
+        is_own_listener, logs_endpoint, RegistryLiveCheckArgs, DEFAULT_LIVE_CHECK_TEMPLATES,
+    };
     use crate::registry::tests::assert_config_cli_consistency;
 
     #[test]
@@ -628,5 +727,160 @@ mod tests {
             "{rendered}"
         );
         assert!(rendered.contains("scope.environment"), "{rendered}");
+    }
+
+    fn env_of<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        |var| {
+            vars.iter()
+                .find(|(name, _)| *name == var)
+                .map(|(_, value)| (*value).to_owned())
+        }
+    }
+
+    #[test]
+    fn the_logs_endpoint_follows_the_sdk_order() {
+        let both = [
+            ("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "http://logs:4317"),
+            ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://all:4317"),
+        ];
+        assert_eq!(
+            logs_endpoint(Some("http://flag:4317"), env_of(&both)),
+            "http://flag:4317"
+        );
+        assert_eq!(logs_endpoint(None, env_of(&both)), "http://logs:4317");
+        assert_eq!(logs_endpoint(None, env_of(&both[1..])), "http://all:4317");
+        let empty = [("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "")];
+        assert_eq!(
+            logs_endpoint(Some(""), env_of(&empty)),
+            "http://localhost:4317"
+        );
+    }
+
+    #[test]
+    fn an_endpoint_on_the_listener_port_of_this_host_is_a_loop() {
+        let loopback = "127.0.0.1:4317".parse().expect("valid address");
+        for endpoint in [
+            "http://localhost:4317",
+            "http://LOCALHOST:4317",
+            "http://127.0.0.1:4317",
+            "http://127.0.0.2:4317",
+            "http://[::1]:4317",
+            "http://0.0.0.0:4317",
+            "localhost:4317",
+        ] {
+            assert!(is_own_listener(endpoint, loopback), "{endpoint}");
+        }
+        let lan = "192.168.1.10:4317".parse().expect("valid address");
+        assert!(is_own_listener("http://192.168.1.10:4317", lan));
+        let http_default = "127.0.0.1:80".parse().expect("valid address");
+        assert!(is_own_listener("http://localhost", http_default));
+    }
+
+    #[test]
+    fn an_endpoint_elsewhere_is_not_a_loop() {
+        let loopback = "127.0.0.1:4317".parse().expect("valid address");
+        for endpoint in [
+            "http://localhost:4318",
+            "http://collector:4317",
+            "http://192.168.1.10:4317",
+            "http://localhost",
+            "not a uri",
+        ] {
+            assert!(!is_own_listener(endpoint, loopback), "{endpoint}");
+        }
+        // A listener on every address is only reached through this host.
+        let any = "0.0.0.0:4317".parse().expect("valid address");
+        assert!(is_own_listener("http://localhost:4317", any));
+        assert!(!is_own_listener("http://collector:4317", any));
+    }
+
+    #[test]
+    fn policy_timeout_reaches_live_check_rego_advisor() {
+        use clap::Parser;
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let policy = dir.path().join("slow_advice.rego");
+        std::fs::write(
+            &policy,
+            r#"
+package live_check_advice
+import rego.v1
+
+deny contains finding if {
+    heavy := [x | some i in numbers.range(1, 200); some j in numbers.range(1, 200); x := i + j]
+    count(heavy) == 0
+    finding := {"type": "advice", "advice_type": "slow", "advice_level": "violation", "message": "unreachable"}
+}
+"#,
+        )
+        .expect("write slow advice policy");
+
+        let input = dir.path().join("samples.json");
+        std::fs::write(
+            &input,
+            r#"[{"attribute": {"name": "test.attr", "value": "v"}}]"#,
+        )
+        .expect("write samples");
+
+        let model = dir.path().join("model");
+        std::fs::create_dir_all(&model).expect("create model dir");
+        std::fs::write(
+            model.join("registry.yaml"),
+            r#"
+groups:
+  - id: registry.example
+    type: attribute_group
+    brief: Example attributes.
+    attributes:
+      - id: test.attr
+        type: string
+        brief: Example attribute.
+        stability: stable
+        examples: [v]
+"#,
+        )
+        .expect("write registry");
+
+        let cli_bounded = crate::cli::Cli::try_parse_from([
+            "weaver",
+            "registry",
+            "live-check",
+            "-r",
+            model.to_str().unwrap(),
+            "--skip-policies",
+            "--advice-policies",
+            policy.to_str().unwrap(),
+            "--input-source",
+            input.to_str().unwrap(),
+            "--input-format",
+            "json",
+            "--output",
+            "none",
+            "--policy-timeout",
+            "1ns",
+        ])
+        .expect("parse bounded live-check");
+        assert_eq!(crate::run_command(&cli_bounded).exit_code, 1);
+
+        let cli_unlimited = crate::cli::Cli::try_parse_from([
+            "weaver",
+            "registry",
+            "live-check",
+            "-r",
+            model.to_str().unwrap(),
+            "--skip-policies",
+            "--advice-policies",
+            policy.to_str().unwrap(),
+            "--input-source",
+            input.to_str().unwrap(),
+            "--input-format",
+            "json",
+            "--output",
+            "none",
+            "--policy-timeout",
+            "unlimited",
+        ])
+        .expect("parse unlimited live-check");
+        assert_eq!(crate::run_command(&cli_unlimited).exit_code, 0);
     }
 }

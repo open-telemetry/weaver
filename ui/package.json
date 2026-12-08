@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.1",
   "type": "module",
-  "packageManager": "pnpm@10.34.6+sha512.7e1ae66a83a9143c118cc1944f37cc4f2b8acddeda4b001cfa78908f6e46e45e15292739ca6c9d026426cc757e9318cc98c5551d6a16c165097b0028ba87b4e6",
+  "packageManager": "pnpm@10.34.9+sha512.f49b5a8ea0fdedb44bb3c0c1d6575092a53c2950d95b7ad15df11f17974877a2de3a01c07e934e9b28ce716e51c09a94962c7306d09be2e1e4b18a8c8762fd32",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -26,29 +26,30 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@playwright/test": "^1.60.0",
-    "@tailwindcss/vite": "4.3.3",
-    "@types/node": "25.9.9",
-    "@types/react": "19.2.18",
-    "@types/react-dom": "19.2.7",
+    "@playwright/test": "^1.65.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "25.9.12",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "@types/swagger-ui-react": "^5.18.0",
-    "@vitejs/plugin-react": "6.1.2",
-    "daisyui": "5.7.47",
-    "eslint": "10.11.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "daisyui": "5.7.50",
+    "eslint": "10.14.0",
     "eslint-plugin-react-hooks": "7.1.1",
-    "eslint-plugin-react-refresh": "0.5.7",
+    "eslint-plugin-react-refresh": "0.5.8",
     "globals": "17.13.0",
-    "tailwindcss": "4.3.3",
+    "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.71.1",
-    "vite": "8.3.2"
+    "typescript-eslint": "8.72.2",
+    "vite": "8.3.8"
   },
   "overrides-notes": {
     "monaco-dompurify": "monaco-editor 0.55.1 hard-pins dompurify 3.2.7 which has multiple XSS CVEs; remove when monaco-editor updates its dompurify pin to >=3.4.0"
   },
   "pnpm": {
     "overrides": {
-      "monaco-editor>dompurify": ">=3.4.2"
+      "monaco-editor>dompurify": ">=3.4.2",
+      "minimatch@<11.0.1": "^11.0.1"
     },
     "peerDependencyRules": {
       "allowedVersions": {

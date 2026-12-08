@@ -1,30 +1,33 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! The new way we want to define data going forward.
+//! Version 2 semantic convention schema definitions.
 
-use std::collections::BTreeMap;
-use std::fmt::{Display, Formatter};
+use std::collections::{BTreeMap, HashSet};
+use std::fmt::{self, Display, Formatter};
 
 use globset::Glob;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use schemars::{schema_for, JsonSchema, Schema};
+use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::json;
 
 use weaver_common::result::WResult;
 
 use crate::{
-    deprecated::Deprecated,
+    v2::deprecated::Deprecated,
     v2::{
-        attribute::AttributeDef, attribute::AttributeRef, attribute_group::AttributeGroup,
-        entity::Entity, entity::EntityAttributeRefinement, entity::EntityRefinement,
-        entity::IdentityAttributeRef, event::Event, event::EventRefinement, metric::Metric,
-        metric::MetricRefinement, signal_id::SignalId, span::Span, span::SpanRefinement,
-        stability::Stability,
+        attribute::AttributeDef, attribute::AttributeOrGroupRef, attribute::AttributeRef,
+        attribute::RefinementAttributeOrGroupRef, attribute_group::AttributeGroup, entity::Entity,
+        entity::EntityAttributeRefinement, entity::EntityRefinement, entity::IdentityAttributeRef,
+        event::Event, event::EventRefinement, metric::Metric, metric::MetricRefinement,
+        signal_id::SignalId, span::Span, span::SpanAttributeOrGroupRef, span::SpanRefinement,
+        span::SpanRefinementAttributeOrGroupRef, stability::Stability,
     },
     Error, YamlValue,
 };
 
 pub mod attribute;
 pub mod attribute_group;
+pub mod deprecated;
 pub mod entity;
 pub mod entity_association;
 pub mod event;
@@ -45,19 +48,23 @@ pub struct CommonFields {
     /// A brief description of the attribute or signal.
     pub brief: String,
     /// A more elaborate description of the attribute or signal.
-    /// It defaults to an empty string.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub note: String,
+    #[serde(default, skip_serializing_if = "is_empty_note")]
+    #[schemars(with = "String")]
+    pub note: Option<String>,
     /// Specifies the stability of the attribute or signal.
     pub stability: Stability,
-    /// Specifies if the semantic convention is deprecated. The string
-    /// provided as description MUST specify why it's deprecated and/or what
-    /// to use instead. See also stability.
+    /// Specifies if the semantic convention is deprecated and why.
+    /// See also stability.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deprecated: Option<Deprecated>,
     /// Annotations for the attribute or signal.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub annotations: BTreeMap<String, YamlValue>,
+}
+
+/// Returns `true` when `note` is `None` or an empty string, used to skip serializing empty notes.
+fn is_empty_note(note: &Option<String>) -> bool {
+    note.as_ref().is_none_or(String::is_empty)
 }
 
 /// Represents a wildcard expression to import one or several groups defined in an imported
@@ -68,7 +75,7 @@ pub struct GroupWildcard(#[schemars(with = "String")] pub Glob);
 impl Serialize for GroupWildcard {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
-        S: serde::Serializer,
+        S: Serializer,
     {
         self.0.glob().serialize(serializer)
     }
@@ -77,17 +84,15 @@ impl Serialize for GroupWildcard {
 impl<'de> Deserialize<'de> for GroupWildcard {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
-        D: serde::Deserializer<'de>,
+        D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        Glob::new(&s)
-            .map(GroupWildcard)
-            .map_err(serde::de::Error::custom)
+        Glob::new(&s).map(GroupWildcard).map_err(de::Error::custom)
     }
 }
 
 impl Display for GroupWildcard {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.0.glob())
     }
 }
@@ -252,13 +257,13 @@ impl SemConvSpecV2 {
 
     /// Returns the JSON schema for `SemConvSpecV2` including the injected `file_format` field.
     #[must_use]
-    pub fn output_schema() -> schemars::Schema {
+    pub fn output_schema() -> Schema {
         let mut schema =
-            serde_json::to_value(schemars::schema_for!(Self)).expect("Failed to serialize schema");
+            serde_json::to_value(schema_for!(Self)).expect("Failed to serialize schema");
         if let Some(props) = schema.get_mut("properties").and_then(|p| p.as_object_mut()) {
             let _ = props.insert(
                 "file_format".to_owned(),
-                serde_json::json!({
+                json!({
                     "description": "The file format version.",
                     "type": "string",
                     "const": "definition/2"
@@ -270,6 +275,8 @@ impl SemConvSpecV2 {
 
     /// Validates invariants on the model.
     pub fn validate(self, provenance: &str) -> WResult<Self, Error> {
+        let normalized_provenance = provenance.replace('\\', "/");
+        let provenance = normalized_provenance.as_str();
         let mut errors: Vec<Error> = vec![];
         let mut fatal_errors: Vec<Error> = vec![];
 
@@ -358,6 +365,137 @@ impl SemConvSpecV2 {
             check_identity_requirement_level(&r.identity, r.id.to_string());
         }
 
+        for ag in &self.attribute_groups {
+            let refs = ag.attributes().iter().filter_map(|a| match a {
+                AttributeOrGroupRef::Attribute(r) => Some(r.r#ref.as_str()),
+                AttributeOrGroupRef::Group(_) => None,
+            });
+            check_duplicate_inline_refs(
+                refs,
+                &format!("attribute_group '{}'", ag.id()),
+                provenance,
+                &mut fatal_errors,
+            );
+        }
+        for m in &self.metrics {
+            let refs = m.attributes.iter().filter_map(|a| match a {
+                AttributeOrGroupRef::Attribute(r) => Some(r.r#ref.as_str()),
+                AttributeOrGroupRef::Group(_) => None,
+            });
+            check_duplicate_inline_refs(
+                refs,
+                &format!("metric '{}'", m.name),
+                provenance,
+                &mut fatal_errors,
+            );
+        }
+        for s in &self.spans {
+            let refs = s.attributes.iter().filter_map(|a| match a {
+                SpanAttributeOrGroupRef::Attribute(r) => Some(r.base.r#ref.as_str()),
+                SpanAttributeOrGroupRef::Group(_) => None,
+            });
+            check_duplicate_inline_refs(
+                refs,
+                &format!("span '{}'", s.r#type),
+                provenance,
+                &mut fatal_errors,
+            );
+            for link in &s.links {
+                check_duplicate_inline_refs(
+                    link.attributes.iter().map(|a| a.base.r#ref.as_str()),
+                    &format!("span '{}' link to '{}'", s.r#type, link.r#ref),
+                    provenance,
+                    &mut fatal_errors,
+                );
+            }
+        }
+        for e in &self.events {
+            let refs = e.attributes.iter().filter_map(|a| match a {
+                AttributeOrGroupRef::Attribute(r) => Some(r.r#ref.as_str()),
+                AttributeOrGroupRef::Group(_) => None,
+            });
+            check_duplicate_inline_refs(
+                refs,
+                &format!("event '{}'", e.name),
+                provenance,
+                &mut fatal_errors,
+            );
+        }
+        for e in &self.entities {
+            let id_refs = e.identity.iter().map(|r| r.r#ref.as_str());
+            check_duplicate_inline_refs(
+                id_refs,
+                &format!("entity '{}' identity", e.r#type),
+                provenance,
+                &mut fatal_errors,
+            );
+            let desc_refs = e.description.iter().map(|r| r.r#ref.as_str());
+            check_duplicate_inline_refs(
+                desc_refs,
+                &format!("entity '{}' description", e.r#type),
+                provenance,
+                &mut fatal_errors,
+            );
+        }
+        for mr in &self.metric_refinements {
+            let refs = mr.attributes.iter().filter_map(|a| match a {
+                RefinementAttributeOrGroupRef::Attribute(r) => Some(r.r#ref.as_str()),
+                RefinementAttributeOrGroupRef::Group(_)
+                | RefinementAttributeOrGroupRef::Unref(_) => None,
+            });
+            check_duplicate_inline_refs(
+                refs,
+                &format!("metric refinement '{}'", mr.id),
+                provenance,
+                &mut fatal_errors,
+            );
+        }
+        for sr in &self.span_refinements {
+            let refs = sr.attributes.iter().filter_map(|a| match a {
+                SpanRefinementAttributeOrGroupRef::Attribute(r) => Some(r.base.r#ref.as_str()),
+                SpanRefinementAttributeOrGroupRef::Group(_)
+                | SpanRefinementAttributeOrGroupRef::Unref(_) => None,
+            });
+            check_duplicate_inline_refs(
+                refs,
+                &format!("span refinement '{}'", sr.id),
+                provenance,
+                &mut fatal_errors,
+            );
+        }
+        for er in &self.event_refinements {
+            let refs = er.attributes.iter().filter_map(|a| match a {
+                RefinementAttributeOrGroupRef::Attribute(r) => Some(r.r#ref.as_str()),
+                RefinementAttributeOrGroupRef::Group(_)
+                | RefinementAttributeOrGroupRef::Unref(_) => None,
+            });
+            check_duplicate_inline_refs(
+                refs,
+                &format!("event refinement '{}'", er.id),
+                provenance,
+                &mut fatal_errors,
+            );
+        }
+        for er in &self.entity_refinements {
+            let id_refs = er.identity.iter().map(|r| r.r#ref.as_str());
+            check_duplicate_inline_refs(
+                id_refs,
+                &format!("entity refinement '{}' identity", er.id),
+                provenance,
+                &mut fatal_errors,
+            );
+            let desc_refs = er.description.iter().filter_map(|a| match a {
+                EntityAttributeRefinement::Ref(r) => Some(r.r#ref.as_str()),
+                EntityAttributeRefinement::Unref(_) => None,
+            });
+            check_duplicate_inline_refs(
+                desc_refs,
+                &format!("entity refinement '{}' description", er.id),
+                provenance,
+                &mut fatal_errors,
+            );
+        }
+
         if !fatal_errors.is_empty() {
             return WResult::FatalErr(Error::CompoundError(fatal_errors));
         }
@@ -380,6 +518,7 @@ impl SemConvSpecV2 {
     }
 }
 
+/// Returns errors for any attributes present in both `identity` and `description`.
 fn check_identity_overlap<'a>(
     identity: &[IdentityAttributeRef],
     description: impl Iterator<Item = &'a AttributeRef>,
@@ -396,9 +535,59 @@ fn check_identity_overlap<'a>(
         .collect()
 }
 
+/// Appends an [`Error::DuplicateAttributeRef`] to `fatal_errors` for each repeated attribute key in `refs`.
+fn check_duplicate_inline_refs<'a>(
+    refs: impl IntoIterator<Item = &'a str>,
+    context: &str,
+    provenance: &str,
+    fatal_errors: &mut Vec<Error>,
+) {
+    let mut seen = HashSet::new();
+    for r in refs {
+        if !seen.insert(r) {
+            fatal_errors.push(Error::DuplicateAttributeRef {
+                attr: r.to_owned(),
+                context: context.to_owned(),
+                provenance: Some(provenance.to_owned()),
+            });
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_common_fields_note_schema_is_optional_string() {
+        let schema = serde_json::to_value(schemars::schema_for!(CommonFields)).unwrap();
+        assert_eq!(schema["properties"]["note"]["type"], "string");
+        assert!(!schema["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|field| field == "note"));
+    }
+
+    #[test]
+    fn test_common_fields_note_serialization() {
+        for (note, expected) in [
+            ("", None),
+            ("note: \"\"", Some("")),
+            ("note: Details.", Some("Details.")),
+        ] {
+            let yaml = format!("brief: Example.\nstability: development\n{note}\n");
+            let common: CommonFields = serde_saphyr::from_str(&yaml).unwrap();
+            assert_eq!(common.note.as_deref(), expected);
+            let json = serde_json::to_value(&common).unwrap();
+            let serialized_note = expected.filter(|note| !note.is_empty());
+            assert_eq!(
+                json.get("note").and_then(|value| value.as_str()),
+                serialized_note
+            );
+            assert_eq!(json.get("note").is_some(), serialized_note.is_some());
+        }
+    }
 
     #[test]
     fn test_semconv_spec_v2_is_empty() {
@@ -426,7 +615,7 @@ mod tests {
                 examples: None,
                 common: CommonFields {
                     brief: "test".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: Default::default(),
@@ -469,7 +658,7 @@ mod tests {
                 examples: None,
                 common: CommonFields {
                     brief: "HTTP request method".to_owned(),
-                    note: String::new(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: Default::default(),
@@ -482,7 +671,7 @@ mod tests {
                 requirement_level: None,
                 common: CommonFields {
                     brief: "Service instance entity".to_owned(),
-                    note: String::new(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: Default::default(),
@@ -495,7 +684,7 @@ mod tests {
                 requirement_level: None,
                 common: CommonFields {
                     brief: "User login event".to_owned(),
-                    note: String::new(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: Default::default(),
@@ -510,7 +699,7 @@ mod tests {
                 requirement_level: None,
                 common: CommonFields {
                     brief: "HTTP server request duration".to_owned(),
-                    note: String::new(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: Default::default(),
@@ -525,10 +714,11 @@ mod tests {
                 },
                 attributes: vec![],
                 entity_associations: vec![],
+                links: vec![],
                 requirement_level: None,
                 common: CommonFields {
                     brief: "HTTP server span".to_owned(),
-                    note: String::new(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: Default::default(),
@@ -540,7 +730,7 @@ mod tests {
                     attributes: vec![],
                     common: CommonFields {
                         brief: "Network connection attributes".to_owned(),
-                        note: String::new(),
+                        note: None,
                         stability: Stability::Stable,
                         deprecated: None,
                         annotations: Default::default(),
@@ -562,7 +752,7 @@ mod tests {
                 id: "custom.user.login".into(),
                 r#ref: "user.login".into(),
                 attributes: vec![],
-                entity_associations: vec![],
+                entity_associations: None,
                 brief: Some("Custom user login refinement".to_owned()),
                 note: None,
                 stability: None,
@@ -573,7 +763,7 @@ mod tests {
                 id: "custom.http.server.request.duration".into(),
                 r#ref: "http.server.request.duration".into(),
                 attributes: vec![],
-                entity_associations: vec![],
+                entity_associations: None,
                 brief: Some("Custom metric refinement".to_owned()),
                 note: None,
                 stability: None,
@@ -585,7 +775,7 @@ mod tests {
                 r#ref: "http.server".into(),
                 name: None,
                 attributes: vec![],
-                entity_associations: vec![],
+                entity_associations: None,
                 brief: Some("Custom span refinement".to_owned()),
                 note: None,
                 stability: None,
@@ -688,7 +878,7 @@ mod tests {
                 description: vec![],
                 common: CommonFields {
                     brief: "Kubernetes pod".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: Default::default(),
@@ -741,7 +931,7 @@ mod tests {
                 description: vec![],
                 common: CommonFields {
                     brief: "Kubernetes pod".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: Default::default(),
@@ -813,7 +1003,7 @@ mod tests {
                 description: vec![],
                 common: CommonFields {
                     brief: "Invalid entity".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: Default::default(),
@@ -859,7 +1049,7 @@ mod tests {
                 }],
                 common: CommonFields {
                     brief: "Overlap entity".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: Default::default(),
@@ -899,6 +1089,7 @@ mod tests {
                 },
                 attributes: vec![],
                 entity_associations: vec![],
+                links: vec![],
                 requirement_level: None,
                 common: Default::default(),
             }],
@@ -927,7 +1118,7 @@ mod tests {
                     note: None,
                 }),
                 attributes: vec![],
-                entity_associations: vec![],
+                entity_associations: None,
                 brief: None,
                 note: None,
                 stability: None,
@@ -939,6 +1130,113 @@ mod tests {
 
         let result = spec.validate("test_prov");
         assert!(matches!(result, WResult::FatalErr(_)));
+    }
+
+    #[test]
+    fn test_validate_duplicate_inline_attribute_refs() {
+        use crate::v2::attribute::AttributeRef;
+
+        let duplicate_attr_ref = AttributeRef {
+            r#ref: "duplicate.key".to_owned(),
+            brief: None,
+            examples: None,
+            requirement_level: None,
+            note: None,
+            annotations: Default::default(),
+        };
+
+        let spec_metric = SemConvSpecV2 {
+            metrics: vec![Metric {
+                name: "test.metric".into(),
+                instrument: metric::InstrumentSpec::Counter,
+                unit: "1".into(),
+                attributes: vec![
+                    AttributeOrGroupRef::Attribute(duplicate_attr_ref.clone()),
+                    AttributeOrGroupRef::Attribute(duplicate_attr_ref.clone()),
+                ],
+                entity_associations: vec![],
+                requirement_level: None,
+                common: Default::default(),
+            }],
+            ..SemConvSpecV2::new(vec![], vec![], vec![], vec![], vec![])
+        };
+        let res = spec_metric.validate("test_metric_prov");
+        match res {
+            WResult::FatalErr(Error::CompoundError(errs)) => {
+                assert!(errs.iter().any(|e| matches!(
+                    e,
+                    Error::DuplicateAttributeRef { attr, context, provenance }
+                        if attr == "duplicate.key"
+                            && context == "metric 'test.metric'"
+                            && provenance.as_deref() == Some("test_metric_prov")
+                )));
+            }
+            WResult::FatalErr(e) => panic!("Expected CompoundError, got: {e}"),
+            WResult::Ok(_) | WResult::OkWithNFEs(..) => panic!("Expected FatalErr, got Ok"),
+        }
+
+        // The same key on different links is fine; only repeats within one link fail.
+        let span: Span = serde_saphyr::from_str(
+            r#"type: test.span
+kind: consumer
+name:
+  note: test
+brief: test
+stability: stable
+links:
+  - ref: a.span
+    attributes:
+      - ref: duplicate.key
+        requirement_level: required
+      - ref: duplicate.key
+        requirement_level: opt_in
+  - ref: b.span
+    attributes:
+      - ref: duplicate.key
+"#,
+        )
+        .expect("parse span");
+        let spec_span = SemConvSpecV2 {
+            spans: vec![span],
+            ..SemConvSpecV2::new(vec![], vec![], vec![], vec![], vec![])
+        };
+        match spec_span.validate("test_span_prov") {
+            WResult::FatalErr(Error::CompoundError(errs)) => {
+                assert_eq!(errs.len(), 1);
+                assert!(matches!(
+                    &errs[0],
+                    Error::DuplicateAttributeRef { attr, context, .. }
+                        if attr == "duplicate.key" && context == "span 'test.span' link to 'a.span'"
+                ));
+            }
+            WResult::FatalErr(e) => panic!("Expected CompoundError, got: {e}"),
+            WResult::Ok(_) | WResult::OkWithNFEs(..) => panic!("Expected FatalErr, got Ok"),
+        }
+
+        let spec_ag = SemConvSpecV2 {
+            attribute_groups: vec![AttributeGroup::Internal(
+                attribute_group::InternalAttributeGroup {
+                    id: "test.group".into(),
+                    attributes: vec![
+                        AttributeOrGroupRef::Attribute(duplicate_attr_ref.clone()),
+                        AttributeOrGroupRef::Attribute(duplicate_attr_ref.clone()),
+                    ],
+                },
+            )],
+            ..SemConvSpecV2::new(vec![], vec![], vec![], vec![], vec![])
+        };
+        let res = spec_ag.validate("test_ag_prov");
+        match res {
+            WResult::FatalErr(Error::CompoundError(errs)) => {
+                assert!(errs.iter().any(|e| matches!(
+                    e,
+                    Error::DuplicateAttributeRef { attr, context, .. }
+                        if attr == "duplicate.key" && context == "attribute_group 'test.group'"
+                )));
+            }
+            WResult::FatalErr(e) => panic!("Expected CompoundError, got: {e}"),
+            WResult::Ok(_) | WResult::OkWithNFEs(..) => panic!("Expected FatalErr, got Ok"),
+        }
     }
 }
 

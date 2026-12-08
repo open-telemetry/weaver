@@ -22,15 +22,15 @@ thiserror.workspace = true
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-serde_yaml.workspace = true
+serde-saphyr.workspace = true
 walkdir.workspace = true
 miette.workspace = true
 itertools.workspace = true
 globset.workspace = true
 log.workspace = true
-rand.workspace = true
 lru.workspace = true
 
 [dev-dependencies]
 glob.workspace = true
+rand.workspace = true
 tempfile.workspace = true

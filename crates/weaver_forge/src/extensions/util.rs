@@ -21,6 +21,7 @@ pub(crate) fn add_filters(env: &mut Environment<'_>, target_config: &WeaverConfi
     env.add_filter("flatten", flatten);
     env.add_filter("numsort", numsort);
     env.add_filter("split_id", split_id);
+    env.add_filter("regex_captures", regex_captures);
     env.add_filter("regex_replace", regex_replace);
     env.add_filter("toyaml", to_yaml);
 }
@@ -143,6 +144,30 @@ fn split_id(value: Value) -> Result<Vec<Value>, minijinja::Error> {
     }
 }
 
+fn compile_regex(pattern: &str) -> Result<Regex, minijinja::Error> {
+    Regex::new(pattern).map_err(|e| {
+        minijinja::Error::new(
+            ErrorKind::InvalidOperation,
+            format!("Invalid regex pattern: {e}"),
+        )
+    })
+}
+
+/// Return the complete match and capture groups from the first match of a regex pattern.
+fn regex_captures(
+    input: Cow<'_, str>,
+    pattern: Cow<'_, str>,
+) -> Result<Vec<Value>, minijinja::Error> {
+    let re = compile_regex(pattern.as_ref())?;
+    let Some(captures) = re.captures(input.as_ref()) else {
+        return Ok(Vec::new());
+    };
+    Ok(captures
+        .iter()
+        .map(|capture| capture.map_or_else(|| Value::from(()), |m| Value::from(m.as_str())))
+        .collect())
+}
+
 /// Replace all occurrences of a regex pattern (1st parameter) in the input string with the
 /// replacement string (2nd parameter).
 fn regex_replace(
@@ -150,12 +175,7 @@ fn regex_replace(
     pattern: Cow<'_, str>,
     replacement: Cow<'_, str>,
 ) -> Result<String, minijinja::Error> {
-    let re = Regex::new(pattern.as_ref()).map_err(|e| {
-        minijinja::Error::new(
-            ErrorKind::InvalidOperation,
-            format!("Invalid regex pattern: {e}"),
-        )
-    })?;
+    let re = compile_regex(pattern.as_ref())?;
     Ok(re
         .replace_all(input.as_ref(), replacement.as_ref())
         .to_string())
@@ -208,7 +228,7 @@ pub fn acronym(acronyms: Vec<String>) -> impl Fn(&str) -> String {
 
 // Helper filter to dump value (1st parameter) in yaml format.
 fn to_yaml(value: &Value) -> Result<Value, minijinja::Error> {
-    let yaml = serde_yaml::to_string(&value)
+    let yaml = serde_saphyr::to_string(&value)
         .map_err(|e| minijinja::Error::new(ErrorKind::BadSerialization, e.to_string()))
         .map(|s| {
             // When this filter is used the return value is safe for both HTML and JSON
@@ -237,9 +257,11 @@ mod tests {
     use crate::v2::attribute::Attribute;
     use crate::v2::entity::{Entity, EntityRefinement};
     use crate::v2::provenance::Provenance;
-    use crate::v2::registry::{ForgeDependency, ForgeResolvedRegistry, Refinements, Registry};
-    use minijinja::Environment;
-    use serde_yaml::{Mapping, Number, Value};
+    use crate::v2::registry::{
+        DependencyEdge, ForgeDependency, ForgeResolvedRegistry, Refinements, Registry,
+    };
+    use minijinja::{Environment, ErrorKind};
+    use serde_json::json;
     use weaver_semconv::schema_url::SchemaUrl;
     use weaver_semconv::v2::attribute::{AttributeType, PrimitiveOrArrayTypeSpec};
     use weaver_semconv::v2::CommonFields;
@@ -333,8 +355,14 @@ mod tests {
                 ),
             ]),
             dependency_graph: BTreeMap::from([
-                (url(MAIN_URL), vec![url(BASE_URL)]),
-                (url(BASE_URL), vec![url(CORE_URL)]),
+                (url(MAIN_URL), vec![DependencyEdge::new(url(BASE_URL))]),
+                (
+                    url(BASE_URL),
+                    vec![DependencyEdge::upgraded(
+                        url(CORE_URL),
+                        url("https://example.com/core/0.9.0"),
+                    )],
+                ),
             ]),
         }
     }
@@ -394,6 +422,24 @@ mod tests {
             env_with_registry()
                 .render_str(IDENTITY, &ctx)
                 .expect("the entity of the transitive dependency"),
+            "core.service.name"
+        );
+    }
+
+    /// A leaf naming a pre-upgrade declared URL resolves through `dependency_graph`
+    /// to the chosen version in `dependencies`.
+    #[test]
+    fn test_lookup_entity_from_an_upgraded_dependency_url() {
+        let ctx = serde_json::json!({
+            "ctx": {
+                "type": "service",
+                "provenance": {"source": "https://example.com/core/0.9.0"},
+            }
+        });
+        assert_eq!(
+            env_with_registry()
+                .render_str(IDENTITY, &ctx)
+                .expect("the entity of the upgraded dependency"),
             "core.service.name"
         );
     }
@@ -486,6 +532,39 @@ mod tests {
     }
 
     #[test]
+    fn test_regex_captures() {
+        let mut env = Environment::new();
+        let ctx = serde_json::Value::Null;
+        let config = crate::config::WeaverConfig::default();
+
+        add_filters(&mut env, &config);
+
+        assert_eq!(
+            env.render_str(
+                r#"{{ "template[string] template[int]" | regex_captures("template\\[(.*?)\\]") | tojson }}"#,
+                &ctx,
+            )
+            .unwrap(),
+            r#"["template[string]","string"]"#
+        );
+        assert_eq!(
+            env.render_str(r#"{{ "abc" | regex_captures("z") | tojson }}"#, &ctx,)
+                .unwrap(),
+            "[]"
+        );
+        assert_eq!(
+            env.render_str(r#"{{ "b" | regex_captures("^(a)?(b)$") | tojson }}"#, &ctx,)
+                .unwrap(),
+            r#"["b",null,"b"]"#
+        );
+
+        let error = env
+            .render_str(r#"{{ "value" | regex_captures("(") }}"#, &ctx)
+            .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidOperation);
+    }
+
+    #[test]
     fn test_regex_replace() {
         let mut env = Environment::new();
         let ctx = serde_json::Value::Null;
@@ -511,48 +590,20 @@ mod tests {
     #[test]
     fn test_to_yaml() {
         let mut env = Environment::new();
-        let mut inner_map = Mapping::new();
-        let _ = inner_map.insert(
-            Value::String("age".to_owned()),
-            Value::Number(Number::from(30u64)),
-        );
-        let mut details_map = Mapping::new();
-        let _ = details_map.insert(
-            Value::String("city".to_owned()),
-            Value::String("Wonderland".to_owned()),
-        );
-        let _ = details_map.insert(
-            Value::String("email".to_owned()),
-            Value::String("alice@example.com".to_owned()),
-        );
-        let _ = inner_map.insert(
-            Value::String("details".to_owned()),
-            Value::Mapping(details_map),
-        );
-        let _ = inner_map.insert(Value::String("is_active".to_owned()), Value::Bool(true));
-        let _ = inner_map.insert(
-            Value::String("name".to_owned()),
-            Value::String("Alice".to_owned()),
-        );
-        let _ = inner_map.insert(
-            Value::String("about".to_owned()),
-            Value::String("<h1>Software Engineer<h1>".to_owned()),
-        );
-        let _ = inner_map.insert(
-            Value::String("profile".to_owned()),
-            Value::String("https://example.com/?page=1&section=about".to_owned()),
-        );
-        let _ = inner_map.insert(
-            Value::String("skills".to_owned()),
-            Value::Sequence(vec![
-                Value::String("Rust".to_owned()),
-                Value::String("JavaScript".to_owned()),
-            ]),
-        );
-        let mut map = Mapping::new();
-        let _ = map.insert(Value::String("user".to_owned()), Value::Mapping(inner_map));
-
-        let ctx = Value::Mapping(map);
+        let ctx = json!({
+            "user": {
+                "age": 30u64,
+                "details": {
+                    "city": "Wonderland",
+                    "email": "alice@example.com",
+                },
+                "is_active": true,
+                "name": "Alice",
+                "about": "<h1>Software Engineer<h1>",
+                "profile": "https://example.com/?page=1&section=about",
+                "skills": ["Rust", "JavaScript"],
+            }
+        });
         let config = crate::config::WeaverConfig::default();
 
         add_filters(&mut env, &config);

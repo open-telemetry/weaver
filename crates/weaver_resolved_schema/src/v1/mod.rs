@@ -114,7 +114,7 @@ impl ResolvedTelemetrySchema {
             id: group_id.to_owned(),
             r#type: GroupType::Metric,
             brief: "".to_owned(),
-            note: "".to_owned(),
+            note: None,
             prefix: "".to_owned(),
             extends: None,
             stability: None,
@@ -135,6 +135,7 @@ impl ResolvedTelemetrySchema {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         });
     }
 
@@ -165,7 +166,7 @@ impl ResolvedTelemetrySchema {
             id: group_id.to_owned(),
             r#type: GroupType::AttributeGroup,
             brief: "".to_owned(),
-            note: "".to_owned(),
+            note: None,
             prefix: "".to_owned(),
             extends: None,
             stability: None,
@@ -186,10 +187,12 @@ impl ResolvedTelemetrySchema {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         });
     }
 
     /// Get the catalog of the resolved telemetry schema.
+    #[must_use]
     pub fn catalog(&self) -> &Catalog {
         &self.catalog
     }
@@ -368,7 +371,7 @@ impl ResolvedTelemetrySchema {
                                 SchemaItemChange::Renamed {
                                     old_name: baseline_attr.name.clone(),
                                     new_name: rename_to.clone(),
-                                    note: deprecated.note(),
+                                    note: Some(deprecated.note()),
                                 },
                             );
                         }
@@ -442,7 +445,7 @@ impl ResolvedTelemetrySchema {
                                 SchemaItemChange::Renamed {
                                     old_name: (*signal_name).to_owned(),
                                     new_name: rename_to.clone(),
-                                    note: deprecated.note(),
+                                    note: Some(deprecated.note()),
                                 },
                             );
                         }
@@ -476,7 +479,7 @@ impl ResolvedTelemetrySchema {
             }
         }
 
-        for (signal_name, _) in baseline_signals.iter() {
+        for signal_name in baseline_signals.keys() {
             if !latest_signals.contains_key(signal_name) {
                 changes.add_change(
                     schema_item_type,
@@ -789,7 +792,10 @@ mod tests {
         };
         assert_eq!(old_name, "cpu.time");
         assert_eq!(new_name, "system.cpu.time");
-        assert_eq!(note, "Replaced by `system.cpu.utilization`");
+        assert_eq!(
+            note.as_deref(),
+            Some("Replaced by `system.cpu.utilization`")
+        );
 
         let Some(SchemaItemChange::Added { name }) = mcs
             .iter()
@@ -810,7 +816,7 @@ mod tests {
             id: "metrics.test".to_owned(),
             r#type: GroupType::Metric,
             brief: "".to_owned(),
-            note: "".to_owned(),
+            note: None,
             prefix: "".to_owned(),
             extends: None,
             stability: None,
@@ -831,6 +837,7 @@ mod tests {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         });
 
         let groups = schema.groups(GroupType::Metric);
@@ -877,7 +884,7 @@ mod tests {
             id: "attribute_group.test".to_owned(),
             r#type: GroupType::AttributeGroup,
             brief: "attr group".to_owned(),
-            note: "".to_owned(),
+            note: None,
             prefix: "".to_owned(),
             extends: None,
             stability: Some(Stability::Stable),
@@ -898,6 +905,7 @@ mod tests {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         });
 
         let attr_map = schema.attribute_map();
@@ -921,7 +929,7 @@ mod tests {
             id: "metrics.cpu".to_owned(),
             r#type: GroupType::Metric,
             brief: "cpu metric".to_owned(),
-            note: "".to_owned(),
+            note: None,
             prefix: "".to_owned(),
             extends: None,
             stability: None,
@@ -942,6 +950,7 @@ mod tests {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         };
 
         let latest_group = baseline_group.clone();

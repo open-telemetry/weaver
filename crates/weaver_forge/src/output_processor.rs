@@ -13,6 +13,7 @@ use serde::Serialize;
 use crate::config::{Params, WeaverConfig};
 use crate::error::Error;
 use crate::file_loader::{EmbeddedFileLoader, FileLoader};
+use crate::jq::JqInput;
 use crate::v2::registry::ForgeResolvedRegistry;
 use crate::{OutputDirective, TemplateEngine};
 
@@ -94,7 +95,7 @@ impl BuiltinFormat {
                 })
             }
             BuiltinFormat::Yaml => {
-                serde_yaml::to_string(data).map_err(|e| Error::SerializationError {
+                serde_saphyr::to_string(data).map_err(|e| Error::SerializationError {
                     error: e.to_string(),
                 })
             }
@@ -266,9 +267,9 @@ impl OutputProcessor {
     /// Generate a template snippet from serializable context and a snippet identifier.
     ///
     /// Only valid for `Template` variants. Returns an error for `Builtin` and `Mute`.
-    pub fn generate_snippet<T: Serialize>(
+    pub fn generate_snippet(
         &self,
-        context: &T,
+        context: &JqInput,
         filter: &str,
         snippet_id: String,
     ) -> Result<String, Error> {
@@ -586,7 +587,7 @@ mod tests {
 
         let file_path = path.join("test.yaml");
         let content = fs::read_to_string(&file_path).expect("should read output file");
-        let parsed: TestData = serde_yaml::from_str(&content).expect("should parse YAML");
+        let parsed: TestData = serde_saphyr::from_str(&content).expect("should parse YAML");
         assert_eq!(parsed, test_data());
     }
 
@@ -875,7 +876,7 @@ mod tests {
         let result = output
             .generate_to_string(&test_data())
             .expect("generate_to_string should succeed");
-        let parsed: TestData = serde_yaml::from_str(&result).expect("should parse YAML");
+        let parsed: TestData = serde_saphyr::from_str(&result).expect("should parse YAML");
         assert_eq!(parsed, test_data());
     }
 

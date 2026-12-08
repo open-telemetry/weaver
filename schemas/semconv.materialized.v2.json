@@ -12,12 +12,12 @@
       }
     },
     "dependency_graph": {
-      "description": "The direct dependencies of each registry, this one included. A registry\nwith no entry has unknown dependencies, not none.",
+      "description": "The direct dependencies of each registry, this one included. Each edge\nrecords the resolved (chosen) `schema_url` and, when dependency version\nconflict resolution upgraded the declared version, `upgraded_from`. A registry\nwith no entry has unknown dependencies, not none.",
       "type": "object",
       "additionalProperties": {
         "type": "array",
         "items": {
-          "$ref": "#/$defs/SchemaUrl"
+          "$ref": "#/$defs/DependencyEdge"
         }
       }
     },
@@ -57,7 +57,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -83,7 +83,7 @@
           "type": "string"
         },
         "note": {
-          "description": "A more elaborate description of the attribute or signal.\nIt defaults to an empty string.",
+          "description": "A more elaborate description of the attribute or signal.",
           "type": "string"
         },
         "provenance": {
@@ -130,7 +130,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -145,7 +145,7 @@
           "$ref": "#/$defs/SignalId"
         },
         "note": {
-          "description": "A more elaborate description of the attribute or signal.\nIt defaults to an empty string.",
+          "description": "A more elaborate description of the attribute or signal.",
           "type": "string"
         },
         "provenance": {
@@ -181,7 +181,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -207,7 +207,7 @@
           "type": "string"
         },
         "note": {
-          "description": "A more elaborate description of the attribute or signal.\nIt defaults to an empty string.",
+          "description": "A more elaborate description of the attribute or signal.",
           "type": "string"
         },
         "provenance": {
@@ -285,40 +285,63 @@
         }
       ]
     },
+    "DependencyEdge": {
+      "description": "A directed edge in [`ForgeResolvedRegistry::dependency_graph`].\n\n`schema_url` is always the resolved (chosen) dependency URL after dependency\nversion conflict resolution. When dependency version conflict resolution\nupgraded the originally declared version to a higher compatible version,\n`upgraded_from` records the declared URL before the upgrade.",
+      "type": "object",
+      "properties": {
+        "schema_url": {
+          "description": "The resolved (chosen) schema URL of the direct dependency.",
+          "$ref": "#/$defs/SchemaUrl"
+        },
+        "upgraded_from": {
+          "description": "The originally declared schema URL when dependency resolution upgraded\nit to `schema_url`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SchemaUrl"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "schema_url"
+      ]
+    },
     "Deprecated": {
-      "description": "The different ways to deprecate an attribute, a metric, ...",
+      "description": "Why an attribute, signal or enum member is deprecated.",
       "oneOf": [
         {
-          "description": "The telemetry object containing the deprecated field has been renamed to an\nexisting or a new telemetry object.",
+          "description": "Replaced by `renamed_to`, with the same semantics.",
           "type": "object",
           "properties": {
             "note": {
-              "description": "The note to provide more context about the deprecation.\nWhen not provided, it is inferred from `renamed_to`.",
-              "type": [
-                "string",
-                "null"
-              ]
+              "description": "Extra context.",
+              "type": "string"
             },
             "reason": {
               "type": "string",
               "const": "renamed"
             },
             "renamed_to": {
-              "description": "The new name of the telemetry object.",
+              "description": "Name of the replacement.",
               "type": "string"
             }
           },
+          "additionalProperties": false,
           "required": [
             "reason",
             "renamed_to"
           ]
         },
         {
-          "description": "The telemetry object containing the deprecated field has been obsoleted\nbecause it no longer exists and has no valid replacement.\n\nThe `brief` field should contain the reason why the field has been obsoleted.",
+          "description": "Removed, with no replacement.",
           "type": "object",
           "properties": {
             "note": {
-              "description": "The note to provide more context about the deprecation.",
+              "description": "Why it was removed.",
               "type": "string"
             },
             "reason": {
@@ -326,17 +349,18 @@
               "const": "obsoleted"
             }
           },
+          "additionalProperties": false,
           "required": [
             "reason",
             "note"
           ]
         },
         {
-          "description": "The telemetry object containing the deprecated field has been deprecated for\ncomplex reasons (split, merge, ...) which are currently not precisely defined\nin the supported deprecation reasons.\n\nThe `brief` field should contain the reason for this uncategorized deprecation.",
+          "description": "Deprecated for another reason, such as a split or a merge.",
           "type": "object",
           "properties": {
             "note": {
-              "description": "The note to provide more context about the deprecation.",
+              "description": "What happened and what to use instead.",
               "type": "string"
             },
             "reason": {
@@ -344,24 +368,7 @@
               "const": "uncategorized"
             }
           },
-          "required": [
-            "reason",
-            "note"
-          ]
-        },
-        {
-          "description": "This variant is used to capture old, unstructured deprecated \"string\".\nUsed for backward-compatibility only.",
-          "type": "object",
-          "properties": {
-            "note": {
-              "description": "The note to provide more context about the deprecation.",
-              "type": "string"
-            },
-            "reason": {
-              "type": "string",
-              "const": "unspecified"
-            }
-          },
+          "additionalProperties": false,
           "required": [
             "reason",
             "note"
@@ -385,7 +392,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -410,7 +417,7 @@
           }
         },
         "note": {
-          "description": "A more elaborate description of the attribute or signal.\nIt defaults to an empty string.",
+          "description": "A more elaborate description of the attribute or signal.",
           "type": "string"
         },
         "provenance": {
@@ -501,7 +508,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -527,7 +534,7 @@
           "type": "string"
         },
         "note": {
-          "description": "A more elaborate description of the attribute or signal.\nIt defaults to an empty string.",
+          "description": "A more elaborate description of the attribute or signal.",
           "type": "string"
         },
         "provenance": {
@@ -590,7 +597,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -619,7 +626,7 @@
           }
         },
         "note": {
-          "description": "A more elaborate description of the attribute or signal.\nIt defaults to an empty string.",
+          "description": "A more elaborate description of the attribute or signal.",
           "type": "string"
         },
         "provenance": {
@@ -698,14 +705,7 @@
         },
         "stability": {
           "description": "Stability of this enum value.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Stability"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/Stability"
         },
         "value": {
           "description": "String, int, or boolean; value of the enum entry.\nIf omitted, defaults to the value of `id`.",
@@ -721,7 +721,8 @@
       },
       "additionalProperties": false,
       "required": [
-        "id"
+        "id",
+        "stability"
       ]
     },
     "Event": {
@@ -747,7 +748,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -769,7 +770,7 @@
           "$ref": "#/$defs/SignalId"
         },
         "note": {
-          "description": "A more elaborate description of the attribute or signal.\nIt defaults to an empty string.",
+          "description": "A more elaborate description of the attribute or signal.",
           "type": "string"
         },
         "provenance": {
@@ -815,7 +816,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -841,7 +842,7 @@
           "type": "string"
         },
         "note": {
-          "description": "A more elaborate description of the attribute or signal.\nIt defaults to an empty string.",
+          "description": "A more elaborate description of the attribute or signal.",
           "type": "string"
         },
         "provenance": {
@@ -893,7 +894,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -919,7 +920,7 @@
           "$ref": "#/$defs/SignalId"
         },
         "note": {
-          "description": "A more elaborate description of the attribute or signal.\nIt defaults to an empty string.",
+          "description": "A more elaborate description of the attribute or signal.",
           "type": "string"
         },
         "provenance": {
@@ -1122,7 +1123,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -1148,7 +1149,7 @@
           "$ref": "#/$defs/SignalId"
         },
         "note": {
-          "description": "A more elaborate description of the attribute or signal.\nIt defaults to an empty string.",
+          "description": "A more elaborate description of the attribute or signal.",
           "type": "string"
         },
         "provenance": {
@@ -1200,7 +1201,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -1226,7 +1227,7 @@
           "type": "string"
         },
         "note": {
-          "description": "A more elaborate description of the attribute or signal.\nIt defaults to an empty string.",
+          "description": "A more elaborate description of the attribute or signal.",
           "type": "string"
         },
         "provenance": {
@@ -1278,7 +1279,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -1308,7 +1309,7 @@
           "$ref": "#/$defs/SignalId"
         },
         "note": {
-          "description": "A more elaborate description of the attribute or signal.\nIt defaults to an empty string.",
+          "description": "A more elaborate description of the attribute or signal.",
           "type": "string"
         },
         "provenance": {
@@ -1566,16 +1567,7 @@
     },
     "SchemaUrl": {
       "description": "Represents the schema URL of a registry, which serves as a unique identifier for the registry\nalong with its version.",
-      "type": "object",
-      "properties": {
-        "url": {
-          "description": "The schema URL string.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "url"
-      ]
+      "type": "string"
     },
     "SignalId": {
       "description": "An identifier for a signal.  Should be `.` separated namespaces and names.",
@@ -1619,7 +1611,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -1645,7 +1637,7 @@
           "$ref": "#/$defs/SpanName"
         },
         "note": {
-          "description": "A more elaborate description of the attribute or signal.\nIt defaults to an empty string.",
+          "description": "A more elaborate description of the attribute or signal.",
           "type": "string"
         },
         "provenance": {
@@ -1697,7 +1689,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -1723,7 +1715,7 @@
           "type": "string"
         },
         "note": {
-          "description": "A more elaborate description of the attribute or signal.\nIt defaults to an empty string.",
+          "description": "A more elaborate description of the attribute or signal.",
           "type": "string"
         },
         "provenance": {
@@ -1864,7 +1856,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -1894,7 +1886,7 @@
           "$ref": "#/$defs/SpanName"
         },
         "note": {
-          "description": "A more elaborate description of the attribute or signal.\nIt defaults to an empty string.",
+          "description": "A more elaborate description of the attribute or signal.",
           "type": "string"
         },
         "provenance": {

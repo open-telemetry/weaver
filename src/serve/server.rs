@@ -21,7 +21,7 @@ use weaver_forge::v2::{
     attribute::Attribute, entity::Entity, event::Event, metric::Metric,
     registry::ForgeResolvedRegistry, span::Span,
 };
-use weaver_semconv::deprecated::Deprecated;
+use weaver_semconv::v2::deprecated::Deprecated;
 use weaver_semconv::v2::stability::Stability;
 
 use super::handlers;
@@ -270,6 +270,16 @@ mod tests {
         assert!(
             components.schemas.contains_key("EntityAssociation"),
             "the recursive EntityAssociation schema should be registered as a component",
+        );
+        let provenance = components
+            .schemas
+            .get("Provenance")
+            .expect("Provenance should be registered as a component");
+        let provenance_json = serde_json::to_value(provenance).unwrap();
+        assert_eq!(
+            provenance_json["properties"]["source"]["type"],
+            serde_json::json!(["string", "null"]),
+            "Provenance.source (SchemaUrl) should be typed as nullable string: {provenance_json}",
         );
     }
 }

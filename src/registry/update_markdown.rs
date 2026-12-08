@@ -9,12 +9,10 @@ use crate::weaver::WeaverEngine;
 use crate::{DiagnosticArgs, ExitDirectives};
 use clap::Args;
 use miette::Diagnostic;
-use serde_yaml::Value;
+use serde_json::Value;
 use std::path::PathBuf;
 use weaver_common::diagnostic::{is_future_mode_enabled, DiagnosticMessage, DiagnosticMessages};
-use weaver_common::http_auth::HttpAuthResolver;
-use weaver_common::vdir::VirtualDirectory;
-use weaver_common::vdir::VirtualDirectoryPath;
+use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_common::{log_error, log_info, log_success, Error};
 use weaver_config::{WeaverCommand, WeaverConfig as ProjectWeaverConfig};
 use weaver_forge::config::WeaverConfig;
@@ -95,7 +93,7 @@ pub struct RegistryUpdateMarkdownArgs {
 pub(crate) fn command(
     args: &RegistryUpdateMarkdownArgs,
     cfg: Option<&ProjectWeaverConfig>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     fn is_markdown(entry: &walkdir::DirEntry) -> bool {
         let path = entry.path();
@@ -133,12 +131,12 @@ pub(crate) fn command(
 
     // Construct a generator with the resolved target and templates.
     let templates_dir =
-        VirtualDirectory::try_new_with_auth(&templates_path, auth).map_err(|e| {
-            Error::InvalidVirtualDirectory {
+        vdir_loader
+            .open(&templates_path)
+            .map_err(|e| Error::InvalidVirtualDirectory {
                 path: templates_path.to_string(),
                 error: e.to_string(),
-            }
-        })?;
+            })?;
     let output = {
         let loader =
             FileSystemFileLoader::try_new(resolve_templates_root(&templates_dir), &target)?;
@@ -150,7 +148,7 @@ pub(crate) fn command(
         &cmd_config.registry,
         &cmd_config.policy,
         &cmd_config.resolve,
-        auth,
+        vdir_loader,
     );
     let resolved = weaver.load_and_resolve_main(&mut diag_msgs)?;
     let generator: Box<dyn MarkdownSnippetGenerator> = match resolved {
@@ -161,7 +159,7 @@ pub(crate) fn command(
                 resolved_v2.into_resolved_schema(),
                 template_schema,
                 output,
-            ))
+            )?)
         }
         crate::weaver::Resolved::V1(resolved_v1) => Box::new(SnippetGenerator::new(
             resolved_v1.into_resolved_schema(),
@@ -246,6 +244,8 @@ mod tests {
             future: false,
             allow_git_credentials: false,
             config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::UpdateMarkdown(RegistryUpdateMarkdownArgs {
                     markdown_dir: Some("data/update_markdown/markdown".to_owned()),
@@ -290,6 +290,8 @@ mod tests {
             future: false,
             allow_git_credentials: false,
             config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::UpdateMarkdown(RegistryUpdateMarkdownArgs {
                     markdown_dir: Some("data/update_markdown/markdown".to_owned()),
@@ -333,6 +335,8 @@ mod tests {
             future: false,
             allow_git_credentials: false,
             config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::UpdateMarkdown(RegistryUpdateMarkdownArgs {
                     markdown_dir: Some(markdown_dir.to_owned()),
@@ -404,6 +408,8 @@ mod tests {
             future: false,
             allow_git_credentials: false,
             config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::UpdateMarkdown(RegistryUpdateMarkdownArgs {
                     markdown_dir: Some(markdown_dir.to_str().unwrap().to_owned()),
@@ -433,6 +439,8 @@ mod tests {
             future: false,
             allow_git_credentials: false,
             config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::UpdateMarkdown(RegistryUpdateMarkdownArgs {
                     markdown_dir: Some(markdown_dir.to_str().unwrap().to_owned()),

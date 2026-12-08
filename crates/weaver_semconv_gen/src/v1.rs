@@ -7,7 +7,7 @@ use weaver_common::{
     diagnostic::{DiagnosticMessage, DiagnosticMessages},
     result::WResult,
 };
-use weaver_forge::{v1::registry::ResolvedGroup, OutputProcessor};
+use weaver_forge::{jq::JqInput, v1::registry::ResolvedGroup, OutputProcessor};
 use weaver_resolved_schema::v1::{catalog::Catalog, registry::Group, ResolvedTelemetrySchema};
 use weaver_resolver::{DefaultSchemaVisitor, WeaverResolver, WeaverResolverConfig};
 use weaver_semconv::registry_repo::RegistryRepo;
@@ -65,11 +65,9 @@ impl ResolvedSemconvRegistry {
         follow_symlinks: bool,
         include_unreferenced: bool,
     ) -> Result<ResolvedSemconvRegistry, Error> {
-        let config = WeaverResolverConfig {
-            follow_symlinks,
-            include_unreferenced,
-            ..Default::default()
-        };
+        let config = WeaverResolverConfig::default()
+            .with_follow_symlinks(follow_symlinks)
+            .with_include_unreferenced(include_unreferenced);
         let mut resolver = WeaverResolver::new(config);
         let schema = match resolver
             .load_and_resolve_schema(registry_repo.clone(), DefaultSchemaVisitor)
@@ -126,9 +124,11 @@ impl MarkdownSnippetGenerator for SnippetGenerator {
         };
         // We automatically default to specific file for the snippet types.
         let snippet_template_file = "snippet.md.j2";
-        let mut result =
-            self.output
-                .generate_snippet(&context, ".", snippet_template_file.to_owned())?;
+        let mut result = self.output.generate_snippet(
+            &JqInput::new(&context)?,
+            ".",
+            snippet_template_file.to_owned(),
+        )?;
         result.push('\n');
         Ok(result)
     }
@@ -162,7 +162,7 @@ enum SnippetType {
 mod tests {
     use crate::v1::SnippetGenerator;
     use crate::{Error, MarkdownSnippetGenerator};
-    use serde_yaml::Value;
+    use serde_json::Value;
     use weaver_common::diagnostic::DiagnosticMessages;
     use weaver_common::vdir::VirtualDirectoryPath;
     use weaver_forge::config::{Params, WeaverConfig};

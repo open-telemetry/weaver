@@ -143,7 +143,7 @@ impl ResolvedGroup {
         let id = group.id.clone();
         let group_type = group.r#type.clone();
         let brief = group.brief.clone();
-        let note = group.note.clone();
+        let note = group.note.clone().unwrap_or_default();
         let prefix = group.prefix.clone();
         let extends = group.extends.clone();
         let stability = group.stability.clone();
@@ -219,7 +219,7 @@ impl ResolvedRegistry {
                 let id = group.id.clone();
                 let group_type = group.r#type.clone();
                 let brief = group.brief.clone();
-                let note = group.note.clone();
+                let note = group.note.clone().unwrap_or_default();
                 let prefix = group.prefix.clone();
                 let extends = group.extends.clone();
                 let stability = group.stability.clone();
@@ -310,7 +310,7 @@ mod tests {
                     id: "zebra.group".to_owned(),
                     r#type: GroupType::AttributeGroup,
                     brief: "Zebra group".to_owned(),
-                    note: String::new(),
+                    note: None,
                     prefix: String::new(),
                     extends: None,
                     stability: None,
@@ -331,12 +331,13 @@ mod tests {
                     visibility: None,
                     is_v2: false,
                     span_name: None,
+                    span_links: Vec::new(),
                 },
                 Group {
                     id: "apple.group".to_owned(),
                     r#type: GroupType::AttributeGroup,
                     brief: "Apple group".to_owned(),
-                    note: String::new(),
+                    note: None,
                     prefix: String::new(),
                     extends: None,
                     stability: None,
@@ -357,12 +358,13 @@ mod tests {
                     visibility: None,
                     is_v2: false,
                     span_name: None,
+                    span_links: Vec::new(),
                 },
                 Group {
                     id: "middle.group".to_owned(),
                     r#type: GroupType::AttributeGroup,
                     brief: "Middle group".to_owned(),
-                    note: String::new(),
+                    note: None,
                     prefix: String::new(),
                     extends: None,
                     stability: None,
@@ -383,6 +385,7 @@ mod tests {
                     visibility: None,
                     is_v2: false,
                     span_name: None,
+                    span_links: Vec::new(),
                 },
             ],
         };
@@ -416,7 +419,7 @@ mod tests {
                 id: id.to_owned(),
                 r#type: GroupType::Metric,
                 brief: String::new(),
-                note: String::new(),
+                note: None,
                 prefix: String::new(),
                 extends: extends.map(str::to_owned),
                 stability: None,
@@ -437,6 +440,7 @@ mod tests {
                 visibility: None,
                 is_v2,
                 span_name: None,
+                span_links: Vec::new(),
             }
         }
 
@@ -472,10 +476,11 @@ mod tests {
         use weaver_resolved_schema::v1::attribute::AttributeRef;
 
         let group = Group {
+            span_links: Vec::new(),
             id: "group.missing_attr".to_owned(),
             r#type: GroupType::AttributeGroup,
             brief: "test".to_owned(),
-            note: "".to_owned(),
+            note: None,
             prefix: "".to_owned(),
             extends: None,
             stability: None,

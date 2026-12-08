@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use weaver_semconv::{deprecated::Deprecated, schema_url::SchemaUrl, v2::CommonFields};
+use weaver_semconv::{schema_url::SchemaUrl, v2::deprecated::Deprecated, v2::CommonFields};
 use weaver_version::v2::{RegistryChanges, SchemaChanges, SchemaItemChange};
 
 use crate::v2::{
@@ -148,12 +148,12 @@ fn diff_signals_by_hash<T: Signal>(
                 match deprecated {
                     Deprecated::Renamed {
                         renamed_to: rename_to,
-                        ..
+                        note,
                     } => {
                         changes.push(SchemaItemChange::Renamed {
                             old_name: signal_id.to_owned(),
                             new_name: rename_to.clone(),
-                            note: deprecated.note(),
+                            note: note.clone(),
                         });
                     }
                     Deprecated::Obsoleted { note } => {
@@ -162,7 +162,7 @@ fn diff_signals_by_hash<T: Signal>(
                             note: note.clone(),
                         });
                     }
-                    Deprecated::Unspecified { note } | Deprecated::Uncategorized { note } => {
+                    Deprecated::Uncategorized { note } => {
                         changes.push(SchemaItemChange::Uncategorized {
                             name: signal_id.to_owned(),
                             note: note.clone(),
@@ -176,7 +176,7 @@ fn diff_signals_by_hash<T: Signal>(
             });
         }
     }
-    for (signal_name, _) in baseline.iter() {
+    for signal_name in baseline.keys() {
         if !latest.contains_key(signal_name) {
             changes.push(SchemaItemChange::Removed {
                 name: (*signal_name).to_owned(),
@@ -206,7 +206,7 @@ mod tests {
             examples: None,
             common: CommonFields {
                 brief: "test brief".to_owned(),
-                note: "test note".to_owned(),
+                note: Some("test note".to_owned()),
                 stability: Stability::Stable,
                 deprecated: None,
                 annotations: Default::default(),
@@ -216,6 +216,50 @@ mod tests {
         baseline.registry.attributes.push(AttributeRef(0));
         let changes = baseline.diff(&baseline);
         assert!(changes.is_empty());
+    }
+
+    #[test]
+    fn attribute_renamed_without_note_diff() {
+        let attr = |key: &str, deprecated: Option<Deprecated>| AttributeV2 {
+            key: key.to_owned(),
+            r#type: weaver_semconv::v2::attribute::AttributeType::PrimitiveOrArray(
+                weaver_semconv::v2::attribute::PrimitiveOrArrayTypeSpec::String,
+            ),
+            examples: None,
+            common: CommonFields {
+                brief: "test brief".to_owned(),
+                note: None,
+                stability: Stability::Stable,
+                deprecated,
+                annotations: Default::default(),
+            },
+            provenance: Default::default(),
+        };
+        let mut baseline = empty_v2_schema();
+        baseline.attribute_catalog.push(attr("test.key", None));
+        baseline.registry.attributes.push(AttributeRef(0));
+        let mut latest = empty_v2_schema();
+        latest.attribute_catalog.push(attr(
+            "test.key",
+            Some(Deprecated::Renamed {
+                renamed_to: "test.key.new".to_owned(),
+                note: None,
+            }),
+        ));
+        latest.registry.attributes.push(AttributeRef(0));
+
+        let diff = latest.diff(&baseline);
+        let [change] = diff.registry.attribute_changes.as_slice() else {
+            panic!("Expected one change: {diff:?}");
+        };
+        assert_eq!(
+            serde_json::to_value(change).unwrap(),
+            serde_json::json!({
+                "type": "renamed",
+                "old_name": "test.key",
+                "new_name": "test.key.new",
+            })
+        );
     }
 
     #[test]
@@ -229,7 +273,7 @@ mod tests {
             examples: None,
             common: CommonFields {
                 brief: "test brief".to_owned(),
-                note: "test note".to_owned(),
+                note: Some("test note".to_owned()),
                 stability: Stability::Stable,
                 deprecated: None,
                 annotations: Default::default(),
@@ -246,7 +290,7 @@ mod tests {
             examples: None,
             common: CommonFields {
                 brief: "test brief".to_owned(),
-                note: "test note".to_owned(),
+                note: Some("test note".to_owned()),
                 stability: Stability::Stable,
                 deprecated: Some(Deprecated::Renamed {
                     renamed_to: "test.key.new".to_owned(),
@@ -264,7 +308,7 @@ mod tests {
             examples: None,
             common: CommonFields {
                 brief: "test brief".to_owned(),
-                note: "test note".to_owned(),
+                note: Some("test note".to_owned()),
                 stability: Stability::Stable,
                 deprecated: None,
                 annotations: Default::default(),
@@ -284,7 +328,7 @@ mod tests {
                 } => {
                     assert_eq!(old_name, "test.key");
                     assert_eq!(new_name, "test.key.new");
-                    assert_eq!(note, "hated it");
+                    assert_eq!(note.as_deref(), Some("hated it"));
                 }
                 SchemaItemChange::Added { name } => {
                     assert_eq!(name, "test.key.new");
@@ -413,6 +457,7 @@ mod tests {
     fn v2_detect_span_and_attribute_group_diff() {
         let mut baseline = empty_v2_schema();
         baseline.registry.spans.push(span::Span {
+            links: vec![],
             r#type: "http.client".to_owned().into(),
             kind: weaver_semconv::v2::span::SpanKindSpec::Client,
             name: weaver_semconv::v2::span::SpanName {
@@ -437,6 +482,7 @@ mod tests {
 
         let mut latest = empty_v2_schema();
         latest.registry.spans.push(span::Span {
+            links: vec![],
             r#type: "http.client".to_owned().into(),
             kind: weaver_semconv::v2::span::SpanKindSpec::Client,
             name: weaver_semconv::v2::span::SpanName {
@@ -476,7 +522,7 @@ mod tests {
             } => {
                 assert_eq!(old_name, "http.client");
                 assert_eq!(new_name, "http.client.v2");
-                assert_eq!(note, "Use v2");
+                assert_eq!(note.as_deref(), Some("Use v2"));
             }
             c => panic!("Unexpected span change: {:?}", c),
         }
@@ -535,7 +581,7 @@ mod tests {
                 examples: None,
                 common: CommonFields {
                     brief: "HTTP response status code".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: BTreeMap::new(),
@@ -551,7 +597,7 @@ mod tests {
                             value: ValueSpec::String("GET".to_owned()),
                             brief: None,
                             note: None,
-                            stability: None,
+                            stability: Stability::Development,
                             deprecated: None,
                             annotations: None,
                         },
@@ -560,7 +606,7 @@ mod tests {
                             value: ValueSpec::String("POST".to_owned()),
                             brief: None,
                             note: None,
-                            stability: None,
+                            stability: Stability::Development,
                             deprecated: None,
                             annotations: None,
                         },
@@ -569,7 +615,7 @@ mod tests {
                             value: ValueSpec::String("DELETE".to_owned()),
                             brief: None,
                             note: None,
-                            stability: None,
+                            stability: Stability::Development,
                             deprecated: None,
                             annotations: None,
                         },
@@ -578,7 +624,7 @@ mod tests {
                 examples: None,
                 common: CommonFields {
                     brief: "HTTP method".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: BTreeMap::new(),
@@ -591,7 +637,7 @@ mod tests {
                 examples: None,
                 common: CommonFields {
                     brief: "Peer address".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Alpha,
                     deprecated: None,
                     annotations: BTreeMap::new(),
@@ -604,7 +650,7 @@ mod tests {
                 examples: None,
                 common: CommonFields {
                     brief: "Pod name".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Beta,
                     deprecated: None,
                     annotations: BTreeMap::new(),
@@ -617,7 +663,7 @@ mod tests {
                 examples: None,
                 common: CommonFields {
                     brief: "Old tag".to_owned(),
-                    note: "Use new tag".to_owned(),
+                    note: Some("Use new tag".to_owned()),
                     stability: Stability::Development,
                     deprecated: Some(Deprecated::Obsoleted {
                         note: "Replaced".to_owned(),
@@ -644,6 +690,7 @@ mod tests {
                 ],
                 spans: vec![
                     span::Span {
+                        links: vec![],
                         r#type: "http.server.request".to_owned().into(),
                         kind: SpanKindSpec::Server,
                         name: SpanName {
@@ -661,7 +708,7 @@ mod tests {
                         requirement_level: None,
                         common: CommonFields {
                             brief: "Server request span".to_owned(),
-                            note: "".to_owned(),
+                            note: None,
                             stability: Stability::Stable,
                             deprecated: None,
                             annotations: BTreeMap::new(),
@@ -669,6 +716,7 @@ mod tests {
                         provenance: Default::default(),
                     },
                     span::Span {
+                        links: vec![],
                         r#type: "internal.processing".to_owned().into(),
                         kind: SpanKindSpec::Internal,
                         name: SpanName {
@@ -680,7 +728,7 @@ mod tests {
                         requirement_level: None,
                         common: CommonFields {
                             brief: "Internal background compute".to_owned(),
-                            note: "Worker processing".to_owned(),
+                            note: Some("Worker processing".to_owned()),
                             stability: Stability::Development,
                             deprecated: Some(Deprecated::Obsoleted {
                                 note: "Deprecated worker".to_owned(),
@@ -700,7 +748,7 @@ mod tests {
                         requirement_level: None,
                         common: CommonFields {
                             brief: "Server request duration".to_owned(),
-                            note: "".to_owned(),
+                            note: None,
                             stability: Stability::Stable,
                             deprecated: None,
                             annotations: BTreeMap::new(),
@@ -716,7 +764,7 @@ mod tests {
                         requirement_level: None,
                         common: CommonFields {
                             brief: "Memory usage".to_owned(),
-                            note: "RAM usage in bytes".to_owned(),
+                            note: Some("RAM usage in bytes".to_owned()),
                             stability: Stability::Beta,
                             deprecated: None,
                             annotations: BTreeMap::new(),
@@ -732,7 +780,7 @@ mod tests {
                         requirement_level: None,
                         common: CommonFields {
                             brief: "RPC requests".to_owned(),
-                            note: "".to_owned(),
+                            note: None,
                             stability: Stability::Development,
                             deprecated: Some(Deprecated::Obsoleted {
                                 note: "Use v2".to_owned(),
@@ -750,7 +798,7 @@ mod tests {
                         requirement_level: None,
                         common: CommonFields {
                             brief: "Process crashed".to_owned(),
-                            note: "Crash stacktrace included".to_owned(),
+                            note: Some("Crash stacktrace included".to_owned()),
                             stability: Stability::Stable,
                             deprecated: None,
                             annotations: BTreeMap::new(),
@@ -764,7 +812,7 @@ mod tests {
                         requirement_level: None,
                         common: CommonFields {
                             brief: "User auth failed".to_owned(),
-                            note: "".to_owned(),
+                            note: None,
                             stability: Stability::Beta,
                             deprecated: Some(Deprecated::Obsoleted {
                                 note: "Replaced with security event".to_owned(),
@@ -782,7 +830,7 @@ mod tests {
                         requirement_level: None,
                         common: CommonFields {
                             brief: "Kubernetes pod".to_owned(),
-                            note: "".to_owned(),
+                            note: None,
                             stability: Stability::Stable,
                             deprecated: None,
                             annotations: BTreeMap::new(),
@@ -796,7 +844,7 @@ mod tests {
                         requirement_level: None,
                         common: CommonFields {
                             brief: "Host machine".to_owned(),
-                            note: "Physical or VM host".to_owned(),
+                            note: Some("Physical or VM host".to_owned()),
                             stability: Stability::Alpha,
                             deprecated: None,
                             annotations: BTreeMap::new(),
@@ -823,6 +871,7 @@ mod tests {
                 spans: vec![span::SpanRefinement {
                     id: "http.server.request".to_owned().into(),
                     span: span::Span {
+                        links: vec![],
                         r#type: "http.server.request".to_owned().into(),
                         kind: SpanKindSpec::Server,
                         name: SpanName {

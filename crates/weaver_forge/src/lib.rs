@@ -31,6 +31,7 @@ use crate::error::Error::{InvalidConfigFile, InvalidFilePath};
 use crate::extensions::{ansi, case, code, otel, util};
 use crate::file_loader::FileLoader;
 use crate::filter::Filter;
+use crate::jq::{execute_jq_input, JqInput};
 use crate::v1::registry::{ResolvedGroup, ResolvedRegistry};
 use crate::v2::registry::ForgeResolvedRegistry;
 
@@ -126,7 +127,7 @@ struct ParamsObject {
 
 impl ParamsObject {
     /// Creates a new params object.
-    pub(crate) fn new(params: BTreeMap<String, serde_yaml::Value>) -> Self {
+    pub(crate) fn new(params: BTreeMap<String, serde_json::Value>) -> Self {
         let mut new_params = BTreeMap::new();
         for (key, value) in params {
             _ = new_params.insert(key, Value::from_serialize(&value));
@@ -297,19 +298,12 @@ impl TemplateEngine {
     /// * `context` - The context to use when generating snippets.
     /// * `filter` - The jq filter expression to use.
     /// * `snippet_id` - The template to use when rendering the snippet.
-    pub(crate) fn generate_snippet<T: Serialize>(
+    pub(crate) fn generate_snippet(
         &self,
-        context: &T,
+        context: &JqInput,
         filter: &str,
         snippet_id: String,
     ) -> Result<String, Error> {
-        // TODO - find the snippet by id.
-
-        // Create a read-only context for the filter evaluations
-        let context = serde_json::to_value(context).map_err(|e| ContextSerializationFailed {
-            error: e.to_string(),
-        })?;
-
         let mut engine = self.template_engine(&AutoEscapeMode::None)?;
         // Create snippet parameters
         let mut params = self
@@ -324,10 +318,14 @@ impl TemplateEngine {
             // the previous value of the param.
             _ = params.insert(name.clone(), value.clone());
         }
-        // Apply the filter
-        let filter = Filter::new(filter);
         let filter_params = Self::prepare_jq_context(&params)?;
-        let filtered_context = self.apply_filter(filter, &context, &filter_params)?;
+        let filtered_context = execute_jq_input(
+            context,
+            filter,
+            &filter_params,
+            self.file_loader.root(),
+            self.target_config.jq_modules.as_deref().unwrap_or_default(),
+        )?;
         engine.add_global("params", Value::from_object(ParamsObject::new(params)));
         let template = engine
             .get_template(&snippet_id)
@@ -575,7 +573,7 @@ impl TemplateEngine {
         &self,
         ctx: &serde_json::Value,
         file_path: Option<&String>,
-        params: &BTreeMap<String, serde_yaml::Value>,
+        params: &BTreeMap<String, serde_json::Value>,
         template_file: &Path,
         output_dir: &Path,
         output_directive: &OutputDirective,
@@ -618,7 +616,7 @@ impl TemplateEngine {
         &self,
         ctx: &serde_json::Value,
         file_path: Option<&String>,
-        params: &BTreeMap<String, serde_yaml::Value>,
+        params: &BTreeMap<String, serde_json::Value>,
         template_file: &Path,
         output_dir: &Path,
         output_directive: &OutputDirective,
@@ -641,38 +639,21 @@ impl TemplateEngine {
 
     /// Build a JQ context from the Weaver parameters.
     fn prepare_jq_context(
-        params: &BTreeMap<String, serde_yaml::Value>,
+        params: &BTreeMap<String, serde_json::Value>,
     ) -> Result<BTreeMap<String, serde_json::Value>, Error> {
-        let mut errs = Vec::new();
-        let jq_ctx: BTreeMap<String, serde_json::Value> = params
-            .iter()
-            .filter_map(|(k, v)| {
-                let json_value = match serde_json::to_value(v) {
-                    Ok(json_value) => json_value,
-                    Err(e) => {
-                        errs.push(ContextSerializationFailed {
-                            error: e.to_string(),
-                        });
-                        return None;
-                    }
-                };
-                Some((k.clone(), json_value))
-            })
-            .collect();
-        handle_errors(errs)?;
-        Ok(jq_ctx)
+        Ok(params.clone())
     }
 
     /// Initialize a map of parameters from the template parameters.
     /// If there are template parameters then the map returned contains the entry `params`
-    /// initialized with an in-memory yaml representation of the template parameters.
+    /// initialized with an in-memory representation of the template parameters.
     /// Otherwise, an empty map is returned if there is no template parameter.
     fn init_params(
-        template_params: Option<BTreeMap<String, serde_yaml::Value>>,
-    ) -> Result<BTreeMap<String, serde_yaml::Value>, Error> {
+        template_params: Option<BTreeMap<String, serde_json::Value>>,
+    ) -> Result<BTreeMap<String, serde_json::Value>, Error> {
         if let Some(mut params) = template_params.clone() {
             let value =
-                serde_yaml::to_value(template_params).map_err(|e| ContextSerializationFailed {
+                serde_json::to_value(template_params).map_err(|e| ContextSerializationFailed {
                     error: e.to_string(),
                 })?;
             // The `params` parameter is a reserved entry within the `params` sections.
@@ -699,7 +680,7 @@ impl TemplateEngine {
     fn render_template(
         &self,
         ctx: serde_json::Value,
-        params: &BTreeMap<String, serde_yaml::Value>,
+        params: &BTreeMap<String, serde_json::Value>,
         template_path: &Path,
         file_path_config: Option<&String>,
         auto_escape: &AutoEscapeMode,
@@ -773,7 +754,7 @@ impl TemplateEngine {
         &self,
         ctx: serde_json::Value,
         file_path: Option<&String>,
-        params: &BTreeMap<String, serde_yaml::Value>,
+        params: &BTreeMap<String, serde_json::Value>,
         template_path: &Path,
         output_directive: &OutputDirective,
         output_dir: &Path,
@@ -799,7 +780,7 @@ impl TemplateEngine {
 
     /// Create a new template engine based on the target configuration.
     fn template_engine(&self, auto_escape: &AutoEscapeMode) -> Result<Environment<'_>, Error> {
-        let mut env = Environment::new();
+        let mut env = new_bounded_jinja_env();
         // Set the auto-escape mode based on the per-template configuration.
         // Within a template, `{% autoescape false %}` blocks can selectively
         // disable escaping for sections.
@@ -909,6 +890,20 @@ impl TemplateEngine {
 
         Ok(output_file_path)
     }
+}
+
+/// Maximum VM fuel per Jinja template render to prevent unbounded loops or macro expansion.
+pub(crate) const DEFAULT_MINIJINJA_FUEL: u64 = 10_000_000;
+
+/// Maximum call-stack depth for Jinja template recursion (macros, includes, blocks).
+pub(crate) const DEFAULT_MINIJINJA_RECURSION_LIMIT: usize = 256;
+
+/// Creates a [`minijinja::Environment`] with fuel and recursion limits configured.
+pub(crate) fn new_bounded_jinja_env<'source>() -> Environment<'source> {
+    let mut env = Environment::new();
+    env.set_fuel(Some(DEFAULT_MINIJINJA_FUEL));
+    env.set_recursion_limit(DEFAULT_MINIJINJA_RECURSION_LIMIT);
+    env
 }
 
 /// Install all the Weaver extensions into the Jinja environment.
@@ -1454,7 +1449,7 @@ mod tests {
         let params = TemplateEngine::prepare_jq_context(
             &TemplateEngine::init_params(Some(BTreeMap::from([(
                 "gen_readme".to_owned(),
-                serde_yaml::Value::Bool(true),
+                serde_json::Value::Bool(true),
             )])))
             .unwrap(),
         )
@@ -1766,9 +1761,9 @@ mod tests {
         let cli_params = Params::from_key_value_pairs(&[
             (
                 "param_config",
-                serde_yaml::Value::String("cli_value".to_owned()),
+                serde_json::Value::String("cli_value".to_owned()),
             ),
-            ("shared_2", serde_yaml::Value::Bool(true)),
+            ("shared_2", serde_json::Value::Bool(true)),
         ]);
         let (engine, template_registry, observed_output, expected_output) =
             prepare_test("template_params", cli_params, true);
@@ -2229,5 +2224,70 @@ mod tests {
         let result =
             ForgeResolvedRegistry::try_from_resolved_schema(root_schema, &mut mock_resolver);
         assert!(matches!(result, WResult::FatalErr(Error::SchemaError(_))));
+    }
+
+    fn render_template_from_str(template_src: &str) -> Result<String, Error> {
+        let dir = tempfile::tempdir().expect("create tempdir");
+        let target_dir = dir.path().join("test");
+        fs::create_dir_all(&target_dir).expect("create target dir");
+        fs::write(target_dir.join("test.j2"), template_src).expect("write template");
+
+        let loader = FileSystemFileLoader::try_new(dir.path().to_path_buf(), "test")?;
+        let engine = TemplateEngine::try_new(WeaverConfig::default(), loader, Params::default())?;
+        let (output, _) = engine.render_template(
+            serde_json::json!({}),
+            &BTreeMap::new(),
+            Path::new("test.j2"),
+            None,
+            &AutoEscapeMode::None,
+        )?;
+        Ok(output)
+    }
+
+    #[test]
+    fn test_jinja_fuel_limit_stops_unbounded_loop() {
+        // Nested range loops exceed DEFAULT_MINIJINJA_FUEL without needing recursion.
+        let template =
+            "{% for i in range(10000) %}{% for j in range(10000) %}x{% endfor %}{% endfor %}";
+        let err = render_template_from_str(template).expect_err("expected fuel exhaustion");
+        let msg = format!("{err}");
+        assert!(
+            msg.contains("out of fuel"),
+            "expected out of fuel error, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn test_jinja_fuel_limit_stops_exponential_macro_expansion() {
+        let template = concat!(
+            "{% macro expand(n) %}",
+            "{% if n > 0 %}{{ expand(n - 1) }}{{ expand(n - 1) }}{% else %}x{% endif %}",
+            "{% endmacro %}",
+            "{{ expand(26) }}"
+        );
+        let err = render_template_from_str(template).expect_err("expected fuel exhaustion");
+        let msg = format!("{err}");
+        assert!(
+            msg.contains("out of fuel"),
+            "expected out of fuel error, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn test_jinja_recursion_limit_stops_infinite_macro_recursion() {
+        let template = "{% macro recurse(n) %}{{ recurse(n + 1) }}{% endmacro %}{{ recurse(0) }}";
+        let err = render_template_from_str(template).expect_err("expected recursion limit");
+        let msg = format!("{err}");
+        assert!(
+            msg.contains("recursion limit"),
+            "expected recursion limit error, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn test_jinja_normal_template_succeeds_with_limits() {
+        let template = "{% macro greet(name) %}Hello {{ name }}{% endmacro %}{{ greet('world') }}";
+        let out = render_template_from_str(template).expect("normal template should succeed");
+        assert_eq!(out, "Hello world");
     }
 }

@@ -17,7 +17,7 @@ use weaver_semconv::v2::manifest::{PublicationRegistryManifest, RegistryManifest
 use crate::registry::{load_config, Error, PolicyArgs, RegistryArgs};
 use crate::weaver::WeaverEngine;
 use crate::{DiagnosticArgs, ExitDirectives};
-use weaver_common::http_auth::HttpAuthResolver;
+use weaver_common::vdir::VirtualDirectoryLoader;
 use weaver_config::{WeaverCommand, WeaverConfig};
 use weaver_macros::weaver_command;
 
@@ -57,9 +57,11 @@ fn write_yaml(path: &Path, data: &impl serde::Serialize) -> Result<(), Diagnosti
         path: path.to_path_buf(),
         error: e.to_string(),
     })?;
-    serde_yaml::to_writer(BufWriter::new(file), data).map_err(|e| Error::OutputWrite {
-        path: path.to_path_buf(),
-        error: e.to_string(),
+    serde_saphyr::to_io_writer(&mut BufWriter::new(file), data).map_err(|e| {
+        Error::OutputWrite {
+            path: path.to_path_buf(),
+            error: e.to_string(),
+        }
     })?;
     Ok(())
 }
@@ -68,7 +70,7 @@ fn write_yaml(path: &Path, data: &impl serde::Serialize) -> Result<(), Diagnosti
 pub(crate) fn command(
     args: &RegistryPackageArgs,
     cfg: Option<&WeaverConfig>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
     let output = cmd_config.config.output;
@@ -96,12 +98,12 @@ pub(crate) fn command(
         &cmd_config.registry,
         &cmd_config.policy,
         &cmd_config.resolve,
-        auth,
+        vdir_loader,
     );
     let registry_path = &cmd_config.registry.registry;
 
     let mut nfes = vec![];
-    let repo = RegistryRepo::try_new_with_auth(None, registry_path, &mut nfes, auth)?;
+    let repo = RegistryRepo::try_new_with_loader(None, registry_path, &mut nfes, vdir_loader)?;
     diag_msgs.extend_from_vec(nfes.into_iter().map(DiagnosticMessage::new).collect());
 
     // we require a definition manifest file to be present for packaging
@@ -207,7 +209,7 @@ mod tests {
             "https://test/semconv/1.0.0/resolved.yaml",
         );
 
-        let result = command(&args, None, &HttpAuthResolver::empty());
+        let result = command(&args, None, &VirtualDirectoryLoader::new());
         assert!(result.is_ok(), "Expected success, got: {result:?}");
 
         // resolved.yaml must exist, be valid YAML, and contain the v2 resolved schema format
@@ -215,8 +217,8 @@ mod tests {
         assert!(resolved_path.exists(), "resolved.yaml not written");
         let resolved_content =
             fs::read_to_string(&resolved_path).expect("failed to read resolved.yaml");
-        let resolved: serde_yaml::Value =
-            serde_yaml::from_str(&resolved_content).expect("resolved.yaml is not valid YAML");
+        let resolved: serde_json::Value =
+            serde_saphyr::from_str(&resolved_content).expect("resolved.yaml is not valid YAML");
         assert_eq!(
             resolved["file_format"].as_str(),
             Some("resolved/2.0"),
@@ -257,7 +259,7 @@ mod tests {
             "https://test/semconv/1.0.0/resolved.yaml",
         );
 
-        let result = command(&args, None, &HttpAuthResolver::empty());
+        let result = command(&args, None, &VirtualDirectoryLoader::new());
         assert!(result.is_ok(), "Expected success, got: {result:?}");
         assert!(nested_output.exists(), "output directory was not created");
         assert!(nested_output.join("resolved.yaml").exists());
@@ -275,7 +277,7 @@ mod tests {
             "https://test/semconv/1.0.0/resolved.yaml",
         );
 
-        let result = command(&args, None, &HttpAuthResolver::empty());
+        let result = command(&args, None, &VirtualDirectoryLoader::new());
         assert!(result.is_err());
         let diag_msgs = result.unwrap_err();
         let msg = format!("{diag_msgs:?}");
@@ -296,7 +298,7 @@ mod tests {
             "https://test/semconv/1.0.0/resolved.yaml",
         );
 
-        let result = command(&args, None, &HttpAuthResolver::empty());
+        let result = command(&args, None, &VirtualDirectoryLoader::new());
         assert!(result.is_err());
         let diag_msgs = result.unwrap_err();
         let msg = format!("{diag_msgs:?}");
@@ -317,7 +319,7 @@ mod tests {
             "https://test/semconv/1.0.0/resolved.yaml",
         );
 
-        let result = command(&args, None, &HttpAuthResolver::empty());
+        let result = command(&args, None, &VirtualDirectoryLoader::new());
         assert!(
             result.is_err(),
             "Expected resolution failure for invalid definition"

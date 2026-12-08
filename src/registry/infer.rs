@@ -19,12 +19,12 @@ use super::otlp::conversion::{
     sample_attribute_from_key_value, span_kind_from_otlp_kind, status_from_otlp_status,
 };
 use super::otlp::grpc_stubs::proto::resource::v1::Resource;
-use super::otlp::{listen_otlp_requests, OtlpRequest};
+use super::otlp::{listen_otlp_requests, ListenerPorts, OtlpRequest};
 use crate::registry::load_config;
 use crate::{DiagnosticArgs, ExitDirectives};
 use weaver_common::diagnostic::DiagnosticMessages;
-use weaver_common::http_auth::HttpAuthResolver;
 use weaver_common::log_success;
+use weaver_common::vdir::VirtualDirectoryLoader;
 use weaver_config::{WeaverCommand, WeaverConfig};
 use weaver_macros::weaver_command;
 
@@ -46,7 +46,7 @@ pub struct RegistryInferArgs {
     #[config(default = "./inferred-registry/")]
     output: Option<PathBuf>,
 
-    /// Address used by the gRPC OTLP listener. [default: 127.0.0.1]
+    /// Address used by the gRPC and HTTP OTLP listeners and the admin port. [default: 127.0.0.1]
     #[arg(long)]
     #[config(path = "otlp.grpc_address")]
     otlp_grpc_address: Option<String>,
@@ -55,6 +55,11 @@ pub struct RegistryInferArgs {
     #[arg(long)]
     #[config(path = "otlp.grpc_port")]
     otlp_grpc_port: Option<u16>,
+
+    /// Port used by the HTTP OTLP listener (binary protobuf). [default: 4318]
+    #[arg(long)]
+    #[config(path = "otlp.http_port")]
+    otlp_http_port: Option<u16>,
 
     /// Port used by the HTTP admin server (endpoints: /stop). [default: 8080]
     #[arg(long)]
@@ -121,6 +126,7 @@ fn process_otlp_request(request: OtlpRequest, accumulator: &mut AccumulatedSampl
                         let mut sample_span = SampleSpan {
                             name: span.name,
                             kind: span_kind_from_otlp_kind(span_kind),
+                            r#type: None,
                             status: status_from_otlp_status(span.status),
                             attributes: Vec::new(),
                             span_events: Vec::new(),
@@ -191,7 +197,7 @@ fn process_otlp_request(request: OtlpRequest, accumulator: &mut AccumulatedSampl
 pub(crate) fn command(
     args: &RegistryInferArgs,
     cfg: Option<&WeaverConfig>,
-    _auth: &HttpAuthResolver,
+    _vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
     let config = cmd_config.config;
@@ -202,25 +208,27 @@ pub(crate) fn command(
 
     let output = config.output;
     let grpc_address = config.otlp.grpc_address;
-    let grpc_port = config.otlp.grpc_port;
-    let admin_port = config.otlp.admin_port;
+    let ports = ListenerPorts {
+        grpc: config.otlp.grpc_port,
+        http: config.otlp.http_port,
+        admin: config.otlp.admin_port,
+    };
     let inactivity_timeout = config.otlp.inactivity_timeout;
 
     info!("Weaver Registry Infer");
-    info!("Starting OTLP gRPC server on {grpc_address}:{grpc_port}");
+    info!("Starting OTLP gRPC server on {grpc_address}:{}", ports.grpc);
 
     // Start the OTLP gRPC server and get an iterator of requests
     let listener = listen_otlp_requests(
         &grpc_address,
-        grpc_port,
-        admin_port,
+        ports,
         Duration::from_secs(inactivity_timeout),
     )
     .map_err(DiagnosticMessages::from)?;
 
     info!(
-        "OTLP gRPC server started on {}. Waiting for telemetry...",
-        listener.grpc_addr
+        "OTLP gRPC server started on {} and OTLP HTTP server on {}. Waiting for telemetry...",
+        listener.grpc_addr, listener.http_addr
     );
     info!(
         "To stop: press CTRL+C, send SIGHUP, or POST to http://{}/stop",
@@ -254,12 +262,13 @@ pub(crate) fn command(
         })?;
 
         // Generate YAML
-        let yaml =
-            serde_yaml::to_string(&Versioned::V2(accumulator.to_semconv_spec())).map_err(|e| {
+        let yaml = serde_saphyr::to_string(&Versioned::V2(accumulator.to_semconv_spec())).map_err(
+            |e| {
                 DiagnosticMessages::from(super::otlp::Error::OtlpError {
                     error: format!("Failed to serialize YAML: {}", e),
                 })
-            })?;
+            },
+        )?;
 
         // Write to file
         let output_path = output.join("registry.yaml");

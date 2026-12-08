@@ -251,6 +251,7 @@ impl AccumulatedSamples {
                     },
                     attributes,
                     entity_associations: vec![],
+                    links: vec![],
                     requirement_level: None,
                     common: inferred_common_fields(),
                 }
@@ -356,7 +357,7 @@ fn attribute_def_from_sample(sample: &SampleAttribute) -> AttributeDef {
         examples,
         common: CommonFields {
             brief: String::new(),
-            note: String::new(),
+            note: None,
             stability: Stability::Development,
             deprecated: None,
             annotations: BTreeMap::new(),
@@ -502,7 +503,7 @@ fn sanitize_id(name: &str) -> String {
 fn inferred_common_fields() -> CommonFields {
     CommonFields {
         brief: String::new(),
-        note: String::new(),
+        note: None,
         stability: Stability::Development,
         deprecated: None,
         annotations: BTreeMap::new(),
@@ -974,6 +975,7 @@ mod tests {
         let span = SampleSpan {
             name: "GET /api/users".to_owned(),
             kind: V1SpanKindSpec::Server,
+            r#type: None,
             status: None,
             attributes: vec![SampleAttribute {
                 name: "http.method".to_owned(),
@@ -1011,6 +1013,7 @@ mod tests {
         let span = SampleSpan {
             name: "process".to_owned(),
             kind: V1SpanKindSpec::Internal,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![SampleSpanEvent {
@@ -1107,6 +1110,7 @@ mod tests {
         acc.add_sample(Sample::Span(SampleSpan {
             name: "ProcessOrder".to_owned(),
             kind: V1SpanKindSpec::Server,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![],
@@ -1329,6 +1333,7 @@ mod tests {
         acc.add_span(SampleSpan {
             name: "HTTP GET".to_owned(),
             kind: V1SpanKindSpec::Client,
+            r#type: None,
             status: None,
             attributes: vec![SampleAttribute {
                 name: "http.url".to_owned(),
@@ -1442,6 +1447,7 @@ mod tests {
         acc.add_span(SampleSpan {
             name: "HandleCheckout".to_owned(),
             kind: V1SpanKindSpec::Server,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![SampleSpanEvent {
@@ -1584,6 +1590,7 @@ mod tests {
         acc.add_span(SampleSpan {
             name: "HandleCheckout".to_owned(),
             kind: V1SpanKindSpec::Server,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![SampleSpanEvent {

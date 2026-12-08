@@ -10,8 +10,7 @@ use include_dir::{include_dir, Dir};
 use log::info;
 use std::path::PathBuf;
 use weaver_common::diagnostic::DiagnosticMessages;
-use weaver_common::http_auth::HttpAuthResolver;
-use weaver_common::vdir::VirtualDirectoryPath;
+use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_config::{WeaverCommand, WeaverConfig};
 use weaver_forge::config::Params;
 use weaver_forge::{OutputProcessor, OutputTarget};
@@ -61,7 +60,7 @@ pub struct RegistryDiffArgs {
 pub(crate) fn command(
     args: &RegistryDiffArgs,
     cfg: Option<&WeaverConfig>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
     let mut diag_msgs = DiagnosticMessages::empty();
@@ -69,7 +68,7 @@ pub(crate) fn command(
         &cmd_config.registry,
         &cmd_config.policy,
         &cmd_config.resolve,
-        auth,
+        vdir_loader,
     );
 
     info!("Weaver Registry Diff");
@@ -77,9 +76,9 @@ pub(crate) fn command(
 
     let registry_path = cmd_config.registry.registry.clone();
     let main_registry_repo =
-        RegistryRepo::try_new_with_auth(None, &registry_path, &mut vec![], auth)?;
+        RegistryRepo::try_new_with_loader(None, &registry_path, &mut vec![], vdir_loader)?;
     let baseline_registry_repo =
-        RegistryRepo::try_new_with_auth(None, &args.baseline_registry, &mut vec![], auth)?;
+        RegistryRepo::try_new_with_loader(None, &args.baseline_registry, &mut vec![], vdir_loader)?;
 
     let main_resolved = weaver.load_and_resolve_repo(main_registry_repo, &mut diag_msgs)?;
     let baseline_resolved = weaver.load_and_resolve_repo(baseline_registry_repo, &mut diag_msgs)?;
@@ -124,7 +123,7 @@ mod tests {
     };
     use crate::run_command;
     use std::fs::OpenOptions;
-    use weaver_common::http_auth::HttpAuthResolver;
+    use weaver_common::vdir::VirtualDirectoryLoader;
     use weaver_version::schema_changes::SchemaChanges;
 
     #[test]
@@ -141,6 +140,8 @@ mod tests {
             future: false,
             allow_git_credentials: false,
             config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Diff(RegistryDiffArgs {
                     registry: RegistryArgs {
@@ -190,7 +191,7 @@ mod tests {
             }),
         };
 
-        let cmd_result = semconv_registry(&registry_cmd, None, &HttpAuthResolver::empty());
+        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
         assert_eq!(
             cmd_result
                 .command_result
@@ -213,7 +214,7 @@ mod tests {
             schema_changes.count_changes(),
             25,
             "Expected 25 total changes in {:?}",
-            &schema_changes
+            schema_changes
         );
         assert_eq!(schema_changes.count_registry_attribute_changes(), 5);
         assert_eq!(schema_changes.count_added_registry_attributes(), 1);

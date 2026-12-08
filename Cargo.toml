@@ -27,17 +27,17 @@ members = ["crates/*"]
 exclude = ["fuzz", "target"]
 
 [workspace.package]
-version = "0.27.0"
+version = "0.29.0"
 authors = ["OpenTelemetry"]
 edition = "2021"
 repository = "https://github.com/open-telemetry/weaver"
 license = "Apache-2.0"
 publish = false
-rust-version = "1.88.0"
+rust-version = "1.89.0"
 
 [workspace.dependencies]
 serde = { version = "1.0.228", features = ["derive", "rc"] }
-serde_yaml = "0.9.34"
+serde-saphyr = "2.0.0"
 serde_json = { version = "1.0.145" }
 thiserror = "2.0.17"
 url = "2.5.4"
@@ -52,33 +52,38 @@ walkdir = "2.5.0"
 anyhow = "1.0.100"
 itertools = "0.15.0"
 globset = { version = "0.4.16", features = ["serde1"] }
-miette = { version = "7.6.0", features = ["fancy", "serde"] }
+miette = { version = "7.6.0", features = ["serde"] }
 include_dir = "0.7.4"
 tempfile = "3.27.0"
 schemars = { version = "1", features = ["semver1"] }
 dirs = "6.0.0"
 once_cell = "1.21.3"
-opentelemetry = { version = "0.32.0", features = ["trace", "metrics", "logs"] }
-opentelemetry_sdk = { version = "0.32.0", features = ["rt-tokio"] }
-opentelemetry-otlp = { version = "0.32.0", features = ["grpc-tonic"] }
-opentelemetry-stdout = { version = "0.32.0", features = [
+opentelemetry = { version = "0.33.0", features = ["trace", "metrics", "logs"] }
+opentelemetry_sdk = { version = "0.33.0", features = ["rt-tokio"] }
+opentelemetry-otlp = { version = "0.33.0", features = ["grpc-tonic"] }
+opentelemetry-stdout = { version = "0.33.0", features = [
     "trace",
     "metrics",
     "logs",
 ] }
 tokio = { version = "1.47.1", features = ["full"] }
 axum = "0.8"
-convert_case = "0.11"
+convert_case = "0.12"
 log = { version = "0.4.28", features = ["std"] }
 utoipa = "5.3"
 rand = "0.10.0"
 toml = "0.9.8"
-zip = "5.1.1"
+zip = { version = "9.1.3", default-features = false, features = [
+    "deflate-flate2-zlib-rs",
+    "deflate64",
+    "bzip2",
+    "lzma",
+    "xz",
+    "ppmd",
+    "zstd",
+] }
 assert_cmd = "2.2.1"
 semver = { version = "1.0.27", features = ["serde"] }
-# HTTP/2-only, no TLS backend: used solely to reproduce/regress a
-# `/stop` shutdown race specific to HTTP/2 flow control.
-reqwest = { version = "0.12", default-features = false, features = ["http2"] }
 # gix uses reqwest 0.13 internally. This direct dependency selects its
 # provider-free Rustls transport without making gix choose a crypto provider.
 gix-reqwest = { package = "reqwest", version = "0.13.4", default-features = false, features = [
@@ -88,10 +93,10 @@ rustls = { version = "0.23.40", default-features = false, features = [
     "std",
     "tls12",
 ] }
-rustls-openssl = "0.3.1"
+rustls-openssl = "0.4.0"
 rustls-symcrypt = "0.2.2"
 glob = "0.3.3"
-lru = "0.16.0"
+lru = "0.18.0"
 
 # Features definition =========================================================
 [features]
@@ -146,20 +151,21 @@ tonic = { version = "0.14.1", default-features = false, features = [
 tonic-prost = "0.14.1"
 env_logger = "0.11.8"
 chrono = "0.4.41"
+base64 = "0.23.0"
 axum.workspace = true
-tower-http = { version = "0.5", features = ["cors", "trace"] }
+tower-http = { version = "0.6", features = ["cors", "trace"] }
 mime_guess = "2.0"
 utoipa = { workspace = true, features = ["axum_extras"] }
 
 # workspace dependencies
 serde.workspace = true
-serde_yaml.workspace = true
+serde-saphyr.workspace = true
 serde_json.workspace = true
 convert_case.workspace = true
 walkdir.workspace = true
 include_dir.workspace = true
 thiserror.workspace = true
-miette.workspace = true
+miette = { workspace = true, features = ["fancy"] }
 schemars.workspace = true
 itertools.workspace = true
 log.workspace = true
@@ -181,8 +187,11 @@ assert_cmd.workspace = true
 zip.workspace = true
 
 [build-dependencies]
-tonic-prost-build = "0.14.1"
 walkdir.workspace = true
+
+# Only used when regenerating the gRPC stubs (see build.rs).
+[target."cfg(false)".build-dependencies]
+tonic-prost-build = "0.14.1"
 
 [profile.release]
 lto = true
@@ -193,6 +202,11 @@ panic = "abort"
 [profile.dist]
 inherits = "release"
 lto = "thin"
+
+# The profile that cargo-mutants builds with (see .cargo/mutants.toml)
+[profile.mutants]
+inherits = "test"
+debug = "none"
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }
@@ -225,7 +239,7 @@ print_stdout = "deny"
 print_stderr = "deny"
 multiple_crate_versions = "allow"
 # this lint shows places where you could add the #must_use attribute.
-must-use-candidate = "warn"
+must_use_candidate = "warn"
 
 complexity = { level = "warn", priority = -1 }
 correctness = { level = "deny", priority = -1 }
@@ -254,7 +268,6 @@ filter_map_next = "warn"
 flat_map_option = "warn"
 float_cmp_const = "warn"
 fn_params_excessive_bools = "warn"
-from_iter_instead_of_collect = "warn"
 imprecise_flops = "warn"
 inefficient_to_string = "warn"
 infinite_loop = "warn"
@@ -290,7 +303,6 @@ trait_duplication_in_bounds = "warn"
 verbose_file_reads = "warn"
 wildcard_imports = "warn"
 zero_sized_map_values = "warn"
-string_to_string = "warn"
 
 
 #exhaustive_enums = "warn"

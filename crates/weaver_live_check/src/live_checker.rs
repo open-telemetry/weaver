@@ -2,7 +2,8 @@
 
 //! Holds the registry, helper structs, and the advisors for the live check
 
-use serde::Serialize;
+use serde::ser::SerializeStruct;
+use serde::{Serialize, Serializer};
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -16,14 +17,14 @@ use crate::{
     finding_modifier::FindingModifier,
     matcher::{Matchers, SampleMatch, SignalKind},
     otlp_logger::OtlpEmitter,
-    Error, SampleType, VersionedAttribute, VersionedEntity, VersionedRegistry, VersionedSignal,
+    CoverageScope, Error, SampleType, VersionedAttribute, VersionedEntity, VersionedRegistry,
+    VersionedSignal,
 };
-use weaver_config::live_check::MatcherConfig;
+use weaver_config::live_check::{LiveCheckCoverageConfig, MatcherConfig};
 use weaver_forge::v2::attribute::Attribute as V2Attribute;
 use weaver_forge::v2::attribute_group::AttributeGroup;
 use weaver_forge::v2::entity::{Entity as V2Entity, EntityRef};
 
-#[cfg(test)]
 use crate::CumulativeStatistics;
 
 /// Attributes of one signal or attribute group, keyed by attribute key.
@@ -95,7 +96,6 @@ fn index_attributes<'a>(
 }
 
 /// Holds the registry, helper structs, and the advisors for the live check
-#[derive(Serialize)]
 pub struct LiveChecker {
     /// The resolved registry
     pub registry: Arc<VersionedRegistry>,
@@ -105,49 +105,55 @@ pub struct LiveChecker {
     semconv_events: HashMap<String, Rc<VersionedSignal>>,
     /// v2 spans keyed by type, and v2 attribute groups keyed by id. Both are
     /// empty for a v1 registry, which has neither.
-    #[serde(skip)]
     semconv_spans: HashMap<String, Rc<VersionedSignal>>,
-    #[serde(skip)]
     semconv_attribute_groups: HashMap<String, Rc<AttributeGroup>>,
     /// The attributes each v2 signal declares, which hold its refinements.
     /// Empty for a v1 registry.
-    #[serde(skip)]
     refined_span_attributes: RefinedAttributes,
-    #[serde(skip)]
     refined_metric_attributes: RefinedAttributes,
-    #[serde(skip)]
     refined_event_attributes: RefinedAttributes,
     /// The attributes each v2 attribute group declares, keyed by the attribute
     /// group's id.
-    #[serde(skip)]
     attribute_group_attributes: RefinedAttributes,
     /// The base attributes of this registry and its dependencies, keyed by
     /// attribute key. Empty unless `search_all_attributes` is called.
-    #[serde(skip)]
     base_attributes: HashMap<String, BaseAttribute>,
     /// The keys of the template attributes in `base_attributes`, longest
     /// first.
-    #[serde(skip)]
     base_template_keys: Vec<String>,
     /// Whether `search_all_attributes` was called.
-    #[serde(skip)]
     searching_all_attributes: bool,
-    #[serde(skip)]
     semconv_entities: HashMap<String, VersionedEntity>,
     /// The advisors to run
-    #[serde(skip)]
     pub advisors: Vec<Box<dyn Advisor>>,
-    #[serde(skip)]
     templates_by_length: Vec<(String, Rc<VersionedAttribute>)>,
     /// Optional OTLP emitter for emitting findings as log records
-    #[serde(skip)]
     pub otlp_emitter: Option<Rc<OtlpEmitter>>,
     /// Optional finding modifier for overriding/filtering findings
-    #[serde(skip)]
     pub finding_modifier: Option<FindingModifier>,
     /// The configured matchers, compiled and checked against the registry
-    #[serde(skip)]
     matchers: Matchers,
+    /// The registry names that count toward coverage
+    coverage_scope: CoverageScope,
+}
+
+/// Serializes the input of the advice preprocessor.
+impl Serialize for LiveChecker {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut state = serializer.serialize_struct("LiveChecker", 5)?;
+        state.serialize_field("registry", &self.registry)?;
+        state.serialize_field(
+            "semconv_attributes",
+            &self.known_attributes(&self.semconv_attributes, false),
+        )?;
+        state.serialize_field(
+            "semconv_templates",
+            &self.known_attributes(&self.semconv_templates, true),
+        )?;
+        state.serialize_field("semconv_metrics", &self.semconv_metrics)?;
+        state.serialize_field("semconv_events", &self.semconv_events)?;
+        state.end()
+    }
 }
 
 impl LiveChecker {
@@ -294,6 +300,7 @@ impl LiveChecker {
             otlp_emitter: None,
             finding_modifier: None,
             matchers: Matchers::default(),
+            coverage_scope: CoverageScope::default(),
         }
     }
 
@@ -313,6 +320,39 @@ impl LiveChecker {
     #[must_use]
     pub fn matchers(&self) -> &Matchers {
         &self.matchers
+    }
+
+    /// Set which registry names count toward coverage.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a v1 registry, an invalid pattern, patterns that
+    /// match nothing in the registry, or a `fail_below` outside 0 to 1.
+    pub fn set_coverage(&mut self, config: &LiveCheckCoverageConfig) -> Result<(), Error> {
+        if *config == LiveCheckCoverageConfig::default() {
+            return Ok(());
+        }
+        if matches!(self.registry.as_ref(), VersionedRegistry::V1(_)) {
+            return Err(Error::CoverageRequiresV2Registry);
+        }
+        if let Some(value) = config.fail_below {
+            if !(0.0..=1.0).contains(&value) {
+                return Err(Error::InvalidCoverageThreshold { value });
+            }
+        }
+        let scope = CoverageScope::try_from(config)?;
+        let has_patterns = !config.include.is_empty() || !config.exclude.is_empty();
+        if has_patterns && !CumulativeStatistics::new(&self.registry).has_names_in(&scope) {
+            return Err(Error::CoverageScopeEmpty);
+        }
+        self.coverage_scope = scope;
+        Ok(())
+    }
+
+    /// The registry names that count toward coverage
+    #[must_use]
+    pub fn coverage_scope(&self) -> &CoverageScope {
+        &self.coverage_scope
     }
 
     /// Find the signal a matcher's `signal` names for this sample type
@@ -469,6 +509,30 @@ impl LiveChecker {
         Ok(())
     }
 
+    /// The registry's own attributes or templates, plus the base ones of the
+    /// registry and its dependencies when `search_all_attributes` was called.
+    fn known_attributes<'a>(
+        &'a self,
+        own: &'a HashMap<String, Rc<VersionedAttribute>>,
+        templates: bool,
+    ) -> HashMap<&'a str, &'a VersionedAttribute> {
+        self.base_attributes
+            .iter()
+            .filter(|(_, base)| {
+                matches!(
+                    base.attribute.as_ref(),
+                    VersionedAttribute::V2(attribute)
+                        if matches!(attribute.r#type, V2AttributeType::Template(_)) == templates
+                )
+            })
+            .map(|(key, base)| (key.as_str(), base.attribute.as_ref()))
+            .chain(
+                own.iter()
+                    .map(|(key, attribute)| (key.as_str(), attribute.as_ref())),
+            )
+            .collect()
+    }
+
     /// Find the longest base template attribute that `key` extends, in this
     /// registry or a dependency
     ///
@@ -565,7 +629,10 @@ mod tests {
     use std::path::Path;
 
     use crate::{
-        advice::{DeprecatedAdvisor, EnumAdvisor, RegoAdvisor, StabilityAdvisor, TypeAdvisor},
+        advice::{
+            AdvicePolicySource, DeprecatedAdvisor, EnumAdvisor, RegoAdvisor, StabilityAdvisor,
+            TypeAdvisor,
+        },
         sample_attribute::SampleAttribute,
         sample_instrumentation_scope::SampleInstrumentationScope,
         sample_metric::{
@@ -580,7 +647,6 @@ mod tests {
     use super::*;
     use crate::sample_log::SampleLog;
     use serde_json::json;
-    use serde_yaml;
     use std::collections::BTreeMap;
     use weaver_checker::{FindingLevel, PolicyFinding};
     use weaver_forge::v1::registry::{ResolvedGroup, ResolvedRegistry};
@@ -672,7 +738,7 @@ mod tests {
                 .search_all_attributes()
                 .expect("the fixture registry is v2");
         }
-        let rego_advisor = RegoAdvisor::new(&live_checker, &None, &None, &None)
+        let rego_advisor = RegoAdvisor::new(&live_checker, &[], &None, &None)
             .expect("Failed to create Rego advisor");
         live_checker.add_advisor(Box::new(rego_advisor));
 
@@ -683,7 +749,7 @@ mod tests {
                 sample.run_live_check(&mut live_checker, &mut stats, None, &sample.clone());
             assert!(result.is_ok());
         }
-        stats.finalize(live_checker.matchers());
+        stats.finalize(&live_checker);
 
         let all_advice = get_all_advice(&mut samples[0]);
         assert!(all_advice.is_empty());
@@ -723,7 +789,7 @@ mod tests {
         assert_eq!(
             all_advice[0].context,
             Some(
-                json!({"attribute_key": "test.deprecated", "deprecation_reason": "uncategorized", "deprecation_note": "note"})
+                json!({"attribute_key": "test.deprecated", "deprecated": {"reason": "uncategorized", "note": "note"}})
             )
         );
         assert_eq!(
@@ -952,7 +1018,7 @@ mod tests {
                     .search_all_attributes()
                     .expect("the fixture registry is v2");
             }
-            let rego_advisor = RegoAdvisor::new(&live_checker, &None, &None, &None)
+            let rego_advisor = RegoAdvisor::new(&live_checker, &[], &None, &None)
                 .expect("Failed to create Rego advisor");
             live_checker.add_advisor(Box::new(rego_advisor));
 
@@ -1009,7 +1075,7 @@ mod tests {
                             ])),
                             common: CommonFields {
                                 brief: "".to_owned(),
-                                note: "".to_owned(),
+                                note: None,
                                 stability: Stability::Stable,
                                 deprecated: None,
                                 annotations: BTreeMap::new(),
@@ -1025,7 +1091,7 @@ mod tests {
                                         value: V2ValueSpec::String("example_variant1".to_owned()),
                                         brief: None,
                                         note: None,
-                                        stability: Some(Stability::Stable),
+                                        stability: Stability::Stable,
                                         deprecated: None,
                                         annotations: None,
                                     },
@@ -1034,7 +1100,7 @@ mod tests {
                                         value: V2ValueSpec::String("example_variant2".to_owned()),
                                         brief: None,
                                         note: None,
-                                        stability: Some(Stability::Stable),
+                                        stability: Stability::Stable,
                                         deprecated: None,
                                         annotations: None,
                                     },
@@ -1043,7 +1109,7 @@ mod tests {
                             examples: None,
                             common: CommonFields {
                                 brief: "".to_owned(),
-                                note: "".to_owned(),
+                                note: None,
                                 stability: Stability::Stable,
                                 deprecated: None,
                                 annotations: BTreeMap::new(),
@@ -1061,10 +1127,10 @@ mod tests {
                             ])),
                             common: CommonFields {
                                 brief: "".to_owned(),
-                                note: "".to_owned(),
+                                note: None,
                                 stability: Stability::Development,
                                 deprecated: Some(
-                                    weaver_semconv::deprecated::Deprecated::Uncategorized {
+                                    weaver_semconv::v2::deprecated::Deprecated::Uncategorized {
                                         note: "note".to_owned(),
                                     },
                                 ),
@@ -1081,7 +1147,7 @@ mod tests {
                             ])),
                             common: CommonFields {
                                 brief: "".to_owned(),
-                                note: "".to_owned(),
+                                note: None,
                                 stability: Stability::Stable,
                                 deprecated: None,
                                 annotations: BTreeMap::new(),
@@ -1260,7 +1326,7 @@ mod tests {
                             value: V2ValueSpec::String("used".to_owned()),
                             brief: None,
                             note: None,
-                            stability: Some(Stability::Development),
+                            stability: Stability::Development,
                             deprecated: None,
                             annotations: None,
                         },
@@ -1269,7 +1335,7 @@ mod tests {
                             value: V2ValueSpec::String("free".to_owned()),
                             brief: None,
                             note: None,
-                            stability: Some(Stability::Development),
+                            stability: Stability::Development,
                             deprecated: None,
                             annotations: None,
                         },
@@ -1281,7 +1347,7 @@ mod tests {
                 ])),
                 common: CommonFields {
                     brief: "The memory state".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Development,
                     deprecated: None,
                     annotations: BTreeMap::new(),
@@ -1306,7 +1372,7 @@ mod tests {
                             entity_associations: vec![],
                             common: CommonFields {
                                 brief: "The time the system has been running".to_owned(),
-                                note: "".to_owned(),
+                                note: None,
                                 stability: Stability::Development,
                                 deprecated: None,
                                 annotations: BTreeMap::new(),
@@ -1327,7 +1393,7 @@ mod tests {
                             entity_associations: vec![],
                             common: CommonFields {
                                 brief: "Reports memory in use by state.".to_owned(),
-                                note: "".to_owned(),
+                                note: None,
                                 stability: Stability::Development,
                                 deprecated: None,
                                 annotations: BTreeMap::new(),
@@ -1502,7 +1568,7 @@ mod tests {
                 ])),
                 common: CommonFields {
                     brief: "".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: BTreeMap::new(),
@@ -1536,7 +1602,7 @@ mod tests {
                         entity_associations: vec![],
                         common: CommonFields {
                             brief: "".to_owned(),
-                            note: "".to_owned(),
+                            note: None,
                             stability: Stability::Stable,
                             deprecated: None,
                             annotations: BTreeMap::new(),
@@ -1634,7 +1700,7 @@ mod tests {
         }
         let rego_advisor = RegoAdvisor::new(
             &live_checker,
-            &Some(Path::new("data/policies/live_check_advice/").into()),
+            &[Path::new("data/policies/live_check_advice/").into()],
             &Some("data/jq/test.jq".into()),
             &None,
         )
@@ -1648,7 +1714,7 @@ mod tests {
                 sample.run_live_check(&mut live_checker, &mut stats, None, &sample.clone());
             assert!(result.is_ok());
         }
-        stats.finalize(live_checker.matchers());
+        stats.finalize(&live_checker);
 
         let all_advice = get_all_advice(&mut samples[0]);
         assert!(all_advice.is_empty());
@@ -1727,7 +1793,7 @@ mod tests {
                 .search_all_attributes()
                 .expect("the fixture registry is v2");
         }
-        let rego_advisor = RegoAdvisor::new(&live_checker, &None, &None, &None)
+        let rego_advisor = RegoAdvisor::new(&live_checker, &[], &None, &None)
             .expect("Failed to create Rego advisor");
         live_checker.add_advisor(Box::new(rego_advisor));
 
@@ -1738,7 +1804,7 @@ mod tests {
                 sample.run_live_check(&mut live_checker, &mut stats, None, &sample.clone());
             assert!(result.is_ok());
         }
-        stats.finalize(live_checker.matchers());
+        stats.finalize(&live_checker);
 
         // Check the statistics
         if let LiveCheckStatistics::Cumulative(cumulative_stats) = &stats {
@@ -1796,7 +1862,7 @@ mod tests {
         }
         let rego_advisor = RegoAdvisor::new(
             &live_checker,
-            &Some(Path::new("data/policies/live_check_advice/").into()),
+            &[Path::new("data/policies/live_check_advice/").into()],
             &Some("data/jq/test.jq".into()),
             &None,
         )
@@ -1810,7 +1876,7 @@ mod tests {
                 sample.run_live_check(&mut live_checker, &mut stats, None, &sample.clone());
             assert!(result.is_ok());
         }
-        stats.finalize(live_checker.matchers());
+        stats.finalize(&live_checker);
 
         // Check the statistics
         if let LiveCheckStatistics::Cumulative(cumulative_stats) = &stats {
@@ -1857,7 +1923,7 @@ mod tests {
                 .search_all_attributes()
                 .expect("the fixture registry is v2");
         }
-        let rego_advisor = RegoAdvisor::new(&live_checker, &None, &None, &None)
+        let rego_advisor = RegoAdvisor::new(&live_checker, &[], &None, &None)
             .expect("Failed to create Rego advisor");
         live_checker.add_advisor(Box::new(rego_advisor));
 
@@ -1868,7 +1934,7 @@ mod tests {
                 sample.run_live_check(&mut live_checker, &mut stats, None, &sample.clone());
             assert!(result.is_ok());
         }
-        stats.finalize(live_checker.matchers());
+        stats.finalize(&live_checker);
 
         // Check the statistics
         if let LiveCheckStatistics::Cumulative(cumulative_stats) = &stats {
@@ -1946,7 +2012,7 @@ mod tests {
         }
         let rego_advisor = RegoAdvisor::new(
             &live_checker,
-            &Some(Path::new("data/policies/live_check_advice/").into()),
+            &[Path::new("data/policies/live_check_advice/").into()],
             &Some("data/jq/test.jq".into()),
             &None,
         )
@@ -1961,7 +2027,7 @@ mod tests {
 
             assert!(result.is_ok());
         }
-        stats.finalize(live_checker.matchers());
+        stats.finalize(&live_checker);
         if let LiveCheckStatistics::Cumulative(cumulative_stats) = &stats {
             assert_eq!(
                 cumulative_stats
@@ -2001,7 +2067,7 @@ mod tests {
         }
         let rego_advisor = RegoAdvisor::new(
             &live_checker,
-            &Some(Path::new("data/policies/live_check_advice/").into()),
+            &[Path::new("data/policies/live_check_advice/").into()],
             &Some("data/jq/test.jq".into()),
             &None,
         )
@@ -2016,7 +2082,7 @@ mod tests {
 
             assert!(result.is_ok());
         }
-        stats.finalize(live_checker.matchers());
+        stats.finalize(&live_checker);
 
         if let LiveCheckStatistics::Cumulative(cumulative_stats) = &stats {
             assert_eq!(
@@ -2045,7 +2111,7 @@ mod tests {
                 ])),
                 common: CommonFields {
                     brief: "A unique session identifier".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Development,
                     deprecated: None,
                     annotations: BTreeMap::new(),
@@ -2061,7 +2127,7 @@ mod tests {
                 ])),
                 common: CommonFields {
                     brief: "The previous session identifier".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Development,
                     deprecated: None,
                     annotations: BTreeMap::new(),
@@ -2099,10 +2165,10 @@ mod tests {
                             entity_associations: vec![],
                             common: CommonFields {
                                 brief: "This event represents a session start".to_owned(),
-                                note: "".to_owned(),
+                                note: None,
                                 stability: Stability::Development,
                                 deprecated: Some(
-                                    weaver_semconv::deprecated::Deprecated::Uncategorized {
+                                    weaver_semconv::v2::deprecated::Deprecated::Uncategorized {
                                         note: "Use session.initialized event instead".to_owned(),
                                     },
                                 ),
@@ -2110,7 +2176,7 @@ mod tests {
                                     let mut annotations = BTreeMap::new();
                                     let _ = annotations.insert(
                                         "required_phrase".to_owned(),
-                                        YamlValue(serde_yaml::Value::String(
+                                        YamlValue(serde_json::Value::String(
                                             "hello world".to_owned(),
                                         )),
                                     );
@@ -2126,14 +2192,14 @@ mod tests {
                             entity_associations: vec![],
                             common: CommonFields {
                                 brief: "An example event".to_owned(),
-                                note: "".to_owned(),
+                                note: None,
                                 stability: Stability::Stable,
                                 deprecated: None,
                                 annotations: {
                                     let mut annotations = BTreeMap::new();
                                     let _ = annotations.insert(
                                         "required_phrase".to_owned(),
-                                        YamlValue(serde_yaml::Value::String(
+                                        YamlValue(serde_json::Value::String(
                                             "hello world".to_owned(),
                                         )),
                                     );
@@ -2232,7 +2298,7 @@ mod tests {
                             let mut annotations = BTreeMap::new();
                             let _ = annotations.insert(
                                 "required_phrase".to_owned(),
-                                YamlValue(serde_yaml::Value::String("hello world".to_owned())),
+                                YamlValue(serde_json::Value::String("hello world".to_owned())),
                             );
                             annotations
                         }),
@@ -2262,7 +2328,7 @@ mod tests {
                             let mut annotations = BTreeMap::new();
                             let _ = annotations.insert(
                                 "required_phrase".to_owned(),
-                                YamlValue(serde_yaml::Value::String("hello world".to_owned())),
+                                YamlValue(serde_json::Value::String("hello world".to_owned())),
                             );
                             annotations
                         }),
@@ -2304,7 +2370,7 @@ mod tests {
                 .search_all_attributes()
                 .expect("the fixture registry is v2");
         }
-        let rego_advisor = RegoAdvisor::new(&live_checker, &None, &None, &None)
+        let rego_advisor = RegoAdvisor::new(&live_checker, &[], &None, &None)
             .expect("Failed to create Rego advisor");
         live_checker.add_advisor(Box::new(rego_advisor));
 
@@ -2315,7 +2381,7 @@ mod tests {
                 sample.run_live_check(&mut live_checker, &mut stats, None, &sample.clone());
             assert!(result.is_ok());
         }
-        stats.finalize(live_checker.matchers());
+        stats.finalize(&live_checker);
 
         // Check the statistics
         if let LiveCheckStatistics::Cumulative(cumulative_stats) = &stats {
@@ -2392,7 +2458,7 @@ mod tests {
         }
         let rego_advisor = RegoAdvisor::new(
             &live_checker,
-            &Some(Path::new("data/policies/bad_advice/").into()),
+            &[Path::new("data/policies/bad_advice/").into()],
             &Some("data/jq/test.jq".into()),
             &None,
         )
@@ -2471,7 +2537,7 @@ mod tests {
                 sample.run_live_check(&mut live_checker, &mut stats, None, &sample.clone());
             assert!(result.is_ok());
         }
-        stats.finalize(live_checker.matchers());
+        stats.finalize(&live_checker);
         if let LiveCheckStatistics::Cumulative(cumulative_stats) = &stats {
             assert_eq!(
                 cumulative_stats
@@ -2550,7 +2616,7 @@ mod tests {
 
         let rego_advisor = RegoAdvisor::new(
             &live_checker,
-            &Some(Path::new("data/policies/live_check_advice/").into()),
+            &[Path::new("data/policies/live_check_advice/").into()],
             &Some("data/jq/test.jq".into()),
             &None,
         )
@@ -2562,7 +2628,7 @@ mod tests {
         let result = sample.run_live_check(&mut live_checker, &mut stats, None, &sample.clone());
 
         assert!(result.is_ok());
-        stats.finalize(live_checker.matchers());
+        stats.finalize(&live_checker);
         if let LiveCheckStatistics::Cumulative(cumulative_stats) = &stats {
             assert_eq!(
                 cumulative_stats.advice_type_counts.get("low_value"),
@@ -2621,7 +2687,7 @@ mod tests {
                 sample.run_live_check(&mut live_checker, &mut stats, None, &sample.clone());
             assert!(result.is_ok());
         }
-        stats.finalize(live_checker.matchers());
+        stats.finalize(&live_checker);
         if let LiveCheckStatistics::Cumulative(cumulative_stats) = &stats {
             assert_eq!(
                 cumulative_stats
@@ -2659,7 +2725,7 @@ mod tests {
                 examples: None,
                 common: CommonFields {
                     brief: "The deployment name".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: BTreeMap::new(),
@@ -2672,7 +2738,7 @@ mod tests {
                 examples: None,
                 common: CommonFields {
                     brief: "The deployment environment".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: BTreeMap::new(),
@@ -2685,7 +2751,7 @@ mod tests {
                 examples: None,
                 common: CommonFields {
                     brief: "The deployment tier".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: BTreeMap::new(),
@@ -2698,7 +2764,7 @@ mod tests {
                 examples: None,
                 common: CommonFields {
                     brief: "The deployment region".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: BTreeMap::new(),
@@ -2729,7 +2795,7 @@ mod tests {
                         ))],
                         common: CommonFields {
                             brief: "A deployment has started".to_owned(),
-                            note: "".to_owned(),
+                            note: None,
                             stability: Stability::Stable,
                             deprecated: None,
                             annotations: BTreeMap::new(),
@@ -2762,7 +2828,7 @@ mod tests {
                         ],
                         common: CommonFields {
                             brief: "A deployment entity".to_owned(),
-                            note: "".to_owned(),
+                            note: None,
                             stability: Stability::Stable,
                             deprecated: None,
                             annotations: BTreeMap::new(),
@@ -3193,14 +3259,14 @@ mod tests {
 
         let registry = make_registry(false);
         let mut live_checker = LiveChecker::new(Arc::new(registry), vec![]);
-        let rego_advisor =
-            RegoAdvisor::new(&live_checker, &Some(temp_dir.path().into()), &None, &None)
-                .expect("Failed to create Rego advisor");
+        let rego_advisor = RegoAdvisor::new(&live_checker, &[temp_dir.path().into()], &None, &None)
+            .expect("Failed to create Rego advisor");
         live_checker.add_advisor(Box::new(rego_advisor));
 
         let mut sample = Sample::Span(SampleSpan {
             name: "operation".to_owned(),
             kind: SpanKindSpec::Internal,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![],
@@ -3625,7 +3691,7 @@ mod tests {
     fn v2_common() -> CommonFields {
         CommonFields {
             brief: String::new(),
-            note: String::new(),
+            note: None,
             stability: Stability::Stable,
             deprecated: None,
             annotations: BTreeMap::new(),
@@ -3654,7 +3720,7 @@ mod tests {
     fn annotated(mut entity: V2Entity, key: &str, value: &str) -> V2Entity {
         let _ = entity.common.annotations.insert(
             key.to_owned(),
-            YamlValue(serde_yaml::Value::String(value.to_owned())),
+            YamlValue(serde_json::Value::String(value.to_owned())),
         );
         entity
     }
@@ -4014,7 +4080,7 @@ mod tests {
         let mut live_checker = LiveChecker::new(Arc::new(registry), vec![]);
         let rego_advisor = RegoAdvisor::new(
             &live_checker,
-            &Some(Path::new("data/policies/entity_advice/").into()),
+            &[Path::new("data/policies/entity_advice/").into()],
             &None,
             &None,
         )
@@ -4053,6 +4119,202 @@ mod tests {
             advice.iter().all(|a| a.id != "unexpected_entity_id_prefix"),
             "a value that matches the prefix must not trigger the policy, got {advice:?}"
         );
+    }
+
+    /// Builds a stable v2 attribute.
+    fn v2_attribute(key: &str, r#type: V2AttributeType) -> V2Attribute {
+        V2Attribute {
+            key: key.to_owned(),
+            r#type,
+            examples: None,
+            common: v2_common(),
+            provenance: Default::default(),
+        }
+    }
+
+    #[test]
+    fn test_default_advice_policy_knows_dependency_attributes_v2() {
+        const DEP_URL: &str = "https://example.com/base/1.0.0";
+        let method = v2_attribute(
+            "http.request.method",
+            V2AttributeType::PrimitiveOrArray(V2PrimitiveOrArrayTypeSpec::String),
+        );
+        let header = v2_attribute(
+            "http.request.header",
+            V2AttributeType::Template(V2TemplateTypeSpec::Strings),
+        );
+        let mut dependency = v2_dependency(vec![], vec![]);
+        // `url.full` and `http.response.header` are not on the event.
+        dependency.registry.attributes = vec![
+            method.clone(),
+            header.clone(),
+            v2_attribute(
+                "url.full",
+                V2AttributeType::PrimitiveOrArray(V2PrimitiveOrArrayTypeSpec::String),
+            ),
+            v2_attribute(
+                "http.response.header",
+                V2AttributeType::Template(V2TemplateTypeSpec::Strings),
+            ),
+        ];
+
+        let mut event = v2_assoc_event("http.client.request", vec![]);
+        event.attributes = [method, header]
+            .into_iter()
+            .map(|base| EventAttribute {
+                base,
+                requirement_level: V2RequirementLevel::Basic(
+                    V2BasicRequirementLevelSpec::Recommended,
+                ),
+            })
+            .collect();
+        let mut registry = v2_assoc_registry(
+            "https://example.com/top/1.0.0",
+            vec![event],
+            vec![],
+            vec![],
+            vec![(DEP_URL, dependency)],
+        );
+        // Defined by the registry but not on the event. Puts `http.request` in
+        // the namespaces the default policy checks.
+        registry.registry.attributes = vec![v2_attribute(
+            "http.request.body.content",
+            V2AttributeType::PrimitiveOrArray(V2PrimitiveOrArrayTypeSpec::String),
+        )];
+
+        for search_all in [false, true] {
+            let (mut live_checker, mut stats) = v2_live_checker(registry.clone());
+            if search_all {
+                live_checker
+                    .search_all_attributes()
+                    .expect("the registry is v2");
+            }
+            let rego_advisor = RegoAdvisor::new(&live_checker, &[], &None, &None)
+                .expect("the default policies load");
+            live_checker.add_advisor(Box::new(rego_advisor));
+
+            let Sample::Log(mut log) = make_log_sample("http.client.request", vec![]) else {
+                panic!("expected log sample");
+            };
+            log.attributes = vec![
+                string_sample_attr("http.request.method", "GET"),
+                string_sample_attr("http.request.header.content-type", "application/json"),
+                string_sample_attr("http.request.body.content", "{}"),
+                string_sample_attr("url.full", "https://example.com"),
+                string_sample_attr("http.response.header.X-Id", "1"),
+                string_sample_attr("http.request.custom", "x"),
+                string_sample_attr("url.custom", "x"),
+            ];
+            let mut sample = Sample::Log(log);
+            let snapshot = sample.clone();
+            sample
+                .run_live_check(&mut live_checker, &mut stats, None, &snapshot)
+                .expect("live check should not error");
+            let Sample::Log(log) = &sample else {
+                panic!("expected log sample");
+            };
+            let has = |key: &str, id: &str| -> bool {
+                log.attributes
+                    .iter()
+                    .find(|attribute| attribute.name == key)
+                    .and_then(|attribute| attribute.live_check_result.as_ref())
+                    .is_some_and(|result| result.all_advice.iter().any(|a| a.id == id))
+            };
+
+            let mut known = vec!["http.request.method", "http.request.header.content-type"];
+            if search_all {
+                known.extend([
+                    "http.request.body.content",
+                    "url.full",
+                    "http.response.header.X-Id",
+                ]);
+            }
+            for key in known {
+                assert!(
+                    !has(key, "invalid_format") && !has(key, "extends_namespace"),
+                    "search_all = {search_all}, {key}"
+                );
+            }
+            assert!(has("http.request.custom", "extends_namespace"));
+            // Not on the event, so unknown unless all attributes are searched.
+            assert_eq!(
+                has("http.request.body.content", "extends_namespace"),
+                !search_all
+            );
+            // The `url` namespace and the `http.response.header` template are
+            // only in the dependency.
+            assert_eq!(has("url.custom", "extends_namespace"), search_all);
+            assert_eq!(
+                has("http.response.header.X-Id", "invalid_format"),
+                !search_all
+            );
+        }
+    }
+
+    #[test]
+    fn test_rego_data_sets_hold_dependency_attributes_only_when_searching_all_v2() {
+        let mut deprecated = v2_attribute(
+            "url.full",
+            V2AttributeType::PrimitiveOrArray(V2PrimitiveOrArrayTypeSpec::String),
+        );
+        deprecated.common.deprecated =
+            Some(weaver_semconv::v2::deprecated::Deprecated::Uncategorized {
+                note: String::new(),
+            });
+        let mut dependency = v2_dependency(vec![], vec![]);
+        dependency.registry.attributes = vec![
+            deprecated,
+            v2_attribute(
+                "http.response.header",
+                V2AttributeType::Template(V2TemplateTypeSpec::Strings),
+            ),
+        ];
+        let mut registry = v2_assoc_registry(
+            "https://example.com/top/1.0.0",
+            vec![],
+            vec![],
+            vec![],
+            vec![("https://example.com/base/1.0.0", dependency)],
+        );
+        registry.registry.attributes = vec![v2_attribute(
+            "http.request.body.content",
+            V2AttributeType::PrimitiveOrArray(V2PrimitiveOrArrayTypeSpec::String),
+        )];
+
+        for search_all in [false, true] {
+            let mut live_checker = LiveChecker::new(
+                Arc::new(VersionedRegistry::V2(Box::new(registry.clone()))),
+                vec![],
+            );
+            if search_all {
+                live_checker
+                    .search_all_attributes()
+                    .expect("the registry is v2");
+            }
+            let data = rego_data(&live_checker);
+            let (attributes, deprecated, templates, namespaces) = if search_all {
+                (
+                    json!({"http.request.body.content": true, "url.full": true}),
+                    json!({"url.full": true}),
+                    json!({"http.response.header": true}),
+                    json!({"http": true, "http.request": true, "http.request.body": true, "url": true}),
+                )
+            } else {
+                (
+                    json!({"http.request.body.content": true}),
+                    json!({}),
+                    json!({}),
+                    json!({"http": true, "http.request": true, "http.request.body": true}),
+                )
+            };
+            assert_eq!(
+                data["attributes_set"], attributes,
+                "search_all = {search_all}"
+            );
+            assert_eq!(data["deprecated_attributes_set"], deprecated);
+            assert_eq!(data["templates_set"], templates);
+            assert_eq!(data["namespaces_to_check_set"], namespaces);
+        }
     }
 
     #[test]
@@ -4095,7 +4357,7 @@ mod tests {
                 examples: None,
                 common: CommonFields {
                     brief: "The host name".to_owned(),
-                    note: "".to_owned(),
+                    note: None,
                     stability: Stability::Stable,
                     deprecated: None,
                     annotations: BTreeMap::new(),
@@ -4121,7 +4383,7 @@ mod tests {
                         ))],
                         common: CommonFields {
                             brief: "System uptime".to_owned(),
-                            note: "".to_owned(),
+                            note: None,
                             stability: Stability::Stable,
                             deprecated: None,
                             annotations: BTreeMap::new(),
@@ -4137,7 +4399,7 @@ mod tests {
                         description: vec![],
                         common: CommonFields {
                             brief: "A host entity".to_owned(),
-                            note: "".to_owned(),
+                            note: None,
                             stability: Stability::Stable,
                             deprecated: None,
                             annotations: BTreeMap::new(),
@@ -4341,9 +4603,8 @@ mod tests {
         let registry = make_registry(false);
         let mut live_checker = LiveChecker::new(Arc::new(registry), vec![]);
 
-        let rego_advisor =
-            RegoAdvisor::new(&live_checker, &Some(temp_path.to_path_buf()), &None, &None)
-                .expect("Failed to create Rego advisor");
+        let rego_advisor = RegoAdvisor::new(&live_checker, &[temp_path.into()], &None, &None)
+            .expect("Failed to create Rego advisor");
         live_checker.add_advisor(Box::new(rego_advisor));
 
         let mut sample =
@@ -4370,6 +4631,273 @@ mod tests {
             "Expected custom_advice_finding to be present. Found: {:?}",
             advice
         );
+    }
+
+    fn custom_advice_policy(dir: &Path, advice_type: &str) {
+        let rego = format!(
+            r#"
+            package live_check_advice
+
+            import rego.v1
+
+            deny contains {{
+                "type": "advice",
+                "advice_type": "{advice_type}",
+                "advice_level": "information",
+                "advice_context": {{}},
+                "message": "{advice_type}",
+            }} if {{
+                input.sample.attribute
+            }}
+        "#
+        );
+        std::fs::write(dir.join("custom.rego"), rego).expect("Failed to write custom policy");
+    }
+
+    fn rego_advice_ids(policies: &[AdvicePolicySource]) -> Vec<String> {
+        let mut live_checker = LiveChecker::new(Arc::new(make_registry(false)), vec![]);
+        let rego_advisor = RegoAdvisor::new(&live_checker, policies, &None, &None)
+            .expect("Failed to create Rego advisor");
+        live_checker.add_advisor(Box::new(rego_advisor));
+
+        let mut sample = Sample::Attribute(
+            SampleAttribute::try_from("nonamespace=val").expect("a valid attribute"),
+        );
+        let mut stats =
+            LiveCheckStatistics::Cumulative(CumulativeStatistics::new(&live_checker.registry));
+        sample
+            .run_live_check(&mut live_checker, &mut stats, None, &sample.clone())
+            .expect("live check runs");
+
+        let mut ids: Vec<String> = get_all_advice(&mut sample)
+            .iter()
+            .map(|advice| advice.id.clone())
+            .filter(|id| id != "missing_attribute")
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    #[test]
+    fn test_rego_advisor_loads_every_policy_source() {
+        let first = tempfile::tempdir().expect("Failed to create temp dir");
+        let second = tempfile::tempdir().expect("Failed to create temp dir");
+        custom_advice_policy(first.path(), "first_custom");
+        custom_advice_policy(second.path(), "second_custom");
+
+        assert_eq!(
+            rego_advice_ids(&[first.path().into(), second.path().into()]),
+            ["first_custom", "second_custom"]
+        );
+    }
+
+    #[test]
+    fn test_rego_advisor_loads_builtin_policies_with_custom_policies() {
+        let custom = tempfile::tempdir().expect("Failed to create temp dir");
+        custom_advice_policy(custom.path(), "first_custom");
+
+        assert_eq!(rego_advice_ids(&[]), ["missing_namespace"]);
+        assert_eq!(
+            rego_advice_ids(&[AdvicePolicySource::Builtin, custom.path().into()]),
+            ["first_custom", "missing_namespace"]
+        );
+    }
+
+    #[test]
+    fn test_custom_policy_defines_make_advice_alongside_builtin_policies() {
+        let custom = tempfile::tempdir().expect("Failed to create temp dir");
+        let rego = r#"
+            package live_check_advice
+
+            import rego.v1
+
+            deny contains make_advice("own_helper", "information", {}, "custom") if {
+                input.sample.attribute
+            }
+
+            make_advice(advice_type, advice_level, advice_context, message) := {
+                "type": "advice",
+                "advice_type": advice_type,
+                "advice_level": advice_level,
+                "advice_context": advice_context,
+                "message": concat(": ", ["custom", message]),
+            }
+        "#;
+        std::fs::write(custom.path().join("custom.rego"), rego)
+            .expect("Failed to write custom policy");
+
+        assert_eq!(
+            rego_advice_ids(&[AdvicePolicySource::Builtin, custom.path().into()]),
+            ["missing_namespace", "own_helper"]
+        );
+    }
+
+    #[test]
+    fn test_custom_policy_imports_builtin_helpers_without_builtin_policies() {
+        let custom = tempfile::tempdir().expect("Failed to create temp dir");
+        let rego = r#"
+            package live_check_advice
+
+            import rego.v1
+
+            import data.live_check_advice.builtin
+
+            deny contains builtin.make_advice("imported_helper", "information", {}, "custom") if {
+                input.sample.attribute
+            }
+        "#;
+        std::fs::write(custom.path().join("custom.rego"), rego)
+            .expect("Failed to write custom policy");
+
+        assert_eq!(
+            rego_advice_ids(&[custom.path().into()]),
+            ["imported_helper"]
+        );
+    }
+
+    #[test]
+    fn test_rego_input_has_attributes_by_key() {
+        let temp_dir = tempfile::tempdir().expect("Failed to create temp dir");
+        let policy_path = temp_dir.path().join("custom.rego");
+
+        let rego_content = r#"
+            package live_check_advice
+
+            import rego.v1
+
+            deny contains {
+                "type": "advice",
+                "advice_type": "by_name_finding",
+                "advice_level": "violation",
+                "advice_context": {},
+                "message": "attributes read by key",
+            } if {
+                span := input.sample.span
+                span.attributes_by_key["error.type"] == "timeout"
+                span.span_events[0].attributes_by_key.attempt == 2
+                input.resource.attributes_by_key["service.name"] == "checkout"
+                input.instrumentation_scope.attributes_by_key["scope.kind"] == "test"
+                not span.attributes_by_key["missing.attribute"]
+            }
+        "#;
+        std::fs::write(&policy_path, rego_content).expect("Failed to write custom policy");
+
+        let registry = make_registry(false);
+        let mut live_checker = LiveChecker::new(Arc::new(registry), vec![]);
+        let rego_advisor = RegoAdvisor::new(&live_checker, &[temp_dir.path().into()], &None, &None)
+            .expect("Failed to create Rego advisor");
+        live_checker.add_advisor(Box::new(rego_advisor));
+
+        let mut span: SampleSpan = serde_json::from_value(json!({
+            "name": "checkout",
+            "kind": "internal",
+            "attributes": [{"name": "error.type", "value": "timeout"}],
+            "span_events": [
+                {"name": "retry", "attributes": [{"name": "attempt", "value": 2}]}
+            ]
+        }))
+        .expect("Failed to parse span");
+        let resource: SampleResource = serde_json::from_value(json!({
+            "attributes": [{"name": "service.name", "value": "checkout"}]
+        }))
+        .expect("Failed to parse resource");
+        span.resource = Some(Rc::new(resource));
+        let scope: SampleInstrumentationScope = serde_json::from_value(json!({
+            "name": "test-scope",
+            "attributes": [{"name": "scope.kind", "value": "test"}]
+        }))
+        .expect("Failed to parse instrumentation scope");
+        span.instrumentation_scope = Some(Rc::new(scope));
+
+        let mut sample = Sample::Span(span);
+        let mut stats =
+            LiveCheckStatistics::Cumulative(CumulativeStatistics::new(&live_checker.registry));
+        sample
+            .run_live_check(&mut live_checker, &mut stats, None, &sample.clone())
+            .expect("live check failed");
+
+        let Sample::Span(span) = &sample else {
+            panic!("Expected a span sample");
+        };
+        let findings = &span
+            .live_check_result
+            .as_ref()
+            .expect("span has no live check result")
+            .all_advice;
+        assert!(
+            findings.iter().any(|f| f.id == "by_name_finding"),
+            "Expected by_name_finding on the span. Found: {findings:?}"
+        );
+    }
+
+    #[test]
+    fn test_rego_input_resource_follows_the_signal() {
+        let temp_dir = tempfile::tempdir().expect("Failed to create temp dir");
+        let policy_path = temp_dir.path().join("custom.rego");
+
+        let rego_content = r#"
+            package live_check_advice
+
+            import rego.v1
+
+            deny contains {
+                "type": "advice",
+                "advice_type": "service_finding",
+                "advice_level": "information",
+                "advice_context": {"service": input.resource.attributes_by_key["service.name"]},
+                "message": "service read by name",
+            } if {
+                input.sample.span
+            }
+        "#;
+        std::fs::write(&policy_path, rego_content).expect("Failed to write custom policy");
+
+        let registry = make_registry(false);
+        let mut live_checker = LiveChecker::new(Arc::new(registry), vec![]);
+        let rego_advisor = RegoAdvisor::new(&live_checker, &[temp_dir.path().into()], &None, &None)
+            .expect("Failed to create Rego advisor");
+        live_checker.add_advisor(Box::new(rego_advisor));
+        let mut stats =
+            LiveCheckStatistics::Cumulative(CumulativeStatistics::new(&live_checker.registry));
+
+        let resource = |service: &str| -> Rc<SampleResource> {
+            Rc::new(
+                serde_json::from_value(json!({
+                    "attributes": [{"name": "service.name", "value": service}]
+                }))
+                .expect("Failed to parse resource"),
+            )
+        };
+        let cart = resource("cart");
+        let checkout = resource("checkout");
+
+        // The first two spans share one resource.
+        let services: Vec<_> = [&cart, &cart, &checkout, &cart]
+            .into_iter()
+            .map(|resource| {
+                let mut span: SampleSpan =
+                    serde_json::from_value(json!({"name": "op", "kind": "internal"}))
+                        .expect("Failed to parse span");
+                span.resource = Some(Rc::clone(resource));
+                let mut sample = Sample::Span(span);
+                sample
+                    .run_live_check(&mut live_checker, &mut stats, None, &sample.clone())
+                    .expect("live check failed");
+                let Sample::Span(span) = sample else {
+                    panic!("Expected a span sample");
+                };
+                span.live_check_result
+                    .expect("span has no live check result")
+                    .all_advice
+                    .into_iter()
+                    .find(|finding| finding.id == "service_finding")
+                    .expect("service_finding not found")
+                    .context
+                    .expect("finding has no context")["service"]
+                    .clone()
+            })
+            .collect();
+        assert_eq!(services, ["cart", "cart", "checkout", "cart"]);
     }
 
     #[test]
@@ -4425,7 +4953,7 @@ mod tests {
 
         let rego_advisor = RegoAdvisor::new(
             &live_checker,
-            &Some(policy_dir),
+            &[policy_dir.into()],
             &None,
             &Some(format!("{}/**/*.json", data_dir.to_str().unwrap())),
         )
@@ -4506,9 +5034,13 @@ mod tests {
 
         let glob_pattern = format!("{}/data/*.json", temp_path.to_str().unwrap());
 
-        let rego_advisor =
-            RegoAdvisor::new(&live_checker, &Some(policy_dir), &None, &Some(glob_pattern))
-                .expect("Failed to create Rego advisor");
+        let rego_advisor = RegoAdvisor::new(
+            &live_checker,
+            &[policy_dir.into()],
+            &None,
+            &Some(glob_pattern),
+        )
+        .expect("Failed to create Rego advisor");
         live_checker.add_advisor(Box::new(rego_advisor));
 
         let mut sample =
@@ -4538,7 +5070,7 @@ mod tests {
         // A non-existent advice_data path should surface as an AdviceError.
         let result = RegoAdvisor::new(
             &live_checker,
-            &None,
+            &[],
             &None,
             &Some("/non/existent/path/*.json".to_owned()),
         );
