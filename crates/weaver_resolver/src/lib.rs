@@ -54,6 +54,7 @@ pub(crate) use weaver_semconv::schema_url::SchemaUrl;
 mod tests {
     use super::*;
     use lru::LruCache;
+use weaver_semconv::file_format::FileFormat;
     use std::collections::{BTreeMap, HashMap, HashSet};
     use std::num::NonZeroUsize;
     use weaver_common::vdir::VirtualDirectoryPath;
@@ -2950,7 +2951,7 @@ groups:
         let url_base_v1_1 = SchemaUrl::try_from("https://example.com/base/1.1.0").unwrap();
 
         let base_v1_0 = ResolvedDependency::from(ResolvedTelemetrySchema {
-            file_format: "resolved/1.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
             schema_url: "https://example.com/base/1.0.0".to_owned(),
             registry_id: "base".to_owned(),
             registry: weaver_resolved_schema::v1::registry::Registry {
@@ -2967,7 +2968,7 @@ groups:
         });
 
         let base_v1_1 = ResolvedDependency::from(ResolvedTelemetrySchema {
-            file_format: "resolved/1.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
             schema_url: "https://example.com/base/1.1.0".to_owned(),
             registry_id: "base".to_owned(),
             registry: weaver_resolved_schema::v1::registry::Registry {
@@ -2984,7 +2985,7 @@ groups:
         });
 
         let layer1_a = ResolvedDependency::from(ResolvedTelemetrySchema {
-            file_format: "resolved/1.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
             schema_url: "https://example.com/layer1_a/0.1.0".to_owned(),
             registry_id: "layer1_a".to_owned(),
             registry: weaver_resolved_schema::v1::registry::Registry {
@@ -3001,7 +3002,7 @@ groups:
         });
 
         let layer1_b = ResolvedDependency::from(ResolvedTelemetrySchema {
-            file_format: "resolved/1.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
             schema_url: "https://example.com/layer1_b/0.1.0".to_owned(),
             registry_id: "layer1_b".to_owned(),
             registry: weaver_resolved_schema::v1::registry::Registry {
@@ -3041,7 +3042,7 @@ groups:
         let _ = chosen_versions.insert("example.com/c".to_owned(), url_c_v1_2.clone());
 
         let schema_v1_2 = Arc::new(WeaverResolvedSchema::V1(ResolvedTelemetrySchema {
-            file_format: "resolved/1.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
             schema_url: "https://example.com/c/1.2.0".to_owned(),
             registry_id: "c".to_owned(),
             registry: weaver_resolved_schema::v1::registry::Registry {
@@ -3321,7 +3322,7 @@ groups:
         };
 
         let schema_base_v1_1 = Arc::new(WeaverResolvedSchema::V1(ResolvedTelemetrySchema {
-            file_format: "resolved/1.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
             schema_url: "https://example.com/base/1.1.0".to_owned(),
             registry_id: "base".to_owned(),
             registry: weaver_resolved_schema::v1::registry::Registry {

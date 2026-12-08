@@ -652,7 +652,8 @@ impl AttributeLookup for V2Schema {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use weaver_semconv::v1::attribute::BasicRequirementLevelSpec::{Recommended, Required};
+    use weaver_semconv::file_format::FileFormat;
+use weaver_semconv::v1::attribute::BasicRequirementLevelSpec::{Recommended, Required};
     use weaver_semconv::v1::attribute::{
         AttributeType, PrimitiveOrArrayTypeSpec, RequirementLevel,
     };
@@ -889,7 +890,7 @@ mod tests {
         );
 
         let schema_v1 = V1Schema {
-            file_format: "resolved/1.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
             schema_url: "http://test/schema/1.0.0".to_owned(),
             registry_id: "test-registry".to_owned(),
             registry: weaver_resolved_schema::v1::registry::Registry {

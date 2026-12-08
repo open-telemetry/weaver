@@ -802,8 +802,8 @@ mod tests {
     use super::*;
     use crate::v1::attribute::Attribute as V1Attribute;
     use crate::v1::registry::Group as V1Group;
-    use crate::v1::V1_RESOLVED_FILE_FORMAT;
     use crate::v2::attribute::AttributeRef;
+    use weaver_semconv::file_format::FileFormat;
     use weaver_semconv::provenance::Provenance;
     use weaver_semconv::v1::group::InstrumentSpec as V1InstrumentSpec;
     use weaver_semconv::v1::group::{LinkAttributeRef as V1LinkAttributeRef, SpanLink};
@@ -1151,7 +1151,7 @@ mod tests {
         let _ = dependencies.insert("http://dependency/url/1.0.0".try_into().unwrap());
 
         let v1_schema = V1ResolvedSchema {
-            file_format: V1_RESOLVED_FILE_FORMAT.to_owned(),
+            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
             schema_url: "http://test/schemas/1.0.0".to_owned(),
             registry_id: "my-registry".to_owned(),
             catalog: V1Catalog::default(),
@@ -1855,7 +1855,7 @@ mod tests {
 
         // Test InvalidSchemaUrl on TryInto
         let bad_schema = V1ResolvedSchema {
-            file_format: V1_RESOLVED_FILE_FORMAT.to_owned(),
+            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
             schema_url: "not a url".to_owned(),
             registry_id: "reg".to_owned(),
             catalog: V1Catalog::default(),
@@ -2679,7 +2679,7 @@ mod tests {
         });
 
         let v1_baseline = V1ResolvedSchema {
-            file_format: V1_RESOLVED_FILE_FORMAT.to_owned(),
+            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
             schema_url: "http://test/schemas/1.0.0".to_owned(),
             registry_id: "test".to_owned(),
             catalog: catalog.clone(),
@@ -2696,7 +2696,7 @@ mod tests {
         };
 
         let v1_latest = V1ResolvedSchema {
-            file_format: V1_RESOLVED_FILE_FORMAT.to_owned(),
+            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
             schema_url: "http://test/schemas/1.1.0".to_owned(),
             registry_id: "test".to_owned(),
             catalog,
@@ -2780,7 +2780,7 @@ mod tests {
         };
 
         let v1_schema = V1ResolvedSchema {
-            file_format: V1_RESOLVED_FILE_FORMAT.to_owned(),
+            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
             schema_url: "http://test/schemas/1.0.0".to_owned(),
             registry_id: "test".to_owned(),
             catalog,

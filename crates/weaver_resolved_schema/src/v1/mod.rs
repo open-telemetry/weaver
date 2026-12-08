@@ -6,6 +6,7 @@
 //! external references to other schemas or semantic conventions.
 
 use serde::Serialize;
+use weaver_semconv::file_format::FileFormat;
 use std::collections::{BTreeSet, HashMap};
 use weaver_semconv::deprecated::Deprecated;
 use weaver_semconv::schema_url::SchemaUrl;
@@ -30,9 +31,6 @@ pub mod resource;
 pub mod signal;
 pub mod tags;
 pub mod value;
-
-/// Version string denoting V1 resolved schema.
-pub const V1_RESOLVED_FILE_FORMAT: &str = "resolved/1.0";
 
 /// A Resolved Telemetry Schema.
 /// A Resolved Telemetry Schema is self-contained and doesn't contain any
@@ -82,7 +80,7 @@ impl ResolvedTelemetrySchema {
     /// Create a new resolved telemetry schema.
     pub fn new<S: AsRef<str>>(schema_url: S, registry_id: S, registry_url: S) -> Self {
         Self {
-            file_format: V1_RESOLVED_FILE_FORMAT.to_owned(),
+            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
             schema_url: schema_url.as_ref().to_owned(),
             registry_id: registry_id.as_ref().to_owned(),
             registry: Registry::new(registry_url),
