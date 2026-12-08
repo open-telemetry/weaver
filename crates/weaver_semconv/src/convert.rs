@@ -3,6 +3,7 @@
 //! Conversions between V1 and V2 semantic convention specifications.
 
 use crate::deprecated::Deprecated;
+use crate::file_format::FileFormat;
 use crate::v1::{
     attribute::{
         AttributeRole as V1AttributeRole, AttributeSpec as V1AttributeSpec,
@@ -1425,9 +1426,7 @@ pub(crate) fn v1_definition_manifest_to_v2(
         .map(v1_dependency_to_v2)
         .collect();
     Ok(V2DefinitionRegistryManifest {
-        file_format: crate::file_format::FileFormat::DefinitionManifestV2
-            .as_str()
-            .to_owned(),
+        file_format: FileFormat::DefinitionManifestV2.as_str().to_owned(),
         schema_url: m.schema_url,
         description: m.description,
         dependencies,
@@ -2559,7 +2558,7 @@ stability: stable
         let v2_def = V2DefinitionRegistryManifest::try_from(v1_def.clone()).unwrap();
         assert_eq!(
             v2_def.file_format,
-            crate::file_format::FileFormat::DefinitionManifestV2.as_str()
+            FileFormat::DefinitionManifestV2.as_str()
         );
         assert_eq!(
             v2_def.schema_url.as_str(),
@@ -2582,7 +2581,7 @@ stability: stable
 
         // Publication manifest conversion to v1 definition
         let v2_pub = V2PublicationRegistryManifest {
-            file_format: "manifest/2.0".to_owned(),
+            file_format: FileFormat::PublicationManifestV2.as_str().to_owned(),
             schema_url: "https://example.com/pub/1.0.0".try_into().unwrap(),
             description: None,
             dependencies: vec![],

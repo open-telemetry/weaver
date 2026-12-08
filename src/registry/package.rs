@@ -169,7 +169,7 @@ pub(crate) fn command(
 mod tests {
     use super::*;
     use weaver_common::vdir::VirtualDirectoryPath;
-    use weaver_semconv::v2::manifest::PUBLICATION_MANIFEST_FILE_FORMAT;
+    use weaver_semconv::file_format::FileFormat;
 
     use crate::registry::{PolicyArgs, RegistryArgs};
 
@@ -239,7 +239,10 @@ mod tests {
             other => panic!("expected manifest.yaml to be a publication manifest, got: {other:?}"),
         };
 
-        assert_eq!(manifest.file_format, PUBLICATION_MANIFEST_FILE_FORMAT);
+        assert_eq!(
+            manifest.file_format,
+            FileFormat::PublicationManifestV2.as_str()
+        );
         assert_eq!(manifest.schema_url.as_str(), "https://test/schemas/1.0.0");
         assert_eq!(
             manifest.resolved_registry_uri,

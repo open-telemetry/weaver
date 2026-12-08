@@ -25,9 +25,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use weaver_common::vdir::VirtualDirectoryPath;
 
-/// The file format version of the publication manifest.
-pub const PUBLICATION_MANIFEST_FILE_FORMAT: &str = "manifest/2.0";
-
 /// Represents the definition manifest for a semantic convention registry (version 2).
 ///
 /// This is used when developing a registry before it is published.
@@ -151,7 +148,8 @@ impl RawManifestFields {
         path: &std::path::Path,
         nfes: &mut Vec<Error>,
     ) -> Result<RegistryManifest, Error> {
-        let is_publication = self.file_format.as_deref() == Some(PUBLICATION_MANIFEST_FILE_FORMAT);
+        let is_publication =
+            self.file_format.as_deref() == Some(FileFormat::PublicationManifestV2.as_str());
         let is_definition =
             self.file_format.as_deref() == Some(FileFormat::DefinitionManifestV2.as_str());
         let is_empty = self.file_format.is_none();
@@ -198,7 +196,7 @@ impl RawManifestFields {
                 }
             };
             Ok(RegistryManifest::Publication(PublicationRegistryManifest {
-                file_format: PUBLICATION_MANIFEST_FILE_FORMAT.to_owned(),
+                file_format: FileFormat::PublicationManifestV2.as_str().to_owned(),
                 schema_url,
                 description: self.description,
                 dependencies,
@@ -242,8 +240,9 @@ impl RawManifestFields {
             Err(InvalidRegistryManifest {
                 path: path.to_path_buf(),
                 error: format!(
-                    "Unknown file_format '{fmt}'. Expected '{definition}' or '{PUBLICATION_MANIFEST_FILE_FORMAT}'.",
-                    definition = FileFormat::DefinitionManifestV2.as_str()
+                    "Unknown file_format '{fmt}'. Expected '{definition}' or '{publication}'.",
+                    definition = FileFormat::DefinitionManifestV2.as_str(),
+                    publication = FileFormat::PublicationManifestV2.as_str(),
                 ),
             })
         }
@@ -403,7 +402,7 @@ impl PublicationRegistryManifest {
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
-            file_format: PUBLICATION_MANIFEST_FILE_FORMAT.to_owned(),
+            file_format: FileFormat::PublicationManifestV2.as_str().to_owned(),
             schema_url: registry_manifest.schema_url.clone(),
             description: registry_manifest.description.clone(),
             dependencies,
@@ -673,7 +672,10 @@ stability: stable
         )
         .expect("Failed to build the publication manifest");
 
-        assert_eq!(publication.file_format, PUBLICATION_MANIFEST_FILE_FORMAT);
+        assert_eq!(
+            publication.file_format,
+            FileFormat::PublicationManifestV2.as_str()
+        );
         assert_eq!(
             publication.schema_url.as_str(),
             "https://example.com/schemas/1.0.0"
