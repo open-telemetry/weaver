@@ -12,6 +12,10 @@ pub enum FileFormat {
     DefinitionManifestV2,
     /// v2 manifest publication file (`manifest/2.0`)
     PublicationManifestV2,
+    /// v1 resolved registry (`resolved/1.0`)
+    ResolvedRegistryV1,
+    /// v2 resolved registry (`resolved/2.0`)
+    ResolvedRegistryV2,
 }
 
 impl FileFormat {
@@ -23,6 +27,8 @@ impl FileFormat {
             FileFormat::DefinitionV2 => "definition/2",
             FileFormat::DefinitionManifestV2 => "definition_manifest/2.0",
             FileFormat::PublicationManifestV2 => "manifest/2.0",
+            FileFormat::ResolvedRegistryV1 => "resolved/1.0",
+            FileFormat::ResolvedRegistryV2 => "resolved/2.0",
         }
     }
 }
