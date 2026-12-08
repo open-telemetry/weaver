@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- When a local registry folder or archive does not exist, including a dependency `registry_path` in a registry manifest, the error now names the absolute path a relative one resolved to. A relative path resolves against the current working directory, not against the manifest that declares it. Previously the error gave only the path as written, e.g. `IO error for operation on <path>: No such file or directory`. ([#1598](https://github.com/open-telemetry/weaver/pull/1598) by @ANcpLua)
 - Enforce a configurable execution time limit on Rego policy evaluation (default `30s`). Configure with `--policy-timeout` or `[policy].timeout`; use `unlimited`, `none`, or `0` to disable.
 - Fix the Prometheus name filters keeping a non-ASCII letter that comes before the first character they replace. Names holding a non-ASCII letter now sanitize each such character to `_` (`naïve.x` gives `na_ve_x`, was `naïve_x`). Fixes [#1893](https://github.com/open-telemetry/weaver/issues/1893) - ([#1894](https://github.com/open-telemetry/weaver/pull/1894) by @chrikrah)
 - Update vendored OTLP protos to v1.12.0. Live check now records the OTLP span `type` (development) on span samples, so custom policies can read it. ([#1978](https://github.com/open-telemetry/weaver/pull/1978) by @lmolkova)
