@@ -3,6 +3,7 @@
 //! Weaver file format identifiers
 
 /// Supported weaver file formats
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileFormat {
     /// v1 semantic convention definition file (`definition/1`)
     DefinitionV1,
@@ -21,14 +22,14 @@ pub enum FileFormat {
 impl FileFormat {
     /// Returns the `file_format` string as it appears in files.
     #[must_use]
-    pub fn as_str(&self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
-            FileFormat::DefinitionV1 => "definition/1",
-            FileFormat::DefinitionV2 => "definition/2",
-            FileFormat::DefinitionManifestV2 => "definition_manifest/2.0",
-            FileFormat::PublicationManifestV2 => "manifest/2.0",
-            FileFormat::ResolvedRegistryV1 => "resolved/1.0",
-            FileFormat::ResolvedRegistryV2 => "resolved/2.0",
+            Self::DefinitionV1 => "definition/1",
+            Self::DefinitionV2 => "definition/2",
+            Self::DefinitionManifestV2 => "definition_manifest/2.0",
+            Self::PublicationManifestV2 => "manifest/2.0",
+            Self::ResolvedRegistryV1 => "resolved/1.0",
+            Self::ResolvedRegistryV2 => "resolved/2.0",
         }
     }
 }
