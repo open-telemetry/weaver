@@ -177,10 +177,10 @@ impl JsonSchema for DurationLimit {
     }
 }
 
-/// Configurable non-negative item count limit (e.g. for result, error, or entry bounds).
+/// Configurable non-negative item or operation count limit.
 ///
-/// `None` disables the limit (unlimited). Accepts positive integers,
-/// or `"unlimited"` / `"none"` / `0` to disable.
+/// `None` disables the limit (unlimited). Accepts non-negative integers or
+/// `"unlimited"` / `"none"` / `0` to disable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CountLimit(pub Option<usize>);
 
@@ -215,11 +215,10 @@ impl FromStr for CountLimit {
         if trimmed.eq_ignore_ascii_case("unlimited") || trimmed.eq_ignore_ascii_case("none") {
             return Ok(Self(None));
         }
-
         let count: usize = trimmed.parse().map_err(|_| {
             format!("invalid count limit '{s}': expected a non-negative integer or 'unlimited'")
         })?;
-        Ok(Self(if count == 0 { None } else { Some(count) }))
+        Ok(Self((count != 0).then_some(count)))
     }
 }
 
@@ -227,7 +226,7 @@ impl Serialize for CountLimit {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self.0 {
             Some(count) => match u64::try_from(count) {
-                Ok(n) => serializer.serialize_u64(n),
+                Ok(v) => serializer.serialize_u64(v),
                 Err(_) => serializer.serialize_str(&count.to_string()),
             },
             None => serializer.serialize_str("unlimited"),
@@ -237,9 +236,9 @@ impl Serialize for CountLimit {
 
 impl<'de> Deserialize<'de> for CountLimit {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct LimitVisitor;
+        struct CountVisitor;
 
-        impl de::Visitor<'_> for LimitVisitor {
+        impl de::Visitor<'_> for CountVisitor {
             type Value = CountLimit;
 
             fn expecting(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
@@ -247,9 +246,12 @@ impl<'de> Deserialize<'de> for CountLimit {
             }
 
             fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                if v == 0 {
+                    return Ok(CountLimit(None));
+                }
                 let count =
-                    usize::try_from(v).map_err(|_| E::custom("count limit overflows usize"))?;
-                Ok(CountLimit(if count == 0 { None } else { Some(count) }))
+                    usize::try_from(v).map_err(|_| E::custom("count limit exceeds usize::MAX"))?;
+                Ok(CountLimit(Some(count)))
             }
 
             fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
@@ -264,7 +266,7 @@ impl<'de> Deserialize<'de> for CountLimit {
             }
         }
 
-        deserializer.deserialize_any(LimitVisitor)
+        deserializer.deserialize_any(CountVisitor)
     }
 }
 
@@ -435,7 +437,6 @@ impl JsonSchema for ByteSizeLimit {
         })
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,26 +571,23 @@ mod tests {
     }
 
     #[test]
-    fn count_limit_accessors_and_display() {
-        let limited = CountLimit(Some(42));
-        assert_eq!(limited.as_count(), Some(42));
-        assert!(!limited.is_unlimited());
-        assert_eq!(limited.to_string(), "42");
+    fn count_limit_accessors_parsing_and_formatting() {
+        let bounded = CountLimit(Some(42));
+        assert_eq!(bounded.as_count(), Some(42));
+        assert!(!bounded.is_unlimited());
+        assert_eq!(bounded.to_string(), "42");
 
         let unlimited = CountLimit(None);
         assert_eq!(unlimited.as_count(), None);
         assert!(unlimited.is_unlimited());
         assert_eq!(unlimited.to_string(), "unlimited");
-    }
 
-    #[test]
-    fn count_limit_from_str() {
-        assert_eq!("42".parse::<CountLimit>().unwrap().as_count(), Some(42));
         assert_eq!(
-            "  100  ".parse::<CountLimit>().unwrap().as_count(),
-            Some(100)
+            "25000".parse::<CountLimit>().unwrap().as_count(),
+            Some(25_000)
         );
-        for raw in ["unlimited", "UNLIMITED", "none", "None", "0", " 0 "] {
+        assert_eq!(" 100 ".parse::<CountLimit>().unwrap().as_count(), Some(100));
+        for raw in ["0", "unlimited", "UnLiMiTeD", "none", "NONE", " none "] {
             assert_eq!(
                 raw.parse::<CountLimit>().unwrap().as_count(),
                 None,
@@ -597,28 +595,28 @@ mod tests {
             );
         }
 
-        assert!("".parse::<CountLimit>().is_err());
-        assert!("abc".parse::<CountLimit>().is_err());
-        assert!("-1".parse::<CountLimit>().is_err());
-        assert!("999999999999999999999999999999"
-            .parse::<CountLimit>()
-            .is_err());
+        for bad in ["", "abc", "-1", "999999999999999999999999999"] {
+            assert!(
+                bad.parse::<CountLimit>().is_err(),
+                "expected error for {bad}"
+            );
+        }
     }
 
     #[test]
     fn count_limit_serde_and_json_schema() {
-        // Serialize
-        let int_val = CountLimit(Some(2500));
-        assert_eq!(serde_json::to_string(&int_val).unwrap(), "2500");
         assert_eq!(
-            serde_json::to_string(&CountLimit(None)).unwrap(),
-            "\"unlimited\""
+            serde_json::to_value(CountLimit(Some(42))).unwrap(),
+            serde_json::json!(42)
+        );
+        assert_eq!(
+            serde_json::to_value(CountLimit(None)).unwrap(),
+            serde_json::json!("unlimited")
         );
 
-        // Deserialize u64 (positive & zero), i64 (positive & negative), str, and invalid types
         assert_eq!(
-            serde_json::from_str::<CountLimit>("2500").unwrap(),
-            CountLimit(Some(2500))
+            serde_json::from_str::<CountLimit>("42").unwrap(),
+            CountLimit(Some(42))
         );
         assert_eq!(
             serde_json::from_str::<CountLimit>("0").unwrap(),
@@ -629,7 +627,7 @@ mod tests {
             CountLimit(None)
         );
         assert_eq!(
-            serde_json::from_str::<CountLimit>("\"NONE\"").unwrap(),
+            serde_json::from_str::<CountLimit>("\"none\"").unwrap(),
             CountLimit(None)
         );
         assert_eq!(
@@ -637,10 +635,10 @@ mod tests {
             CountLimit(Some(123))
         );
         assert_eq!(
-            CountLimit::deserialize(12_i64.into_deserializer())
+            CountLimit::deserialize(7_i64.into_deserializer())
                 .map_err(|e: serde_json::Error| e)
                 .unwrap(),
-            CountLimit(Some(12))
+            CountLimit(Some(7))
         );
         assert_eq!(
             CountLimit::deserialize(0_i64.into_deserializer())
@@ -651,18 +649,20 @@ mod tests {
         assert!(CountLimit::deserialize((-1_i64).into_deserializer())
             .map_err(|e: serde_json::Error| e)
             .is_err());
-        assert!(serde_json::from_str::<CountLimit>("-1").is_err());
-        assert!(serde_json::from_str::<CountLimit>("null").is_err());
-        assert!(serde_json::from_str::<CountLimit>("true").is_err());
-        assert!(serde_json::from_str::<CountLimit>("\"bad\"").is_err());
 
-        // JsonSchema
+        for bad in ["-1", "true", "null", "\"bad\""] {
+            assert!(
+                serde_json::from_str::<CountLimit>(bad).is_err(),
+                "expected deserialize error for {bad}"
+            );
+        }
+
         assert_eq!(CountLimit::schema_name(), "CountLimit");
         assert!(CountLimit::schema_id().ends_with("::CountLimit"));
         let schema = schemars::schema_for!(CountLimit);
-        let value = serde_json::to_value(schema).unwrap();
+        let schema_json = serde_json::to_value(&schema).unwrap();
         assert_eq!(
-            value["oneOf"],
+            schema_json["oneOf"],
             serde_json::json!([
                 { "type": "integer", "minimum": 0 },
                 { "type": "string", "enum": ["unlimited", "none"] }

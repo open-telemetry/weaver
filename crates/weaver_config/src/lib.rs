@@ -33,6 +33,7 @@ pub use live_check::{
 pub use overrides::{CliOverrides, CommandConfig, FieldMapping};
 pub use registry::{
     DiagnosticsConfig, PolicyConfig, PolicyFindingFilter, RegistryConfig, VdirConfig,
+    DEFAULT_MAX_DEPENDENCY_WARNINGS,
 };
 pub use resolve::ResolveConfig;
 pub use template::TemplateConfig;

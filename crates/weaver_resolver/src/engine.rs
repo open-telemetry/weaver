@@ -19,7 +19,7 @@ use weaver_semconv::v2::manifest::Dependency;
 use crate::error::Error;
 use crate::graph;
 use crate::graph::chosen_versions::collect_chosen_versions;
-use crate::graph::loader::{LoadedSemconvRegistry, SourceFormat};
+use crate::graph::loader::{LoadedSemconvRegistry, SourceFormat, DEFAULT_MAX_DEPENDENCY_WARNINGS};
 use crate::{v1, v2};
 
 /// The target output version requested by the caller for schema resolution.
@@ -125,6 +125,9 @@ pub struct WeaverResolverConfig {
 
     /// Target schema version for resolution.
     pub target: ResolutionTarget,
+
+    /// Maximum number of warnings propagated across dependency loading (`None` = unlimited).
+    pub max_dependency_warnings: Option<usize>,
 }
 
 impl Default for WeaverResolverConfig {
@@ -136,6 +139,7 @@ impl Default for WeaverResolverConfig {
             vdir_loader: VirtualDirectoryLoader::default(),
             schema_url_overrides: BTreeMap::new(),
             target: ResolutionTarget::default(),
+            max_dependency_warnings: Some(DEFAULT_MAX_DEPENDENCY_WARNINGS),
         }
     }
 }
@@ -203,6 +207,14 @@ impl WeaverResolverConfig {
     #[must_use]
     pub fn with_target(mut self, target: ResolutionTarget) -> Self {
         self.target = target;
+        self
+    }
+
+    /// Sets the maximum number of warnings propagated across dependency loading
+    /// (`None` disables the limit).
+    #[must_use]
+    pub fn with_max_dependency_warnings(mut self, max_dependency_warnings: Option<usize>) -> Self {
+        self.max_dependency_warnings = max_dependency_warnings;
         self
     }
 }
@@ -276,6 +288,7 @@ impl WeaverResolver {
             self.config.follow_symlinks,
             self.config.vdir_loader(),
             &self.config.schema_url_overrides,
+            self.config.max_dependency_warnings,
         )
     }
 
@@ -311,7 +324,7 @@ impl WeaverResolver {
     pub(crate) fn resolve_dependency_graph(
         &mut self,
         schema_url: &SchemaUrl,
-        dependencies: Vec<LoadedSemconvRegistry>,
+        dependencies: Vec<Arc<LoadedSemconvRegistry>>,
         keep_nfe: impl Fn(&Error) -> bool,
     ) -> WResult<ResolvedDependencyGraph, Error> {
         let mut resolved_dependencies = Vec::with_capacity(dependencies.len());
@@ -417,7 +430,7 @@ impl WeaverResolver {
     /// Resolves a loaded dependency registry, returning a cached schema when available.
     pub(crate) fn resolve_dependency(
         &mut self,
-        loaded: LoadedSemconvRegistry,
+        loaded: Arc<LoadedSemconvRegistry>,
     ) -> WResult<Arc<WeaverResolvedSchema>, Error> {
         let schema_url = match Self::schema_url_of_result(&loaded) {
             Ok(url) => url,
@@ -438,7 +451,8 @@ impl WeaverResolver {
             self.collect_v2_dependency_warnings(&loaded, &mut dep_warnings);
         }
 
-        let res = self.resolve_loaded_internal(loaded, false);
+        let owned = Arc::try_unwrap(loaded).unwrap_or_else(|arc| (*arc).clone());
+        let res = self.resolve_loaded_internal(owned, false);
         if !dep_warnings.is_empty() {
             res.extend_non_fatal_errors(dep_warnings)
         } else {
@@ -487,8 +501,15 @@ impl WeaverResolver {
             return;
         }
         if let LoadedSemconvRegistry::Unresolved { dependencies, .. } = loaded {
+            let mut visited_nodes = HashSet::new();
+            let mut visited_urls = HashSet::new();
             for dep in dependencies {
-                self.collect_v2_dependency_warnings(dep, out);
+                self.collect_v2_dependency_warnings_recursive(
+                    dep.as_ref(),
+                    &mut visited_nodes,
+                    &mut visited_urls,
+                    out,
+                );
             }
         }
     }
@@ -500,20 +521,30 @@ impl WeaverResolver {
         loaded: &LoadedSemconvRegistry,
         out: &mut Vec<Error>,
     ) {
-        let mut visited = HashSet::new();
-        self.collect_v2_dependency_warnings_recursive(loaded, &mut visited, out);
+        let mut visited_nodes = HashSet::new();
+        let mut visited_urls = HashSet::new();
+        self.collect_v2_dependency_warnings_recursive(
+            loaded,
+            &mut visited_nodes,
+            &mut visited_urls,
+            out,
+        );
     }
 
     /// Traverses `loaded` and its dependencies to record [`Error::V1DependencyUsesV1Path`]
-    /// warnings once per URL.
+    /// warnings once per shared `Arc` node and URL.
     fn collect_v2_dependency_warnings_recursive(
         &mut self,
         loaded: &LoadedSemconvRegistry,
-        visited: &mut HashSet<SchemaUrl>,
+        visited_nodes: &mut HashSet<*const LoadedSemconvRegistry>,
+        visited_urls: &mut HashSet<SchemaUrl>,
         out: &mut Vec<Error>,
     ) {
+        if !visited_nodes.insert(loaded as *const LoadedSemconvRegistry) {
+            return;
+        }
         if let Some(url) = Self::schema_url_of(loaded) {
-            if !visited.insert(url.clone()) {
+            if !visited_urls.insert(url) {
                 return;
             }
         }
@@ -530,7 +561,12 @@ impl WeaverResolver {
                 }
             }
             for dep in dependencies {
-                self.collect_v2_dependency_warnings_recursive(dep, visited, out);
+                self.collect_v2_dependency_warnings_recursive(
+                    dep.as_ref(),
+                    visited_nodes,
+                    visited_urls,
+                    out,
+                );
             }
         }
     }
@@ -1029,7 +1065,7 @@ mod tests {
             .load_repository(dep_repo)
             .into_result_failing_non_fatal()
             .unwrap();
-        match resolver.resolve_dependency(loaded) {
+        match resolver.resolve_dependency(Arc::new(loaded)) {
             WResult::Ok(_) => {}
             WResult::OkWithNFEs(_, nfes) => {
                 for nfe in &nfes {

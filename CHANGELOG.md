@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 # Unreleased
 
 - Bound `jaq` filter execution with configurable result count (`--template-jq-max-results` / `[template].jq_max_results`, default `100000`), output byte size (`--template-jq-max-output-bytes` / `[template].jq_max_output_bytes`, default `128MiB`), and runtime error count (`--template-jq-max-errors` / `[template].jq_max_errors`, default `1000`) limits, accepting `"unlimited"`, `"none"`, or `0` to disable bounds.
+- Memoize dependency DAG loading and cap propagated dependency warnings (default `10000`). Configure with `--max-dependency-warnings` or `[registry].max_dependency_warnings`; use `unlimited` or `0` to disable.
 - Enforce a configurable execution time limit on Rego policy evaluation (default `30s`). Configure with `--policy-timeout` or `[policy].timeout`; use `unlimited`, `none`, or `0` to disable.
 - Fix the Prometheus name filters keeping a non-ASCII letter that comes before the first character they replace. Names holding a non-ASCII letter now sanitize each such character to `_` (`naïve.x` gives `na_ve_x`, was `naïve_x`). Fixes [#1893](https://github.com/open-telemetry/weaver/issues/1893) - ([#1894](https://github.com/open-telemetry/weaver/pull/1894) by @chrikrah)
 - Update vendored OTLP protos to v1.12.0. Live check now records the OTLP span `type` (development) on span samples, so custom policies can read it. ([#1978](https://github.com/open-telemetry/weaver/pull/1978) by @lmolkova)

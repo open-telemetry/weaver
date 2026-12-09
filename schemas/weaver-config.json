@@ -434,6 +434,18 @@
           ],
           "default": null
         },
+        "max_dependency_warnings": {
+          "description": "Maximum number of warnings propagated across dependency loading.\nAccepts a positive integer or `\"unlimited\"` / `\"none\"` / `0` to disable.\nDefaults to `10000`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CountLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "path": {
           "description": "Local folder, Git repo URL, or Git archive URL.",
           "type": [
@@ -668,6 +680,21 @@
         },
         {
           "type": "string"
+        }
+      ]
+    },
+    "CountLimit": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string",
+          "enum": [
+            "unlimited",
+            "none"
+          ]
         }
       ]
     },
