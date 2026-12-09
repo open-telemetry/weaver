@@ -9,6 +9,7 @@ use log::info;
 use serde_json::Value;
 
 use weaver_common::diagnostic::DiagnosticMessages;
+use weaver_common::jq::JqOverrides;
 use weaver_common::log_success;
 use weaver_forge::config::{Params, WeaverConfig};
 use weaver_forge::file_loader::{FileLoader, FileSystemFileLoader};
@@ -93,7 +94,7 @@ pub(crate) fn command(
     args: &RegistryGenerateArgs,
     cfg: Option<&ProjectWeaverConfig>,
     vdir_loader: &VirtualDirectoryLoader,
-    jq_overrides: weaver_common::jq::JqOverrides,
+    jq_overrides: JqOverrides,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
     info!(

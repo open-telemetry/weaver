@@ -28,7 +28,6 @@ pub use weaver_common::jq::{
     DEFAULT_MAX_JQ_RESULTS,
 };
 use weaver_common::log_success;
-pub use weaver_common::CountLimit;
 
 use crate::config::{ApplicationMode, AutoEscapeMode, Params, TemplateConfig, WeaverConfig};
 use crate::debug::error_summary;

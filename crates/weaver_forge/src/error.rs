@@ -346,6 +346,7 @@ pub enum Error {
     #[error("Internal error: {0}")]
     InternalError(String),
 
+    /// Missing dependency warning.
     /// Warning emitted when a dependency schema is not present in an offline cache
     /// and must be omitted from the materialized dependency map.
     #[error(
@@ -355,6 +356,30 @@ pub enum Error {
     MissingDependencyWarning {
         /// The missing dependency's schema URL.
         schema_url: String,
+    },
+
+    /// A filter produced more results than permitted by the configured bound.
+    #[error("Filter '{filter}' exceeded maximum allowed result count of {max_results}")]
+    #[diagnostic(help(
+        "Configure via --template-jq-max-results or [template].jq_max_results, or set to \"unlimited\" or 0 to disable."
+    ))]
+    FilterResultLimitExceeded {
+        /// Filter that exceeded the limit.
+        filter: String,
+        /// Configured maximum result count.
+        max_results: usize,
+    },
+
+    /// A filter output exceeded the configured byte size bound.
+    #[error("Filter '{filter}' output exceeded maximum allowed size of {max_output_bytes} bytes")]
+    #[diagnostic(help(
+        "Configure via --template-jq-max-output-bytes or [template].jq_max_output_bytes, or set to \"unlimited\" or 0 to disable."
+    ))]
+    FilterOutputSizeLimitExceeded {
+        /// Filter that exceeded the limit.
+        filter: String,
+        /// Configured maximum output size in bytes.
+        max_output_bytes: u64,
     },
 
     /// Resolver error.

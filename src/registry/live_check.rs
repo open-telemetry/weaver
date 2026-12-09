@@ -16,6 +16,7 @@ use serde_json::Value;
 
 use log::info;
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
+use weaver_common::jq::JqOverrides;
 use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_common::{log_info, log_success, log_warn};
 use weaver_config::{FailOnLevel, WeaverConfig};
@@ -329,7 +330,7 @@ pub(crate) fn command(
     args: &RegistryLiveCheckArgs,
     cfg: Option<&WeaverConfig>,
     vdir_loader: &VirtualDirectoryLoader,
-    jq_overrides: weaver_common::jq::JqOverrides,
+    jq_overrides: JqOverrides,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let mut exit_code = 0;
 

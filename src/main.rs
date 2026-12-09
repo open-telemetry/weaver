@@ -13,6 +13,7 @@ use std::io::Write;
 
 use registry::resolve_weaver_config;
 use weaver_common::diagnostic::{enable_future_mode, DiagnosticMessages};
+use weaver_common::jq::JqOverrides;
 use weaver_common::log_error;
 use weaver_forge::config::Params;
 use weaver_forge::{OutputProcessor, OutputTarget};
@@ -315,11 +316,8 @@ fn resolve_vdir_limits(
     limits
 }
 
-fn resolve_jq_overrides(
-    cli: &Cli,
-    cfg: Option<&weaver_config::WeaverConfig>,
-) -> weaver_common::jq::JqOverrides {
-    weaver_common::jq::JqOverrides {
+fn resolve_jq_overrides(cli: &Cli, cfg: Option<&weaver_config::WeaverConfig>) -> JqOverrides {
+    JqOverrides {
         max_results: cli
             .template_jq_max_results
             .or_else(|| cfg.and_then(|wc| wc.template.jq_max_results)),

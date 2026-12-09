@@ -24,6 +24,7 @@ use crate::CmdResult;
 use check::RegistryCheckArgs;
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
 use weaver_common::http_auth::HttpAuthResolver;
+use weaver_common::jq::JqOverrides;
 use weaver_common::log_warn;
 use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_common::CountLimit;
@@ -477,7 +478,7 @@ pub fn semconv_registry(
     command: &RegistryCommand,
     cfg: Option<&weaver_config::WeaverConfig>,
     vdir_loader: &VirtualDirectoryLoader,
-    jq_overrides: weaver_common::jq::JqOverrides,
+    jq_overrides: JqOverrides,
 ) -> CmdResult {
     match &command.command {
         RegistrySubCommand::Check(args) => CmdResult::new(

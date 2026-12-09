@@ -11,6 +11,7 @@ use log::info;
 use serde::Serialize;
 use std::path::PathBuf;
 use weaver_common::diagnostic::DiagnosticMessages;
+use weaver_common::jq::JqOverrides;
 use weaver_common::vdir::VirtualDirectoryLoader;
 use weaver_config::{WeaverCommand, WeaverConfig};
 use weaver_forge::config::Params;
@@ -66,7 +67,7 @@ pub(crate) fn command(
     args: &RegistryStatsArgs,
     cfg: Option<&WeaverConfig>,
     vdir_loader: &VirtualDirectoryLoader,
-    jq_overrides: weaver_common::jq::JqOverrides,
+    jq_overrides: JqOverrides,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
     info!("Weaver Registry Stats");

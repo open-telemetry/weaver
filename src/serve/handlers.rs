@@ -370,16 +370,17 @@ pub async fn filter_registry(
 
 #[cfg(test)]
 mod tests {
+    use weaver_common::jq::JqLimits;
     use weaver_forge::v2::registry::ForgeResolvedRegistry;
     use weaver_search::SearchContext;
 
     use super::*;
 
     fn app_state() -> Arc<AppState> {
-        app_state_with_limits(weaver_common::jq::JqLimits::default())
+        app_state_with_limits(JqLimits::default())
     }
 
-    fn app_state_with_limits(jq_limits: weaver_common::jq::JqLimits) -> Arc<AppState> {
+    fn app_state_with_limits(jq_limits: JqLimits) -> Arc<AppState> {
         let registry: ForgeResolvedRegistry = serde_json::from_value(json!({
             "schema_url": "https://example.com/schemas/1.0.0",
             "registry": {
@@ -430,8 +431,6 @@ mod tests {
 
     #[tokio::test]
     async fn filter_respects_configured_jq_limits() {
-        use weaver_common::jq::JqLimits;
-
         let tight = app_state_with_limits(JqLimits {
             max_results: Some(2),
             ..JqLimits::default()
