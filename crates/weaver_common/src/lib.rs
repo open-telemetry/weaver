@@ -12,7 +12,7 @@ pub mod result;
 pub mod test;
 pub mod vdir;
 
-pub use limits::DurationLimit;
+pub use limits::{CountLimit, DurationLimit};
 
 use crate::diagnostic::{DiagnosticMessage, DiagnosticMessages};
 use crate::error::{format_errors, WeaverError};

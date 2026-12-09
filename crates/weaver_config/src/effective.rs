@@ -11,7 +11,10 @@ use weaver_common::vdir::VirtualDirectoryPath;
 use weaver_common::DurationLimit;
 use weaver_semconv::schema_url::SchemaUrl;
 
-use crate::registry::{DiagnosticsConfig, PolicyConfig, PolicyFindingFilter, RegistryConfig};
+use crate::registry::{
+    DiagnosticsConfig, PolicyConfig, PolicyFindingFilter, RegistryConfig,
+    DEFAULT_MAX_DEPENDENCY_WARNINGS,
+};
 use crate::resolve::ResolveConfig;
 
 /// Default registry URL used when no registry is specified.
@@ -37,6 +40,8 @@ pub struct EffectiveRegistryConfig {
     pub include_unreferenced: bool,
     /// Whether to use v2 schema.
     pub v2: bool,
+    /// Maximum number of warnings propagated across dependency loading (`None` = unlimited).
+    pub max_dependency_warnings: Option<usize>,
 }
 
 impl Default for EffectiveRegistryConfig {
@@ -48,6 +53,7 @@ impl Default for EffectiveRegistryConfig {
             follow_symlinks: false,
             include_unreferenced: false,
             v2: false,
+            max_dependency_warnings: Some(DEFAULT_MAX_DEPENDENCY_WARNINGS),
         }
     }
 }
@@ -68,6 +74,9 @@ impl EffectiveRegistryConfig {
         }
         if let Some(v) = cfg.v2 {
             self.v2 = v;
+        }
+        if let Some(limit) = cfg.max_dependency_warnings {
+            self.max_dependency_warnings = limit.as_count();
         }
     }
 }
@@ -159,7 +168,7 @@ impl EffectiveDiagnosticConfig {
 
 /// Effective resolution settings — every field has a concrete value.
 ///
-/// Built by layering: defaults → `.weaver.toml`.
+/// Built by layering: defaults → `.weaver.toml` → CLI overrides.
 #[derive(Debug, Clone, Default)]
 pub struct EffectiveResolveConfig {
     /// Explicit overrides mapping a requested SchemaUrl to an alternative VirtualDirectoryPath.
@@ -242,6 +251,10 @@ mod tests {
         assert!(!cfg.follow_symlinks);
         assert!(!cfg.include_unreferenced);
         assert!(!cfg.v2);
+        assert_eq!(
+            cfg.max_dependency_warnings,
+            Some(DEFAULT_MAX_DEPENDENCY_WARNINGS)
+        );
         // Verify the default registry URL parses correctly (smoke-check).
         assert!(
             format!("{cfg:?}").contains("GitRepo"),
@@ -257,10 +270,12 @@ mod tests {
             follow_symlinks: Some(true),
             include_unreferenced: Some(true),
             v2: Some(true),
+            max_dependency_warnings: Some("unlimited".parse().unwrap()),
         });
         assert!(cfg.follow_symlinks);
         assert!(cfg.include_unreferenced);
         assert!(cfg.v2);
+        assert_eq!(cfg.max_dependency_warnings, None);
     }
 
     #[test]
