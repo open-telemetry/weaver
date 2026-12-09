@@ -8,6 +8,7 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     rc::Rc,
+    time::Duration,
 };
 use weaver_checker::{Engine, InputValue, PolicyFinding};
 use weaver_forge::jq;
@@ -146,6 +147,13 @@ impl RegoAdvisor {
             resource: None,
             instrumentation_scope: None,
         })
+    }
+
+    /// Configures the Rego execution timer limit, or disables it when `None`.
+    #[must_use]
+    pub fn with_policy_timeout(mut self, timeout: Option<Duration>) -> Self {
+        self.engine.set_execution_timer(timeout);
+        self
     }
 
     fn check(&mut self, input: InputValue) -> Result<Vec<PolicyFinding>, Error> {
@@ -375,5 +383,61 @@ mod tests {
         assert_eq!(log["attributes"][0]["value"], nested);
         assert_eq!(log["attributes_by_key"]["payload"], nested);
         assert_eq!(log["live_check_result"]["all_advice"][0]["context"], nested);
+    }
+
+    #[test]
+    fn policy_timeout_bounds_slow_advice_and_allows_unlimited() {
+        use crate::sample_attribute::SampleAttribute;
+        use std::sync::Arc;
+        use weaver_forge::v1::registry::ResolvedRegistry;
+
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        std::fs::write(
+            temp_dir.path().join("slow.rego"),
+            r#"
+package live_check_advice
+import rego.v1
+
+deny contains finding if {
+    heavy := [x | some i in numbers.range(1, 200); some j in numbers.range(1, 200); x := i + j]
+    count(heavy) == 0
+    finding := {"type": "advice", "advice_type": "slow", "advice_level": "violation", "message": "unreachable"}
+}
+"#,
+        )
+        .expect("write slow advice policy");
+
+        let registry = crate::VersionedRegistry::V1(Box::new(ResolvedRegistry {
+            registry_url: "https://example.com/1.0.0".to_owned(),
+            groups: vec![],
+        }));
+        let live_checker = LiveChecker::new(Arc::new(registry), vec![]);
+        let advisor = RegoAdvisor::new(&live_checker, &[temp_dir.path().into()], &None, &None)
+            .expect("create RegoAdvisor");
+
+        let attr = SampleAttribute {
+            name: "test.attr".to_owned(),
+            value: None,
+            r#type: None,
+            live_check_result: None,
+        };
+        let signal = Sample::Attribute(attr.clone());
+
+        let mut bounded = advisor
+            .clone()
+            .with_policy_timeout(Some(Duration::from_nanos(1)));
+        let err = bounded
+            .advise(SampleRef::Attribute(&attr), &signal, None, None, None)
+            .expect_err("slow advice policy should hit 1ns timeout");
+        assert!(
+            matches!(&err, Error::AdviceError { error } if error.contains("--policy-timeout")),
+            "unexpected error: {err:?}"
+        );
+
+        let mut unlimited = advisor.with_policy_timeout(None);
+        let findings = unlimited
+            .advise(SampleRef::Attribute(&attr), &signal, None, None, None)
+            .expect("unlimited timeout should allow slow advice policy to finish");
+        assert!(findings.is_empty());
     }
 }

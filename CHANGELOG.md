@@ -4,9 +4,11 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
-- Report unresolved attribute refs in unused internal attribute groups under native V2 resolution, as the V1 path does. Fixes [#1930](https://github.com/open-telemetry/weaver/issues/1930)
+- Enforce a configurable execution time limit on Rego policy evaluation (default `30s`). Configure with `--policy-timeout` or `[policy].timeout`; use `unlimited`, `none`, or `0` to disable.
 - Fix the Prometheus name filters keeping a non-ASCII letter that comes before the first character they replace. Names holding a non-ASCII letter now sanitize each such character to `_` (`naïve.x` gives `na_ve_x`, was `naïve_x`). Fixes [#1893](https://github.com/open-telemetry/weaver/issues/1893) - ([#1894](https://github.com/open-telemetry/weaver/pull/1894) by @chrikrah)
 - Update vendored OTLP protos to v1.12.0. Live check now records the OTLP span `type` (development) on span samples, so custom policies can read it. ([#1978](https://github.com/open-telemetry/weaver/pull/1978) by @lmolkova)
+- 💥 BREAKING CHANGE 💥 v2: `deprecated` must be structured (`renamed`, `obsoleted`, `uncategorized`); `unspecified` is removed and v1 string deprecations convert to `uncategorized`. `note` is required except on `renamed`, and is omitted from diff output when absent. Resolved v2 registries from older versions must be regenerated. Live-check `deprecated` advice context now holds a structured `deprecated` object instead of `deprecation_reason`/`deprecation_note`. Fixes [#1828](https://github.com/open-telemetry/weaver/issues/1828), [#988](https://github.com/open-telemetry/weaver/issues/988) - ([#1929](https://github.com/open-telemetry/weaver/pull/1929) by @lmolkova)
+- Report unresolved attribute refs in unused internal attribute groups under native V2 resolution, as the V1 path does. Fixes [#1930](https://github.com/open-telemetry/weaver/issues/1930)
 
 # [0.29.0] - 2026-12-03
 
