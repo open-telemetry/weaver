@@ -47,6 +47,7 @@ pub mod output_processor;
 pub mod v1;
 pub mod v2;
 
+pub use extensions::code::DEFAULT_MAX_COMMENT_INDENT;
 pub use output_processor::{OutputProcessor, OutputTarget};
 
 /// Name of the Weaver configuration file.
@@ -185,6 +186,10 @@ pub(crate) struct TemplateEngine {
     /// The v2 registry under generation, when the context is one. The
     /// `lookup_entity` Jinja function reads it.
     v2_registry: Option<Arc<ForgeResolvedRegistry>>,
+
+    /// Maximum indentation width accepted by the `comment` template filter
+    /// (`None` disables the limit; defaults to `Some(DEFAULT_MAX_COMMENT_INDENT)`).
+    max_comment_indent: Option<usize>,
 }
 
 /// Global context for the template engine.
@@ -282,6 +287,7 @@ impl TemplateEngine {
             target_config: config,
             snippet_params: params,
             v2_registry: None,
+            max_comment_indent: Some(DEFAULT_MAX_COMMENT_INDENT),
         })
     }
 
@@ -289,6 +295,21 @@ impl TemplateEngine {
     /// look up the entities that `entity_associations` names.
     pub(crate) fn set_v2_registry(&mut self, registry: Arc<ForgeResolvedRegistry>) {
         self.v2_registry = Some(registry);
+    }
+
+    /// Override the maximum indentation width accepted by the `comment`
+    /// template filter (`None` disables the limit).
+    pub(crate) fn set_max_comment_indent(&mut self, max_comment_indent: Option<usize>) {
+        self.max_comment_indent = max_comment_indent;
+    }
+
+    /// Builder helper to override the maximum indentation width accepted by the
+    /// `comment` template filter (`None` disables the limit).
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn with_max_comment_indent(mut self, max_comment_indent: Option<usize>) -> Self {
+        self.max_comment_indent = max_comment_indent;
+        self
     }
 
     /// Generate a template snippet from serializable context and a snippet identifier.
@@ -857,6 +878,7 @@ impl TemplateEngine {
             &mut env,
             &self.target_config,
             true,
+            self.max_comment_indent,
             self.v2_registry.clone(),
         )?;
 
@@ -912,9 +934,10 @@ pub(crate) fn install_weaver_extensions(
     env: &mut Environment<'_>,
     config: &WeaverConfig,
     comment_flag: bool,
+    max_comment_indent: Option<usize>,
     v2_registry: Option<Arc<ForgeResolvedRegistry>>,
 ) -> Result<(), Error> {
-    code::add_filters(env, config, comment_flag)?;
+    code::add_filters(env, config, comment_flag, max_comment_indent)?;
     ansi::add_filters(env);
     case::add_filters(env);
     otel::add_filters(env);
@@ -2289,5 +2312,120 @@ mod tests {
         let template = "{% macro greet(name) %}Hello {{ name }}{% endmacro %}{{ greet('world') }}";
         let out = render_template_from_str(template).expect("normal template should succeed");
         assert_eq!(out, "Hello world");
+    }
+
+    #[test]
+    fn test_template_engine_enforces_max_comment_indent_and_ignores_weaver_yaml() {
+        use crate::DEFAULT_MAX_COMMENT_INDENT;
+
+        let dir = tempfile::tempdir().expect("create tempdir");
+        let target_dir = dir.path().join("test");
+        fs::create_dir_all(&target_dir).expect("create target dir");
+        fs::write(
+            target_dir.join("default.j2"),
+            "{{ 'hello' | comment(indent=1024) }}",
+        )
+        .expect("write template");
+        fs::write(
+            target_dir.join("too_wide.j2"),
+            "{{ 'hello' | comment(indent=1025) }}",
+        )
+        .expect("write template");
+        fs::write(
+            target_dir.join("four.j2"),
+            "{{ 'hello' | comment(indent=4) }}",
+        )
+        .expect("write template");
+        fs::write(
+            target_dir.join("five.j2"),
+            "{{ 'hello' | comment(indent=5) }}",
+        )
+        .expect("write template");
+        fs::write(
+            target_dir.join("wide.j2"),
+            "{{ 'hello' | comment(indent=2048) }}",
+        )
+        .expect("write template");
+
+        let comment_yaml = "default_comment_format: default\ncomment_formats:\n  default:\n    format: markdown\n    header: \"/**\"\n    prefix: \" * \"\n    footer: \" */\"\n";
+
+        // `weaver.yaml` keys like `max_comment_indent: unlimited` or `0` are ignored
+        // and leave `TemplateEngine` at `Some(DEFAULT_MAX_COMMENT_INDENT)` (1024).
+        let mut parsed_configs = Vec::new();
+        for suffix in ["max_comment_indent: unlimited\n", "max_comment_indent: 0\n"] {
+            let yaml = format!("{comment_yaml}{suffix}");
+            let config: WeaverConfig =
+                serde_saphyr::from_str(&yaml).expect("weaver.yaml parses while ignoring field");
+            let loader =
+                FileSystemFileLoader::try_new(dir.path().to_path_buf(), "test").expect("loader");
+            let engine = TemplateEngine::try_new(config.clone(), loader, Params::default())
+                .expect("create engine");
+            assert_eq!(engine.max_comment_indent, Some(DEFAULT_MAX_COMMENT_INDENT));
+
+            let (rendered, _) = engine
+                .render_template(
+                    serde_json::json!({}),
+                    &BTreeMap::new(),
+                    Path::new("default.j2"),
+                    None,
+                    &AutoEscapeMode::None,
+                )
+                .expect("indent=1024 should succeed at default limit");
+            assert!(rendered.contains(&" ".repeat(1024)));
+            let err = engine
+                .render_template(
+                    serde_json::json!({}),
+                    &BTreeMap::new(),
+                    Path::new("too_wide.j2"),
+                    None,
+                    &AutoEscapeMode::None,
+                )
+                .expect_err("weaver.yaml must not lift DEFAULT_MAX_COMMENT_INDENT");
+            assert!(err.to_string().contains("exceeds maximum allowed"));
+            parsed_configs.push(config);
+        }
+
+        // `.with_max_comment_indent(Some(4))` accepts 4 and rejects 5.
+        let loader =
+            FileSystemFileLoader::try_new(dir.path().to_path_buf(), "test").expect("loader");
+        let custom_engine = TemplateEngine::try_new(
+            parsed_configs.pop().expect("parsed config"),
+            loader,
+            Params::default(),
+        )
+        .expect("create engine")
+        .with_max_comment_indent(Some(4));
+        let (four, _) = custom_engine
+            .render_template(
+                serde_json::json!({}),
+                &BTreeMap::new(),
+                Path::new("four.j2"),
+                None,
+                &AutoEscapeMode::None,
+            )
+            .expect("indent=4 should succeed when limit is 4");
+        assert!(four.contains(&" ".repeat(4)));
+        assert!(custom_engine
+            .render_template(
+                serde_json::json!({}),
+                &BTreeMap::new(),
+                Path::new("five.j2"),
+                None,
+                &AutoEscapeMode::None,
+            )
+            .is_err());
+
+        // `.with_max_comment_indent(None)` disables the indent bound.
+        let unlimited_engine = custom_engine.with_max_comment_indent(None);
+        let (wide, _) = unlimited_engine
+            .render_template(
+                serde_json::json!({}),
+                &BTreeMap::new(),
+                Path::new("wide.j2"),
+                None,
+                &AutoEscapeMode::None,
+            )
+            .expect("None should disable max_comment_indent");
+        assert!(wide.contains(&" ".repeat(2048)));
     }
 }

@@ -364,15 +364,15 @@ pub(crate) fn command(
     } else {
         OutputTarget::from_optional_dir(config.output.as_ref())
     };
-    let mut output = OutputProcessor::new_with_config(
+    let mut output = OutputProcessor::new(
         &config.format,
         "live_check",
         Some(&DEFAULT_LIVE_CHECK_TEMPLATES),
         Some(config.templates.clone()),
         target,
         generate_params_shared(&args.param, &args.params)?,
-        |c| crate::registry::apply_template_config(c, cfg),
-    )?;
+    )?
+    .with_max_comment_indent(crate::registry::resolve_max_comment_indent(cfg));
 
     info!("Weaver Registry Live Check");
 

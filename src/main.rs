@@ -229,15 +229,15 @@ fn print_diagnostics(
     } else {
         OutputTarget::Stderr
     };
-    let mut output = OutputProcessor::new_with_config(
+    let mut output = OutputProcessor::new(
         &diagnostics.diagnostic_format,
         "errors",
         Some(&DEFAULT_DIAGNOSTIC_TEMPLATES),
         Some(diagnostics.diagnostic_template.clone()),
         target,
         Params::default(),
-        |c| registry::apply_template_config(c, cfg),
-    )?;
+    )?
+    .with_max_comment_indent(registry::resolve_max_comment_indent(cfg));
     output.generate(diagnostic_messages)
 }
 

@@ -158,29 +158,6 @@ impl OutputProcessor {
         output: OutputTarget,
         params: Params,
     ) -> Result<Self, Error> {
-        Self::new_with_config(
-            format,
-            prefix,
-            embedded_templates,
-            templates_path,
-            output,
-            params,
-            |_| {},
-        )
-    }
-
-    /// Create an OutputProcessor from format string and configuration, applying
-    /// a customization hook to the loaded template [`WeaverConfig`] before the
-    /// template engine is initialized.
-    pub fn new_with_config(
-        format: &str,
-        prefix: &str,
-        embedded_templates: Option<&'static Dir<'static>>,
-        templates_path: Option<PathBuf>,
-        output: OutputTarget,
-        params: Params,
-        customize_config: impl FnOnce(&mut WeaverConfig),
-    ) -> Result<Self, Error> {
         // Check for mute output target
         if matches!(output, OutputTarget::Mute) {
             return Ok(Self {
@@ -199,14 +176,7 @@ impl OutputProcessor {
         } else if has_templates
             && Self::has_template_dir(format, embedded_templates, templates_path.as_ref())
         {
-            Self::load_template_kind(
-                format,
-                embedded_templates,
-                templates_path,
-                output,
-                params,
-                customize_config,
-            )?
+            Self::load_template_kind(format, embedded_templates, templates_path, output, params)?
         } else if let Some(builtin) = BuiltinFormat::from_name(&format_lower) {
             OutputKind::Builtin {
                 format: builtin,
@@ -217,14 +187,7 @@ impl OutputProcessor {
         } else {
             // Not a builtin and no template directory found — attempt template
             // load anyway to produce a descriptive error message.
-            Self::load_template_kind(
-                format,
-                embedded_templates,
-                templates_path,
-                output,
-                params,
-                customize_config,
-            )?
+            Self::load_template_kind(format, embedded_templates, templates_path, output, params)?
         };
 
         Ok(Self { kind })
@@ -257,7 +220,6 @@ impl OutputProcessor {
         templates_path: Option<PathBuf>,
         output: OutputTarget,
         params: Params,
-        customize_config: impl FnOnce(&mut WeaverConfig),
     ) -> Result<OutputKind, Error> {
         let embedded = embedded_templates.ok_or_else(|| Error::InvalidTemplateDir {
             template_dir: PathBuf::from(format),
@@ -265,13 +227,22 @@ impl OutputProcessor {
         })?;
         let templates = templates_path.unwrap_or_default();
         let loader = EmbeddedFileLoader::try_new(embedded, templates, format)?;
-        let mut config = WeaverConfig::try_from_loader(&loader)?;
-        customize_config(&mut config);
+        let config = WeaverConfig::try_from_loader(&loader)?;
         let engine = TemplateEngine::try_new(config, loader, params)?;
         Ok(OutputKind::Template(Box::new(TemplateOutput {
             engine,
             target: output,
         })))
+    }
+
+    /// Override the maximum indentation width accepted by the `comment`
+    /// template filter when outputting with templates (`None` disables the limit).
+    #[must_use]
+    pub fn with_max_comment_indent(mut self, max_comment_indent: Option<usize>) -> Self {
+        if let OutputKind::Template(t) = &mut self.kind {
+            t.engine.set_max_comment_indent(max_comment_indent);
+        }
+        self
     }
 
     /// Create an OutputProcessor from an explicit template configuration.
@@ -1186,23 +1157,28 @@ mod tests {
     }
 
     #[test]
-    fn test_new_with_config_customizes_template_config() {
-        let mut custom_applied = false;
-        let mut output = OutputProcessor::new_with_config(
+    fn test_output_processor_with_max_comment_indent() {
+        let output = OutputProcessor::new(
             "simple",
             "test",
             Some(&EMBEDDED_TEMPLATES),
             None,
             OutputTarget::Stderr,
             Params::default(),
-            |cfg| {
-                custom_applied = true;
-                cfg.merge_max_comment_indent(Some(weaver_common::CountLimit(Some(42))));
-            },
         )
-        .expect("new_with_config template output should succeed");
-        assert!(custom_applied);
-        output
+        .expect("template output should succeed")
+        .with_max_comment_indent(Some(42));
+        match &output.kind {
+            OutputKind::Template(t) => assert_eq!(t.engine.max_comment_indent, Some(42)),
+            _ => panic!("expected Template output kind"),
+        }
+
+        let mut unlimited = output.with_max_comment_indent(None);
+        match &unlimited.kind {
+            OutputKind::Template(t) => assert_eq!(t.engine.max_comment_indent, None),
+            _ => panic!("expected Template output kind"),
+        }
+        unlimited
             .generate(&test_data())
             .expect("generate should succeed");
     }

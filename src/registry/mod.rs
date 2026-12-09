@@ -455,8 +455,22 @@ pub(crate) fn apply_template_config(
         config.merge_acronyms(wc.template.acronyms.clone());
         config.merge_text_maps(wc.template.text_maps.clone());
         config.merge_jq_modules(wc.template.jq_modules.clone());
-        config.merge_max_comment_indent(wc.template.max_comment_indent);
     }
+}
+
+/// Resolve the effective `comment` filter maximum indentation width from
+/// `.weaver.toml` `[template].max_comment_indent` (which already includes any
+/// `--template-max-comment-indent` CLI override). Defaults to
+/// [`weaver_forge::DEFAULT_MAX_COMMENT_INDENT`] when unset; returns `None` when
+/// explicitly set to `unlimited`, `none`, or `0`.
+pub(crate) fn resolve_max_comment_indent(
+    weaver_config: Option<&weaver_config::WeaverConfig>,
+) -> Option<usize> {
+    weaver_config
+        .and_then(|wc| wc.template.max_comment_indent)
+        .map_or(Some(weaver_forge::DEFAULT_MAX_COMMENT_INDENT), |limit| {
+            limit.as_count()
+        })
 }
 
 /// Manage a semantic convention registry and return the exit code.

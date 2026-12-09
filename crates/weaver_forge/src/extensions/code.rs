@@ -10,16 +10,22 @@ use minijinja::value::{Kwargs, ValueKind};
 use minijinja::{Environment, ErrorKind, Value};
 use std::collections::HashMap;
 
+/// Default maximum indentation width accepted by the `comment` template filter.
+pub const DEFAULT_MAX_COMMENT_INDENT: usize = 1024;
+
 /// Add code-oriented filters to the environment.
 ///
 /// Arguments:
 /// * `env` - The environment to add the filters to.
 /// * `config` - The configuration to use for the filters.
 /// * `comment_flag` - Whether to add comment filters.
+/// * `max_comment_indent` - Maximum indentation width accepted by the `comment`
+///   filter (`None` disables the limit).
 pub(crate) fn add_filters(
     env: &mut Environment<'_>,
     config: &WeaverConfig,
     comment_flag: bool,
+    max_comment_indent: Option<usize>,
 ) -> Result<(), Error> {
     env.add_filter(
         "type_mapping",
@@ -30,7 +36,7 @@ pub(crate) fn add_filters(
         map_text(config.text_maps.clone().unwrap_or_default()),
     );
     if comment_flag {
-        env.add_filter("comment", comment(config)?);
+        env.add_filter("comment", comment(config, max_comment_indent)?);
     }
     // This filter is deprecated
     env.add_filter("comment_with_prefix", comment_with_prefix);
@@ -53,16 +59,17 @@ pub(crate) fn comment_with_prefix(input: &Value, prefix: &str) -> String {
     comment
 }
 
-/// Generic comment filter reading its configuration from the `weaver.yaml` file.
+/// Generic comment filter reading its formatting configuration from `weaver.yaml`
+/// and enforcing `max_comment_indent` (`None` disables the indent bound).
 #[allow(clippy::assigning_clones)]
 pub(crate) fn comment(
     config: &WeaverConfig,
+    max_comment_indent: Option<usize>,
 ) -> Result<impl Fn(&Value, Kwargs) -> Result<String, minijinja::Error>, Error> {
     let default_comment_format = config
         .default_comment_format
         .clone()
         .unwrap_or("default".to_owned());
-    let max_comment_indent = config.max_comment_indent();
     let markdown_snippet_renderer = MarkdownRenderer::try_new(config)?;
     let html_snippet_renderer = HtmlRenderer::try_new(config)?;
     let config = config.clone();
@@ -135,8 +142,8 @@ pub(crate) fn comment(
                         ErrorKind::InvalidOperation,
                         format!(
                             "Indent {indent_arg} exceeds maximum allowed ({limit}). \
-                             Increase it with `--template-max-comment-indent <COUNT>`, `[template].max_comment_indent` \
-                             in `.weaver.toml`, or `max_comment_indent` in `weaver.yaml` (use `unlimited` or `0` to disable)"
+                             Increase it with `--template-max-comment-indent <COUNT>` or `[template].max_comment_indent` \
+                             in `.weaver.toml` (use `unlimited` or `0` to disable)"
                         ),
                     ));
                 }
@@ -351,7 +358,7 @@ And something more..  "#;
             "note": note
         });
 
-        add_filters(&mut env, &config, true)?;
+        add_filters(&mut env, &config, true, Some(DEFAULT_MAX_COMMENT_INDENT))?;
 
         // Test with the optional parameter `format='java'`
         let observed_comment = env
@@ -574,7 +581,7 @@ And something more..  "#;
             default_comment_format: Some("java".to_owned()),
             ..Default::default()
         };
-        add_filters(&mut env, &config, true)?;
+        add_filters(&mut env, &config, true, Some(DEFAULT_MAX_COMMENT_INDENT))?;
 
         // Test with an undefined field in the context
         let ctx = serde_json::json!({});
@@ -639,7 +646,7 @@ And something more..  "#;
             default_comment_format: Some("java".to_owned()),
             ..Default::default()
         };
-        add_filters(&mut env, &config, true)?;
+        add_filters(&mut env, &config, true, Some(DEFAULT_MAX_COMMENT_INDENT))?;
 
         let note = "The `error.type` SHOULD be predictable, and SHOULD have low cardinality.";
         let ctx = serde_json::json!({
@@ -709,7 +716,7 @@ And something more..  "#;
             default_comment_format: Some("java".to_owned()),
             ..Default::default()
         };
-        add_filters(&mut env, &config, true)?;
+        add_filters(&mut env, &config, true, Some(DEFAULT_MAX_COMMENT_INDENT))?;
 
         let note = "The `error.type` SHOULD be predictable, and SHOULD have low cardinality.";
         let ctx = serde_json::json!({
@@ -779,7 +786,7 @@ And something more..  "#;
             default_comment_format: Some("java".to_owned()),
             ..Default::default()
         };
-        add_filters(&mut env, &config, true)?;
+        add_filters(&mut env, &config, true, Some(DEFAULT_MAX_COMMENT_INDENT))?;
 
         let ctx = serde_json::json!({ "note": "hello world" });
 
@@ -812,11 +819,11 @@ And something more..  "#;
         assert!(err_default
             .to_string()
             .contains("[template].max_comment_indent"));
+        assert!(!err_default.to_string().contains("weaver.yaml"));
 
         // Custom limit (4) accepts 4 and rejects 5.
         let mut custom_env = Environment::new();
-        let custom_config = config.clone().with_max_comment_indent(Some(4));
-        add_filters(&mut custom_env, &custom_config, true)?;
+        add_filters(&mut custom_env, &config, true, Some(4))?;
         assert!(custom_env
             .render_str("{{ note | comment(indent=4) }}", &ctx)
             .is_ok());
@@ -826,8 +833,7 @@ And something more..  "#;
 
         // Unlimited (`None`) disables the indent bound while keeping saturating line_length math.
         let mut unlimited_env = Environment::new();
-        let unlimited_config = config.with_max_comment_indent(None);
-        add_filters(&mut unlimited_env, &unlimited_config, true)?;
+        add_filters(&mut unlimited_env, &config, true, None)?;
         let wide = unlimited_env
             .render_str("{{ note | comment(indent=2048) }}", &ctx)
             .expect("unlimited max_comment_indent should allow indent=2048");

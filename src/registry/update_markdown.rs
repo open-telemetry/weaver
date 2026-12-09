@@ -143,6 +143,7 @@ pub(crate) fn command(
         let mut config = WeaverConfig::try_from_loader(&loader)?;
         crate::registry::apply_template_config(&mut config, cfg);
         OutputProcessor::from_template_config(config, loader, params, OutputTarget::Stdout)?
+            .with_max_comment_indent(crate::registry::resolve_max_comment_indent(cfg))
     };
     let weaver = WeaverEngine::new(
         &cmd_config.registry,

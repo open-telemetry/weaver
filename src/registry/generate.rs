@@ -139,7 +139,8 @@ pub(crate) fn command(
         loader,
         params,
         OutputTarget::Directory(output_path),
-    )?;
+    )?
+    .with_max_comment_indent(crate::registry::resolve_max_comment_indent(cfg));
     resolved.check_after_resolution_policy(&mut diag_msgs)?;
     match resolved {
         // A v2 registry goes through `generate_v2_registry`, so a template can
@@ -220,7 +221,6 @@ mod tests {
     use weaver_common::vdir::VirtualDirectoryPath;
     use weaver_config::WeaverConfig as ProjectWeaverConfig;
     use weaver_diff::diff_dir;
-    use weaver_forge::config::WeaverConfig;
 
     use crate::cli::{Cli, Commands};
     use crate::registry::generate::RegistryGenerateArgs;
@@ -615,16 +615,23 @@ mod tests {
             Some(weaver_common::CountLimit(None))
         );
 
-        let mut forge_cfg = WeaverConfig::default();
+        assert_eq!(
+            crate::registry::resolve_max_comment_indent(None),
+            Some(weaver_forge::DEFAULT_MAX_COMMENT_INDENT)
+        );
+
         let mut project_cfg = ProjectWeaverConfig::default();
         project_cfg.template.max_comment_indent = Some(weaver_common::CountLimit(Some(64)));
-        crate::registry::apply_template_config(&mut forge_cfg, Some(&project_cfg));
-        assert_eq!(forge_cfg.max_comment_indent(), Some(64));
+        assert_eq!(
+            crate::registry::resolve_max_comment_indent(Some(&project_cfg)),
+            Some(64)
+        );
 
         let mut project_opt = Some(project_cfg);
         crate::apply_global_template_overrides(&cli, &mut project_opt);
-        let mut cli_overridden = WeaverConfig::default();
-        crate::registry::apply_template_config(&mut cli_overridden, project_opt.as_ref());
-        assert_eq!(cli_overridden.max_comment_indent(), None);
+        assert_eq!(
+            crate::registry::resolve_max_comment_indent(project_opt.as_ref()),
+            None
+        );
     }
 }

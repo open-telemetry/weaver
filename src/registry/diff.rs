@@ -93,15 +93,15 @@ pub(crate) fn command(
     let format = &cmd_config.config.format;
     let templates = cmd_config.config.templates;
     let target = OutputTarget::from_optional_dir(cmd_config.config.output.as_ref());
-    let mut output = OutputProcessor::new_with_config(
+    let mut output = OutputProcessor::new(
         format,
         "diff",
         Some(&DEFAULT_DIFF_TEMPLATES),
         Some(templates),
         target,
         Params::default(),
-        |c| crate::registry::apply_template_config(c, cfg),
-    )?;
+    )?
+    .with_max_comment_indent(crate::registry::resolve_max_comment_indent(cfg));
 
     match diff {
         crate::weaver::DiffResult::V1(d) => output.generate(d.as_template_context()),
