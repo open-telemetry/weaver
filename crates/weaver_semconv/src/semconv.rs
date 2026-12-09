@@ -637,7 +637,7 @@ mod tests {
           stability: "stable"
           brief: "description1"
           type: "string"
-          examples: "example1"
+          examples: ["example1"]
         spans:
         - type: "group2"
           stability: "stable"
@@ -680,7 +680,7 @@ mod tests {
           stability: "stable"
           brief: "description1"
           type: "string"
-          examples: "example1"
+          examples: ["example1"]
         "#;
 
         let result = semconv_from_file(spec);

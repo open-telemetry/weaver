@@ -3,7 +3,8 @@ schema_url: https://default/0.1.0
 attribute_catalog:
 - key: attr1
   type: string
-  examples: eu-central-1
+  examples:
+  - eu-central-1
   brief: Brief
   note: Note
   stability: stable
@@ -25,7 +26,8 @@ attribute_catalog:
     privacy_sensitivity: PII + PHI
 - key: attr1
   type: string
-  examples: eu-central-1
+  examples:
+  - eu-central-1
   brief: Brief
   note: Note
   stability: stable
@@ -48,7 +50,8 @@ attribute_catalog:
         code_generation:
           exclude: true
         privacy_sensitivity: PII + PHI
-  examples: eu-central-1
+  examples:
+  - eu-central-1
   brief: Brief
   note: Note
   stability: stable
