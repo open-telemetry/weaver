@@ -359,7 +359,7 @@ event_refinements:
             else {
                 unreachable!()
             };
-            dependencies.push(dependency);
+            dependencies.push(Arc::new(dependency));
 
             let v2 = resolve_v2(consumer_loaded, target);
 
@@ -492,7 +492,7 @@ span_refinements:
         let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut consumer_loaded else {
             unreachable!()
         };
-        dependencies.push(dependency.clone());
+        dependencies.push(Arc::new(dependency.clone()));
 
         let v2 = resolve_v2(consumer_loaded, target);
 

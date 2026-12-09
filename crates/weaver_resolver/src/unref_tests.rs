@@ -644,7 +644,7 @@ fn unref_parent_in_another_registry_v1_and_v2() {
             let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut loaded else {
                 unreachable!()
             };
-            dependencies.push(dependency);
+            dependencies.push(Arc::new(dependency));
             let resolved = resolve_loaded(loaded).unwrap();
             for kind in ["span", "metric", "event", "entity"] {
                 let refined = attrs(&resolved, &format!("{kind}.refined"));
@@ -659,7 +659,7 @@ fn unref_parent_in_another_registry_v1_and_v2() {
             let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut loaded else {
                 unreachable!()
             };
-            dependencies.push(if published_v2 {
+            dependencies.push(Arc::new(if published_v2 {
                 LoadedSemconvRegistry::ResolvedV2 {
                     schema: V2Schema::try_from(parent_v1.clone()).unwrap(),
                     direct_dependencies: vec![],
@@ -669,7 +669,7 @@ fn unref_parent_in_another_registry_v1_and_v2() {
                     schema: parent_v1.clone(),
                     direct_dependencies: vec![],
                 }
-            });
+            }));
             let error = resolve_loaded(loaded).unwrap_err();
             assert!(unref_error(&error).2.contains("must preserve identity"));
         }
