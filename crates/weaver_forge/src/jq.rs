@@ -5,6 +5,7 @@
 use std::{
     borrow::Cow,
     collections::BTreeMap,
+    fmt::Write as _,
     path::{Path, PathBuf},
 };
 
@@ -36,23 +37,55 @@ fn serde_to_val(v: serde_json::Value) -> Result<Val, Error> {
         .map_err(|e| Error::InternalError(format!("failed to convert JSON value to jaq Val: {e}")))
 }
 
+struct BoundedStringWriter {
+    buf: String,
+    remaining: Option<usize>,
+    exceeded: bool,
+}
+
+impl BoundedStringWriter {
+    fn new(remaining_bytes: Option<u64>) -> Self {
+        Self {
+            buf: String::new(),
+            remaining: remaining_bytes.map(|limit| usize::try_from(limit).unwrap_or(usize::MAX)),
+            exceeded: false,
+        }
+    }
+}
+
+impl std::fmt::Write for BoundedStringWriter {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        if let Some(remaining) = self.remaining {
+            if s.len() > remaining {
+                self.exceeded = true;
+                return Err(std::fmt::Error);
+            }
+            self.remaining = Some(remaining - s.len());
+        }
+        self.buf.push_str(s);
+        Ok(())
+    }
+}
+
 fn val_to_serde_bounded(
     v: &Val,
     remaining_bytes: Option<u64>,
     max_output_bytes: Option<u64>,
 ) -> Result<(serde_json::Value, u64), String> {
-    let serialized = v.to_string();
-    let len = serialized.len() as u64;
-    if let (Some(remaining), Some(max)) = (remaining_bytes, max_output_bytes) {
-        if len > remaining {
+    let mut writer = BoundedStringWriter::new(remaining_bytes);
+    if write!(writer, "{v}").is_err() {
+        if writer.exceeded {
+            let max = max_output_bytes.unwrap_or(0);
             return Err(format!(
                 "JQ filter output exceeded maximum allowed size of {max} bytes \
                  (configure via --template-jq-max-output-bytes or [template].jq_max_output_bytes, \
                  or set to \"unlimited\" or 0 to disable)"
             ));
         }
+        return Err("failed to format JQ filter value".to_owned());
     }
-    let json = serde_json::from_str(&serialized).unwrap_or(serde_json::Value::Null);
+    let len = writer.buf.len() as u64;
+    let json = serde_json::from_str(&writer.buf).unwrap_or(serde_json::Value::Null);
     Ok((json, len))
 }
 
@@ -1072,5 +1105,84 @@ mod tests {
             panic!("expected FilterError");
         };
         assert_eq!(details.len(), 5);
+    }
+
+    #[test]
+    fn test_val_to_serde_bounded_aborts_before_oversized_allocation() {
+        let val = jaq_json::Val::from("abcdefghij0123456789".to_owned());
+
+        // Fits within budget.
+        let (parsed, len) = super::val_to_serde_bounded(&val, Some(64), Some(64))
+            .expect("value within remaining budget should succeed");
+        assert_eq!(parsed, json!("abcdefghij0123456789"));
+        assert_eq!(len, 22);
+
+        // Exceeds tight remaining budget: BoundedStringWriter aborts early cleanly.
+        let err = super::val_to_serde_bounded(&val, Some(8), Some(32))
+            .expect_err("oversized value must be aborted by bounded writer");
+        assert!(
+            err.contains("maximum allowed size of 32 bytes"),
+            "unexpected bounded writer error: {err}"
+        );
+
+        // Multi-chunk value aborts mid-serialization once cumulative bytes exceed remaining.
+        let arr_val =
+            super::serde_to_val(json!(["aaaa", "bbbb", "cccc"])).expect("valid array val");
+        let err_arr = super::val_to_serde_bounded(&arr_val, Some(10), Some(10))
+            .expect_err("multi-chunk value exceeding budget mid-stream must abort");
+        assert!(err_arr.contains("maximum allowed size of 10 bytes"));
+
+        // Zero remaining budget aborts immediately.
+        let err_zero = super::val_to_serde_bounded(&val, Some(0), Some(16))
+            .expect_err("zero remaining bytes must abort immediately");
+        assert!(err_zero.contains("maximum allowed size of 16 bytes"));
+
+        // Unlimited budget succeeds without truncation.
+        let (unlimited_parsed, unlimited_len) =
+            super::val_to_serde_bounded(&val, None, None).expect("unlimited budget should succeed");
+        assert_eq!(unlimited_parsed, json!("abcdefghij0123456789"));
+        assert_eq!(unlimited_len, 22);
+    }
+
+    #[test]
+    fn test_execute_jq_with_modules_and_limits() {
+        use weaver_common::jq::JqLimits;
+
+        let modules_dir = tempfile::tempdir().expect("Failed to create module directory");
+        fs::write(
+            modules_dir.path().join("custom.jq"),
+            "def emit_n: range(.n);",
+        )
+        .expect("Failed to write module");
+
+        let tight = JqLimits {
+            max_results: Some(2),
+            ..JqLimits::default()
+        };
+        let err = super::execute_jq_with_modules_and_limits(
+            &json!({"n": 5}),
+            "emit_n",
+            &BTreeMap::new(),
+            modules_dir.path(),
+            &["custom.jq".into()],
+            tight,
+        )
+        .expect_err("tight result limit must apply with modules");
+        assert!(format!("{err}").contains("maximum allowed result count of 2"));
+
+        let ample = JqLimits {
+            max_results: Some(5),
+            ..JqLimits::default()
+        };
+        let ok = super::execute_jq_with_modules_and_limits(
+            &json!({"n": 5}),
+            "emit_n",
+            &BTreeMap::new(),
+            modules_dir.path(),
+            &["custom.jq".into()],
+            ample,
+        )
+        .expect("within limit should succeed with modules");
+        assert_eq!(ok, json!([0, 1, 2, 3, 4]));
     }
 }

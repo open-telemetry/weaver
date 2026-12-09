@@ -134,13 +134,14 @@ pub(crate) fn command(
     } else {
         WeaverConfig::try_from_path(loader.root())
     }?;
-    crate::registry::apply_template_config(&mut config, cfg, jq_overrides);
+    crate::registry::apply_template_config(&mut config, cfg);
     let mut output = OutputProcessor::from_template_config(
         config,
         loader,
         params,
         OutputTarget::Directory(output_path),
-    )?;
+    )?
+    .with_jq_overrides(jq_overrides);
     resolved.check_after_resolution_policy(&mut diag_msgs)?;
     match resolved {
         // A v2 registry goes through `generate_v2_registry`, so a template can

@@ -690,26 +690,7 @@
           "minimum": 0
         },
         {
-          "type": "string",
-          "enum": [
-            "unlimited",
-            "none"
-          ]
-        }
-      ]
-    },
-    "CountLimit": {
-      "oneOf": [
-        {
-          "type": "integer",
-          "minimum": 0
-        },
-        {
-          "type": "string",
-          "enum": [
-            "unlimited",
-            "none"
-          ]
+          "type": "string"
         }
       ]
     },

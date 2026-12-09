@@ -185,7 +185,7 @@ fn run_command(cli: &Cli) -> ExitDirectives {
     let jq_overrides = resolve_jq_overrides(cli, cfg);
     let cmd_result = match &cli.command {
         Some(Commands::Registry(params)) => {
-            registry::semconv_registry_with_jq_overrides(params, cfg, &vdir_loader, jq_overrides)
+            registry::semconv_registry(params, cfg, &vdir_loader, jq_overrides)
         }
         Some(Commands::Diagnostic(params)) => diagnostic::diagnostic(params),
         Some(Commands::Serve(params)) => serve::command(params, cfg, &vdir_loader, jq_overrides),

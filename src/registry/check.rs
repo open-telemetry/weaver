@@ -254,7 +254,12 @@ mod tests {
             }),
         };
 
-        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
+        let cmd_result = semconv_registry(
+            &registry_cmd,
+            None,
+            &VirtualDirectoryLoader::new(),
+            weaver_common::jq::JqOverrides::default(),
+        );
         // Violations should be observed.
         assert!(cmd_result.command_result.is_err());
         if let Err(diag_msgs) = cmd_result.command_result {
@@ -290,7 +295,12 @@ mod tests {
                 diagnostic: Default::default(),
             }),
         };
-        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
+        let cmd_result = semconv_registry(
+            &registry_cmd,
+            None,
+            &VirtualDirectoryLoader::new(),
+            weaver_common::jq::JqOverrides::default(),
+        );
         // V2 Violations should be observed.
         assert!(cmd_result.command_result.is_err());
         if let Err(diag_msgs) = cmd_result.command_result {
@@ -329,7 +339,12 @@ mod tests {
                 diagnostic: Default::default(),
             }),
         };
-        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
+        let cmd_result = semconv_registry(
+            &registry_cmd,
+            None,
+            &VirtualDirectoryLoader::new(),
+            weaver_common::jq::JqOverrides::default(),
+        );
         assert!(cmd_result.command_result.is_err());
         if let Err(diag_msgs) = cmd_result.command_result {
             // The metric names two entities of the dependency. Only `host` is
@@ -371,7 +386,12 @@ mod tests {
                 diagnostic: Default::default(),
             }),
         };
-        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
+        let cmd_result = semconv_registry(
+            &registry_cmd,
+            None,
+            &VirtualDirectoryLoader::new(),
+            weaver_common::jq::JqOverrides::default(),
+        );
         // V2 Violations should be observed.
         assert!(cmd_result.command_result.is_err());
         if let Err(diag_msgs) = cmd_result.command_result {
@@ -408,7 +428,12 @@ mod tests {
                 diagnostic: Default::default(),
             }),
         };
-        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
+        let cmd_result = semconv_registry(
+            &registry_cmd,
+            None,
+            &VirtualDirectoryLoader::new(),
+            weaver_common::jq::JqOverrides::default(),
+        );
         // V2 should warn about before_resolution.
         assert!(cmd_result.command_result.is_err());
         if let Err(diag_msgs) = cmd_result.command_result {
@@ -444,7 +469,12 @@ mod tests {
                 diagnostic: Default::default(),
             }),
         };
-        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
+        let cmd_result = semconv_registry(
+            &registry_cmd,
+            None,
+            &VirtualDirectoryLoader::new(),
+            weaver_common::jq::JqOverrides::default(),
+        );
         assert!(cmd_result.command_result.is_err());
         if let Err(diag_msgs) = cmd_result.command_result {
             let messages = format!("{diag_msgs:?}");

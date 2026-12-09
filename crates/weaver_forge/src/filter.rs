@@ -27,24 +27,14 @@ impl Filter {
         }
     }
 
-    /// Apply the filter to a JSON value and return the result as a JSON value.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Apply the filter to a JSON value with explicit [`JqLimits`].
     pub fn apply(
         &self,
         ctx: &serde_json::Value,
         values: &BTreeMap<String, serde_json::Value>,
+        jq_limits: JqLimits,
     ) -> Result<serde_json::Value, Error> {
-        self.apply_with_limits(ctx, values, JqLimits::default())
-    }
-
-    /// Apply the filter to a JSON value with explicit [`JqLimits`].
-    pub fn apply_with_limits(
-        &self,
-        ctx: &serde_json::Value,
-        values: &BTreeMap<String, serde_json::Value>,
-        limits: JqLimits,
-    ) -> Result<serde_json::Value, Error> {
-        crate::jq::execute_jq_with_limits(ctx, &self.filter_expr, values, limits)
+        crate::jq::execute_jq_with_limits(ctx, &self.filter_expr, values, jq_limits)
     }
 
     /// Apply the filter with additional JQ modules and explicit [`JqLimits`].
@@ -57,7 +47,7 @@ impl Filter {
         limits: JqLimits,
     ) -> Result<serde_json::Value, Error> {
         if modules.is_empty() {
-            self.apply_with_limits(ctx, values, limits)
+            self.apply(ctx, values, limits)
         } else {
             crate::jq::execute_jq_with_modules_and_limits(
                 ctx,
@@ -80,18 +70,20 @@ impl Debug for Filter {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use weaver_common::jq::JqLimits;
 
     #[test]
     fn test_filter() {
+        let limits = JqLimits::default();
         let filter = super::Filter::new("true");
         let result = filter
-            .apply(&serde_json::json!({}), &BTreeMap::new())
+            .apply(&serde_json::json!({}), &BTreeMap::new(), limits)
             .unwrap();
         assert_eq!(result, serde_json::json!(true));
 
         let filter = super::Filter::new(".");
         let result = filter
-            .apply(&serde_json::json!({}), &BTreeMap::new())
+            .apply(&serde_json::json!({}), &BTreeMap::new(), limits)
             .unwrap();
         assert_eq!(result, serde_json::Value::Object(serde_json::Map::new()));
 
@@ -103,6 +95,7 @@ mod tests {
                     "b": 2,
                 }),
                 &BTreeMap::new(),
+                limits,
             )
             .unwrap();
         assert_eq!(
@@ -121,6 +114,7 @@ mod tests {
                     "key2": 2,
                 }),
                 &BTreeMap::new(),
+                limits,
             )
             .unwrap();
         assert_eq!(result, serde_json::json!(1));
@@ -133,6 +127,7 @@ mod tests {
                     "key2": 2,
                 }),
                 &BTreeMap::new(),
+                limits,
             )
             .unwrap();
         assert_eq!(result, serde_json::json!(1));
@@ -150,6 +145,7 @@ mod tests {
                     "key2": 2,
                 }),
                 &vars,
+                limits,
             )
             .unwrap();
         assert_eq!(result, serde_json::json!(1));
@@ -168,13 +164,13 @@ end"#;
         let mut ctx = BTreeMap::new();
         let _ = ctx.insert("incubating".to_owned(), serde_json::Value::Bool(true));
         let filter = super::Filter::new(jq_filter);
-        let result = filter.apply(&input, &ctx).unwrap();
+        let result = filter.apply(&input, &ctx, limits).unwrap();
         assert_eq!(result, input);
 
         // When incubating = false the filter should return an empty array
         let _ = ctx.insert("incubating".to_owned(), serde_json::Value::Bool(false));
         let filter = super::Filter::new(jq_filter);
-        let result = filter.apply(&input, &ctx).unwrap();
+        let result = filter.apply(&input, &ctx, limits).unwrap();
         assert_eq!(result, serde_json::Value::Null);
     }
 }

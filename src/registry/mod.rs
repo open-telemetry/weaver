@@ -443,44 +443,27 @@ pub fn load_config<A: CliOverrides>(
     })
 }
 
-/// Merge the project-level `[template]` settings from `.weaver.toml` and any
-/// CLI `--template-*` overrides into a template package's forge configuration
-/// (loaded from `weaver.yaml`).
+/// Merge the project-level `[template]` settings from `.weaver.toml` into a
+/// template package's forge configuration (loaded from `weaver.yaml`).
+/// The project configuration is additive for JQ modules and merged according
+/// to each setting's existing semantics for acronyms and text maps.
 pub(crate) fn apply_template_config(
     config: &mut weaver_forge::config::WeaverConfig,
     weaver_config: Option<&weaver_config::WeaverConfig>,
-    jq_overrides: weaver_common::jq::JqOverrides,
 ) {
     if let Some(wc) = weaver_config {
         config.merge_acronyms(wc.template.acronyms.clone());
         config.merge_text_maps(wc.template.text_maps.clone());
         config.merge_jq_modules(wc.template.jq_modules.clone());
-        config.apply_jq_overrides(weaver_common::jq::JqOverrides {
-            max_results: wc.template.jq_max_results,
-            max_output_bytes: wc.template.jq_max_output_bytes,
-            max_errors: wc.template.jq_max_errors,
-        });
     }
-    config.apply_jq_overrides(jq_overrides);
 }
 
 /// Manage a semantic convention registry and return the exit code.
-#[cfg_attr(not(test), allow(dead_code))]
+///
+/// The dispatcher in `main.rs` loads `.weaver.toml` (via the global
+/// `--config` flag or cwd discovery), the [`VirtualDirectoryLoader`], and
+/// JQ execution limit overrides; all are threaded into every subcommand here.
 pub fn semconv_registry(
-    command: &RegistryCommand,
-    cfg: Option<&weaver_config::WeaverConfig>,
-    vdir_loader: &VirtualDirectoryLoader,
-) -> CmdResult {
-    semconv_registry_with_jq_overrides(
-        command,
-        cfg,
-        vdir_loader,
-        weaver_common::jq::JqOverrides::default(),
-    )
-}
-
-/// Manage a semantic convention registry with explicit JQ limit overrides.
-pub fn semconv_registry_with_jq_overrides(
     command: &RegistryCommand,
     cfg: Option<&weaver_config::WeaverConfig>,
     vdir_loader: &VirtualDirectoryLoader,

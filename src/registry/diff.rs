@@ -196,7 +196,12 @@ mod tests {
             }),
         };
 
-        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
+        let cmd_result = semconv_registry(
+            &registry_cmd,
+            None,
+            &VirtualDirectoryLoader::new(),
+            weaver_common::jq::JqOverrides::default(),
+        );
         assert_eq!(
             cmd_result
                 .command_result

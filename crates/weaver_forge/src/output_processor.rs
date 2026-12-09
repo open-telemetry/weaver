@@ -15,7 +15,7 @@ use crate::error::Error;
 use crate::file_loader::{EmbeddedFileLoader, FileLoader};
 use crate::jq::JqInput;
 use crate::v2::registry::ForgeResolvedRegistry;
-use crate::{JqOverrides, OutputDirective, TemplateEngine};
+use crate::{JqLimits, JqOverrides, OutputDirective, TemplateEngine};
 
 /// Specifies where output should be written.
 #[derive(Debug, Clone)]
@@ -264,13 +264,32 @@ impl OutputProcessor {
         })?;
         let templates = templates_path.unwrap_or_default();
         let loader = EmbeddedFileLoader::try_new(embedded, templates, format)?;
-        let mut config = WeaverConfig::try_from_loader(&loader)?;
-        config.apply_jq_overrides(jq_overrides);
-        let engine = TemplateEngine::try_new(config, loader, params)?;
+        let config = WeaverConfig::try_from_loader(&loader)?;
+        let mut jq_limits = JqLimits::default();
+        jq_limits.apply_overrides(jq_overrides);
+        let engine = TemplateEngine::try_new(config, loader, params)?.with_jq_limits(jq_limits);
         Ok(OutputKind::Template(Box::new(TemplateOutput {
             engine,
             target: output,
         })))
+    }
+
+    /// Configures explicit [`JqLimits`] on template-backed output processors.
+    #[must_use]
+    pub fn with_jq_limits(mut self, jq_limits: JqLimits) -> Self {
+        if let OutputKind::Template(t) = &mut self.kind {
+            t.engine.jq_limits = jq_limits;
+        }
+        self
+    }
+
+    /// Applies project-level [`JqOverrides`] on top of existing limits on template-backed output processors.
+    #[must_use]
+    pub fn with_jq_overrides(mut self, overrides: JqOverrides) -> Self {
+        if let OutputKind::Template(t) = &mut self.kind {
+            t.engine.jq_limits.apply_overrides(overrides);
+        }
+        self
     }
 
     /// Create an OutputProcessor from an explicit template configuration.
@@ -1182,5 +1201,77 @@ mod tests {
         output
             .generate(&test_data())
             .expect("generate should succeed");
+    }
+
+    #[test]
+    fn test_output_processor_with_jq_limits_and_overrides() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let target_dir = dir.path().join("bounded");
+        fs::create_dir_all(&target_dir).expect("create template dir");
+        fs::write(target_dir.join("out.j2"), "{{ ctx | length }}").expect("write j2");
+
+        let config: WeaverConfig = serde_saphyr::from_str(
+            r#"
+templates:
+  - template: out.j2
+    application_mode: single
+    filter: "range(4)"
+"#,
+        )
+        .expect("parse weaver.yaml");
+
+        let loader =
+            crate::file_loader::FileSystemFileLoader::try_new(dir.path().to_path_buf(), "bounded")
+                .unwrap();
+        let out_limits = OutputProcessor::from_template_config(
+            config.clone(),
+            loader,
+            Params::default(),
+            OutputTarget::Stderr,
+        )
+        .unwrap()
+        .with_jq_limits(JqLimits {
+            max_results: Some(2),
+            ..JqLimits::default()
+        });
+        if let OutputKind::Template(t) = &out_limits.kind {
+            assert_eq!(t.engine.jq_limits.max_results, Some(2));
+        } else {
+            panic!("expected template output kind");
+        }
+
+        let loader =
+            crate::file_loader::FileSystemFileLoader::try_new(dir.path().to_path_buf(), "bounded")
+                .unwrap();
+        let out_overrides = OutputProcessor::from_template_config(
+            config,
+            loader,
+            Params::default(),
+            OutputTarget::Stderr,
+        )
+        .unwrap()
+        .with_jq_overrides(JqOverrides {
+            max_results: Some("unlimited".parse().unwrap()),
+            ..Default::default()
+        });
+        if let OutputKind::Template(t) = &out_overrides.kind {
+            assert_eq!(t.engine.jq_limits.max_results, None);
+        } else {
+            panic!("expected template output kind");
+        }
+
+        // Non-template variants leave `with_jq_limits` / `with_jq_overrides` as no-ops.
+        let mute = OutputProcessor::new(
+            "mute",
+            "test",
+            None,
+            None,
+            OutputTarget::Mute,
+            Params::default(),
+        )
+        .unwrap()
+        .with_jq_limits(JqLimits::unlimited())
+        .with_jq_overrides(JqOverrides::default());
+        assert!(matches!(mute.kind, OutputKind::Mute));
     }
 }

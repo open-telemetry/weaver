@@ -283,7 +283,7 @@ impl JsonSchema for CountLimit {
         json_schema!({
             "oneOf": [
                 { "type": "integer", "minimum": 0 },
-                { "type": "string", "enum": ["unlimited", "none"] }
+                { "type": "string" }
             ]
         })
     }
@@ -665,7 +665,7 @@ mod tests {
             schema_json["oneOf"],
             serde_json::json!([
                 { "type": "integer", "minimum": 0 },
-                { "type": "string", "enum": ["unlimited", "none"] }
+                { "type": "string" }
             ])
         );
     }

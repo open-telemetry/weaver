@@ -2999,4 +2999,64 @@ mod tests {
             .open(&remote_zip)
             .is_err());
     }
+
+    #[test]
+    fn test_archive_file_limit_delegated_traits() {
+        use super::ArchiveFileLimit;
+        use schemars::JsonSchema;
+        use serde::de::IntoDeserializer;
+        use serde::Deserialize;
+
+        let default = ArchiveFileLimit::default();
+        assert_eq!(default.as_count(), Some(super::DEFAULT_MAX_ARCHIVE_FILES));
+        assert_eq!(
+            default.to_string(),
+            super::DEFAULT_MAX_ARCHIVE_FILES.to_string()
+        );
+        assert_eq!(ArchiveFileLimit(None).to_string(), "unlimited");
+
+        assert_eq!(
+            serde_json::to_value(ArchiveFileLimit(Some(42))).unwrap(),
+            serde_json::json!(42)
+        );
+        assert_eq!(
+            serde_json::to_value(ArchiveFileLimit(None)).unwrap(),
+            serde_json::json!("unlimited")
+        );
+
+        assert_eq!(
+            serde_json::from_str::<ArchiveFileLimit>("42").unwrap(),
+            ArchiveFileLimit(Some(42))
+        );
+        assert_eq!(
+            serde_json::from_str::<ArchiveFileLimit>("0").unwrap(),
+            ArchiveFileLimit(None)
+        );
+        assert_eq!(
+            serde_json::from_str::<ArchiveFileLimit>("\"unlimited\"").unwrap(),
+            ArchiveFileLimit(None)
+        );
+        assert_eq!(
+            ArchiveFileLimit::deserialize(7_i64.into_deserializer())
+                .map_err(|e: serde_json::Error| e)
+                .unwrap(),
+            ArchiveFileLimit(Some(7))
+        );
+        assert!(ArchiveFileLimit::deserialize((-1_i64).into_deserializer())
+            .map_err(|e: serde_json::Error| e)
+            .is_err());
+        assert!(serde_json::from_str::<ArchiveFileLimit>("\"bad\"").is_err());
+
+        assert_eq!(ArchiveFileLimit::schema_name(), "ArchiveFileLimit");
+        assert!(ArchiveFileLimit::schema_id().ends_with("::ArchiveFileLimit"));
+        let schema = schemars::schema_for!(ArchiveFileLimit);
+        let value = serde_json::to_value(&schema).unwrap();
+        assert_eq!(
+            value["oneOf"],
+            serde_json::json!([
+                { "type": "integer", "minimum": 0 },
+                { "type": "string" }
+            ])
+        );
+    }
 }

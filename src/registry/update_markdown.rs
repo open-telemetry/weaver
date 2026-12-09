@@ -142,8 +142,9 @@ pub(crate) fn command(
         let loader =
             FileSystemFileLoader::try_new(resolve_templates_root(&templates_dir), &target)?;
         let mut config = WeaverConfig::try_from_loader(&loader)?;
-        crate::registry::apply_template_config(&mut config, cfg, jq_overrides);
+        crate::registry::apply_template_config(&mut config, cfg);
         OutputProcessor::from_template_config(config, loader, params, OutputTarget::Stdout)?
+            .with_jq_overrides(jq_overrides)
     };
     let weaver = WeaverEngine::new(
         &cmd_config.registry,

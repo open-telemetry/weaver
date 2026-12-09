@@ -180,7 +180,7 @@ pub fn run_filter_raw_with_limits<T: Serialize>(
     let filter = Filter::new(filter);
     // TODO - create real filter params
     let filter_params = BTreeMap::new();
-    let filtered_context = filter.apply_with_limits(&context, &filter_params, limits)?;
+    let filtered_context = filter.apply(&context, &filter_params, limits)?;
     Ok(filtered_context)
 }
 
@@ -199,6 +199,10 @@ pub(crate) struct TemplateEngine {
     /// The v2 registry under generation, when the context is one. The
     /// `lookup_entity` Jinja function reads it.
     v2_registry: Option<Arc<ForgeResolvedRegistry>>,
+
+    /// JQ execution bounds enforced for filter evaluation (configured from
+    /// `.weaver.toml` `[template]` and CLI flags, never `weaver.yaml`).
+    jq_limits: JqLimits,
 }
 
 /// Global context for the template engine.
@@ -296,7 +300,15 @@ impl TemplateEngine {
             target_config: config,
             snippet_params: params,
             v2_registry: None,
+            jq_limits: JqLimits::default(),
         })
+    }
+
+    /// Configures the [`JqLimits`] enforced by this engine's filter evaluations.
+    #[must_use]
+    pub(crate) fn with_jq_limits(mut self, jq_limits: JqLimits) -> Self {
+        self.jq_limits = jq_limits;
+        self
     }
 
     /// Gives the engine the v2 registry under generation, so a template can
@@ -339,7 +351,7 @@ impl TemplateEngine {
             &filter_params,
             self.file_loader.root(),
             self.target_config.jq_modules.as_deref().unwrap_or_default(),
-            self.target_config.jq_limits(),
+            self.jq_limits,
         )?;
         engine.add_global("params", Value::from_object(ParamsObject::new(params)));
         let template = engine
@@ -529,7 +541,7 @@ impl TemplateEngine {
             params,
             self.file_loader.root(),
             self.target_config.jq_modules.as_deref().unwrap_or_default(),
-            self.target_config.jq_limits(),
+            self.jq_limits,
         )
     }
 
@@ -2317,8 +2329,13 @@ mod tests {
         fs::create_dir_all(&target_dir).expect("create target dir");
         fs::write(target_dir.join("out.j2"), "{{ ctx | length }}").expect("write template");
 
+        // Extra `jq_max_*` keys inside a template's `weaver.yaml` must parse cleanly
+        // (for backwards compatibility) without altering `TemplateEngine`'s defaults.
         let config: WeaverConfig = serde_saphyr::from_str(
             r#"
+jq_max_results: unlimited
+jq_max_output_bytes: 0
+jq_max_errors: unlimited
 templates:
   - template: out.j2
     application_mode: single
@@ -2327,29 +2344,37 @@ templates:
         )
         .expect("parse weaver.yaml");
 
-        let mut tight_config = config.clone();
-        tight_config.apply_jq_overrides(JqOverrides {
+        let loader =
+            FileSystemFileLoader::try_new(temp_dir.path().to_path_buf(), "test_target").unwrap();
+        let default_engine =
+            TemplateEngine::try_new(config.clone(), loader, Params::default()).unwrap();
+        assert_eq!(default_engine.jq_limits, JqLimits::default());
+
+        let mut tight_limits = JqLimits::default();
+        tight_limits.apply_overrides(JqOverrides {
             max_results: Some("3".parse().unwrap()),
             ..Default::default()
         });
         let loader =
             FileSystemFileLoader::try_new(temp_dir.path().to_path_buf(), "test_target").unwrap();
-        let tight_engine =
-            TemplateEngine::try_new(tight_config, loader, Params::default()).unwrap();
+        let tight_engine = TemplateEngine::try_new(config.clone(), loader, Params::default())
+            .unwrap()
+            .with_jq_limits(tight_limits);
         let err = tight_engine
             .generate_to_string(&serde_json::json!({}))
             .expect_err("tight jq limit should reject 5 values");
         assert!(format!("{err}").contains("maximum allowed result count of 3"));
 
-        let mut unlimited_config = config;
-        unlimited_config.apply_jq_overrides(JqOverrides {
+        let mut unlimited_limits = JqLimits::default();
+        unlimited_limits.apply_overrides(JqOverrides {
             max_results: Some("unlimited".parse().unwrap()),
             ..Default::default()
         });
         let loader =
             FileSystemFileLoader::try_new(temp_dir.path().to_path_buf(), "test_target").unwrap();
-        let unlimited_engine =
-            TemplateEngine::try_new(unlimited_config, loader, Params::default()).unwrap();
+        let unlimited_engine = TemplateEngine::try_new(config, loader, Params::default())
+            .unwrap()
+            .with_jq_limits(unlimited_limits);
         let rendered = unlimited_engine
             .generate_to_string(&serde_json::json!({}))
             .expect("unlimited jq limit should succeed");
