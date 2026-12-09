@@ -446,6 +446,18 @@
           ],
           "default": null
         },
+        "max_yaml_file_size": {
+          "description": "Maximum size in bytes accepted when reading a single semantic convention YAML file.\nAccepts non-negative integers, byte-size strings (e.g. `\"64MiB\"`, `\"128MiB\"`),\nor `\"unlimited\"` / `0` to disable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ByteSizeLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "path": {
           "description": "Local folder, Git repo URL, or Git archive URL.",
           "type": [

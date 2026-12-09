@@ -11,7 +11,7 @@ use crate::v2::manifest::{
     DefinitionRegistryManifest as V2DefinitionRegistryManifest, Dependency,
     RegistryManifest as V2RegistryManifest,
 };
-use crate::Error;
+use crate::{Error, DEFAULT_MAX_YAML_FILE_BYTES};
 use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_common::{get_path_type, log_info, PathType};
 
@@ -63,12 +63,23 @@ impl VersionedManifest {
         manifest_path: &ManifestPath,
         nfes: &mut Vec<Error>,
     ) -> Result<Self, Error> {
+        Self::try_from_file_with_limit(manifest_path, nfes, Some(DEFAULT_MAX_YAML_FILE_BYTES))
+    }
+
+    /// Attempts to load a registry manifest from a [`ManifestPath`] with an optional YAML byte size limit (`None` disables the limit).
+    pub fn try_from_file_with_limit(
+        manifest_path: &ManifestPath,
+        nfes: &mut Vec<Error>,
+        max_bytes: Option<u64>,
+    ) -> Result<Self, Error> {
         match manifest_path {
             ManifestPath::LegacyPath(path) => {
-                V1RegistryManifest::try_from_file(path, nfes).map(VersionedManifest::V1)
+                V1RegistryManifest::try_from_file_with_limit(path, nfes, max_bytes)
+                    .map(VersionedManifest::V1)
             }
             ManifestPath::RegistryPath(path) => {
-                V2RegistryManifest::try_from_file(path, nfes).map(VersionedManifest::V2)
+                V2RegistryManifest::try_from_file_with_limit(path, nfes, max_bytes)
+                    .map(VersionedManifest::V2)
             }
             ManifestPath::None(path) => Err(Error::RegistryManifestNotFound { path: path.clone() }),
         }
@@ -245,6 +256,21 @@ impl RegistryRepo {
         nfes: &mut Vec<Error>,
         loader: &VirtualDirectoryLoader,
     ) -> Result<Self, Error> {
+        Self::try_new_dependency_with_loader_and_limit(
+            dependency,
+            nfes,
+            loader,
+            Some(DEFAULT_MAX_YAML_FILE_BYTES),
+        )
+    }
+
+    /// Build a `RegistryRepo` from a `Dependency` using the given [`VirtualDirectoryLoader`] and optional manifest YAML byte size limit (`None` disables the limit).
+    pub fn try_new_dependency_with_loader_and_limit(
+        dependency: &Dependency,
+        nfes: &mut Vec<Error>,
+        loader: &VirtualDirectoryLoader,
+        max_yaml_file_size: Option<u64>,
+    ) -> Result<Self, Error> {
         let path = dependency.registry_path.clone().unwrap_or_else(|| {
             // If no registry path is provided, we assume it's the same schema_url.
             VirtualDirectoryPath::RemoteArchive {
@@ -252,7 +278,13 @@ impl RegistryRepo {
                 sub_folder: None,
             }
         });
-        Self::try_new_with_loader(Some(dependency.schema_url.clone()), &path, nfes, loader)
+        Self::try_new_with_loader_and_limit(
+            Some(dependency.schema_url.clone()),
+            &path,
+            nfes,
+            loader,
+            max_yaml_file_size,
+        )
     }
 
     /// Build a `RegistryRepo` at `registry_path` with default loader settings.
@@ -278,6 +310,23 @@ impl RegistryRepo {
         nfes: &mut Vec<Error>,
         loader: &VirtualDirectoryLoader,
     ) -> Result<Self, Error> {
+        Self::try_new_with_loader_and_limit(
+            schema_url,
+            registry_path,
+            nfes,
+            loader,
+            Some(DEFAULT_MAX_YAML_FILE_BYTES),
+        )
+    }
+
+    /// Build a `RegistryRepo` at `registry_path` using the given [`VirtualDirectoryLoader`] and optional manifest YAML byte size limit (`None` disables the limit).
+    pub fn try_new_with_loader_and_limit(
+        schema_url: Option<SchemaUrl>,
+        registry_path: &VirtualDirectoryPath,
+        nfes: &mut Vec<Error>,
+        loader: &VirtualDirectoryLoader,
+        max_yaml_file_size: Option<u64>,
+    ) -> Result<Self, Error> {
         let registry = loader
             .open(registry_path)
             .map_err(Error::VirtualDirectoryError)?;
@@ -285,7 +334,11 @@ impl RegistryRepo {
         let manifest_path = ManifestPath::find(registry.path());
         let (manifest, schema_url, manifest_path_buf) = match manifest_path {
             ManifestPath::LegacyPath(ref path) | ManifestPath::RegistryPath(ref path) => {
-                let manifest = VersionedManifest::try_from_file(&manifest_path, nfes)?;
+                let manifest = VersionedManifest::try_from_file_with_limit(
+                    &manifest_path,
+                    nfes,
+                    max_yaml_file_size,
+                )?;
                 let schema_url = manifest.schema_url().clone();
                 (Some(manifest), schema_url, Some(path.clone()))
             }
@@ -762,6 +815,36 @@ mod tests {
             &archive_path,
             &mut vec![],
             &unlimited_loader
+        )
+        .is_ok());
+
+        // Verify manifest YAML size limit through RegistryRepo.
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let manifest_path = tmp_dir.path().join("manifest.yaml");
+        std::fs::write(
+            &manifest_path,
+            "file_format: \"definition_manifest/2.0\"\nschema_url: \"https://example.com/schemas/1.0.0\"\n",
+        )
+        .unwrap();
+        let vdir_path = VirtualDirectoryPath::LocalFolder {
+            path: tmp_dir.path().to_string_lossy().into_owned(),
+        };
+        assert!(matches!(
+            RegistryRepo::try_new_with_loader_and_limit(
+                None,
+                &vdir_path,
+                &mut vec![],
+                &VirtualDirectoryLoader::new(),
+                Some(16),
+            ),
+            Err(Error::InvalidRegistryManifest { .. })
+        ));
+        assert!(RegistryRepo::try_new_with_loader_and_limit(
+            None,
+            &vdir_path,
+            &mut vec![],
+            &VirtualDirectoryLoader::new(),
+            None,
         )
         .is_ok());
     }

@@ -83,8 +83,13 @@ impl<'a> WeaverEngine<'a> {
     ) -> Result<Resolved, Error> {
         let registry_path = &self.registry_config.registry;
         let mut nfes = vec![];
-        let main_registry_repo =
-            RegistryRepo::try_new_with_loader(None, registry_path, &mut nfes, self.vdir_loader)?;
+        let main_registry_repo = RegistryRepo::try_new_with_loader_and_limit(
+            None,
+            registry_path,
+            &mut nfes,
+            self.vdir_loader,
+            self.registry_config.max_yaml_file_size.as_bytes(),
+        )?;
         diag_msgs.extend_from_vec(nfes.into_iter().map(DiagnosticMessage::new).collect());
 
         self.load_and_resolve_repo(main_registry_repo, diag_msgs)
@@ -102,6 +107,7 @@ impl<'a> WeaverEngine<'a> {
         let config = WeaverResolverConfig::default()
             .with_follow_symlinks(self.registry_config.follow_symlinks)
             .with_include_unreferenced(self.registry_config.include_unreferenced)
+            .with_max_yaml_file_size(self.registry_config.max_yaml_file_size.as_bytes())
             .with_vdir_loader(self.vdir_loader.clone())
             .with_schema_url_overrides(self.resolve_config.schema_url_overrides.clone())
             .with_max_dependency_warnings(self.registry_config.max_dependency_warnings)
@@ -1007,5 +1013,59 @@ dependencies:
             v2.template_schema().dependencies.contains_key(&dep_url),
             "published V2 root should load its dependencies into ForgeResolvedRegistry"
         );
+    }
+
+    #[test]
+    fn test_weaver_engine_configurable_max_yaml_file_size() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let reg_dir = dir.path().join("registry");
+        std::fs::create_dir_all(&reg_dir).expect("create reg dir");
+        std::fs::write(
+            reg_dir.join("manifest.yaml"),
+            "file_format: definition_manifest/2.0\nschema_url: https://example.com/schemas/1.0.0\ndescription: test\n",
+        )
+        .expect("write manifest");
+        std::fs::write(
+            reg_dir.join("model.yaml"),
+            "file_format: definition/2\nattributes:\n  - key: test.attr\n    type: string\n    stability: stable\n    brief: A test attribute.\n    examples: [\"x\"]\n",
+        )
+        .expect("write model");
+
+        let tight_registry = EffectiveRegistryConfig {
+            registry: VirtualDirectoryPath::LocalFolder {
+                path: reg_dir.display().to_string(),
+            },
+            v2: true,
+            max_yaml_file_size: weaver_common::vdir::ByteSizeLimit(Some(16)),
+            ..Default::default()
+        };
+        let policy_config = EffectivePolicyConfig::skip_all();
+        let resolve_config = EffectiveResolveConfig::default();
+        let loader = VirtualDirectoryLoader::default();
+        let mut diag_msgs = DiagnosticMessages::empty();
+
+        let tight_err =
+            WeaverEngine::new(&tight_registry, &policy_config, &resolve_config, &loader)
+                .load_and_resolve_main(&mut diag_msgs)
+                .err()
+                .expect("tight max_yaml_file_size should fail");
+        assert!(
+            tight_err.to_string().contains("--max-yaml-file-size"),
+            "error: {tight_err}"
+        );
+
+        let unlimited_registry = EffectiveRegistryConfig {
+            max_yaml_file_size: weaver_common::vdir::ByteSizeLimit(None),
+            ..tight_registry
+        };
+        let resolved = WeaverEngine::new(
+            &unlimited_registry,
+            &policy_config,
+            &resolve_config,
+            &loader,
+        )
+        .load_and_resolve_main(&mut diag_msgs)
+        .expect("unlimited max_yaml_file_size should resolve");
+        assert!(matches!(resolved, Resolved::V2(_)));
     }
 }

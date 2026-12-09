@@ -46,6 +46,10 @@ pub struct RegistryConfig {
     pub include_unreferenced: Option<bool>,
     /// Use version 2 of the schema.
     pub v2: Option<bool>,
+    /// Maximum size in bytes accepted when reading a single semantic convention YAML file.
+    /// Accepts non-negative integers, byte-size strings (e.g. `"64MiB"`, `"128MiB"`),
+    /// or `"unlimited"` / `0` to disable.
+    pub max_yaml_file_size: Option<ByteSizeLimit>,
     /// Maximum number of warnings propagated across dependency loading.
     /// Accepts a positive integer or `"unlimited"` / `"none"` / `0` to disable.
     /// Defaults to `10000`.
@@ -260,6 +264,31 @@ max_archive_files = "unlimited"
             int_cfg.vdir.max_archive_files.map(|l| l.as_count()),
             Some(None)
         );
+    }
+
+    #[test]
+    fn test_parse_registry_max_yaml_file_size_config() {
+        let sized: WeaverConfig = toml::from_str(
+            r#"
+[registry]
+max_yaml_file_size = "128MiB"
+"#,
+        )
+        .expect("valid max_yaml_file_size");
+        assert_eq!(
+            sized.registry.max_yaml_file_size.and_then(|l| l.as_bytes()),
+            Some(128 * 1024 * 1024)
+        );
+
+        for raw in ["\"unlimited\"", "\"none\"", "0"] {
+            let cfg: WeaverConfig =
+                toml::from_str(&format!("[registry]\nmax_yaml_file_size = {raw}\n"))
+                    .expect("valid unlimited max_yaml_file_size");
+            assert_eq!(
+                cfg.registry.max_yaml_file_size.map(|l| l.as_bytes()),
+                Some(None)
+            );
+        }
     }
 
     #[test]
