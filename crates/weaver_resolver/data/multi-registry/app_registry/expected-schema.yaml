@@ -3,7 +3,8 @@ schema_url: https://app.com/schemas/0.1.0
 attribute_catalog:
 - key: app.name
   type: string
-  examples: MyApp
+  examples:
+  - MyApp
   brief: Name of the application.
   stability: stable
 - key: auction.name
@@ -17,7 +18,8 @@ attribute_catalog:
     source: 0
 - key: error.type
   type: string
-  examples: Ex
+  examples:
+  - Ex
   brief: The error type.
   stability: stable
   provenance:

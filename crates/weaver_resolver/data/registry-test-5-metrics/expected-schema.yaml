@@ -3,7 +3,8 @@ schema_url: https://default/0.1.0
 attribute_catalog:
 - key: faas.invoked_name
   type: string
-  examples: my-function
+  examples:
+  - my-function
   brief: |
     The name of the invoked function.
   note: |
@@ -39,7 +40,8 @@ attribute_catalog:
   stability: stable
 - key: faas.invoked_region
   type: string
-  examples: eu-central-1
+  examples:
+  - eu-central-1
   brief: |
     The cloud region of the invoked function.
   note: |

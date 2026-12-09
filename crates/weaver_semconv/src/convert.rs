@@ -136,11 +136,6 @@ pub fn v2_attribute_type_to_v1(t: V2AttributeType) -> V1AttributeType {
 #[must_use]
 pub fn v2_examples_to_v1(e: V2Examples) -> V1Examples {
     match e {
-        V2Examples::Bool(b) => V1Examples::Bool(b),
-        V2Examples::Int(i) => V1Examples::Int(i),
-        V2Examples::Double(d) => V1Examples::Double(d),
-        V2Examples::String(s) => V1Examples::String(s),
-        V2Examples::Any(a) => V1Examples::Any(v2_value_to_v1(a)),
         V2Examples::Ints(ints) => V1Examples::Ints(ints),
         V2Examples::Doubles(d) => V1Examples::Doubles(d),
         V2Examples::Bools(b) => V1Examples::Bools(b),
@@ -1198,15 +1193,15 @@ pub fn v1_attribute_type_to_v2(t: V1AttributeType) -> V2AttributeType {
     }
 }
 
-/// Converts V1 examples to V2 examples.
+/// Converts V1 examples to V2 examples, normalizing scalar examples into single-element arrays.
 #[must_use]
 pub fn v1_examples_to_v2(e: V1Examples) -> V2Examples {
     match e {
-        V1Examples::Bool(b) => V2Examples::Bool(b),
-        V1Examples::Int(i) => V2Examples::Int(i),
-        V1Examples::Double(d) => V2Examples::Double(d),
-        V1Examples::String(s) => V2Examples::String(s),
-        V1Examples::Any(a) => V2Examples::Any(v1_value_to_v2(a)),
+        V1Examples::Bool(b) => V2Examples::Bools(vec![b]),
+        V1Examples::Int(i) => V2Examples::Ints(vec![i]),
+        V1Examples::Double(d) => V2Examples::Doubles(vec![d]),
+        V1Examples::String(s) => V2Examples::Strings(vec![s]),
+        V1Examples::Any(a) => V2Examples::Anys(vec![v1_value_to_v2(a)]),
         V1Examples::Ints(ints) => V2Examples::Ints(ints),
         V1Examples::Doubles(d) => V2Examples::Doubles(d),
         V1Examples::Bools(b) => V2Examples::Bools(b),
@@ -1641,20 +1636,6 @@ mod tests {
     #[test]
     fn test_examples_conversions() {
         let examples_cases = [
-            (V2Examples::Bool(true), V1Examples::Bool(true)),
-            (V2Examples::Int(42), V1Examples::Int(42)),
-            (
-                V2Examples::Double(2.5.into()),
-                V1Examples::Double(2.5.into()),
-            ),
-            (
-                V2Examples::String("example".to_owned()),
-                V1Examples::String("example".to_owned()),
-            ),
-            (
-                V2Examples::Any(V2ValueSpec::Int(10)),
-                V1Examples::Any(V1ValueSpec::Int(10)),
-            ),
             (
                 V2Examples::Ints(vec![1, 2, 3]),
                 V1Examples::Ints(vec![1, 2, 3]),
@@ -1703,6 +1684,28 @@ mod tests {
             assert_eq!(v2_examples_to_v1(v2.clone()), v1.clone());
             assert_eq!(v1_examples_to_v2(v1.clone()), v2.clone());
         }
+
+        // V1 scalar examples normalize to single-element V2 arrays.
+        assert_eq!(
+            v1_examples_to_v2(V1Examples::Bool(true)),
+            V2Examples::Bools(vec![true])
+        );
+        assert_eq!(
+            v1_examples_to_v2(V1Examples::Int(42)),
+            V2Examples::Ints(vec![42])
+        );
+        assert_eq!(
+            v1_examples_to_v2(V1Examples::Double(2.5.into())),
+            V2Examples::Doubles(vec![2.5.into()])
+        );
+        assert_eq!(
+            v1_examples_to_v2(V1Examples::String("example".to_owned())),
+            V2Examples::Strings(vec!["example".to_owned()])
+        );
+        assert_eq!(
+            v1_examples_to_v2(V1Examples::Any(V1ValueSpec::Int(10))),
+            V2Examples::Anys(vec![V2ValueSpec::Int(10)])
+        );
     }
 
     #[test]
@@ -1808,7 +1811,7 @@ mod tests {
         let attr_def = AttributeDef {
             key: "http.status_code".to_owned(),
             r#type: V2AttributeType::PrimitiveOrArray(V2PrimitiveOrArrayTypeSpec::Int),
-            examples: Some(V2Examples::Int(200)),
+            examples: Some(V2Examples::Ints(vec![200])),
             common: CommonFields {
                 brief: "HTTP response status code".to_owned(),
                 note: Some("Note text".to_owned()),
@@ -1839,7 +1842,7 @@ mod tests {
                     V1AttributeType::PrimitiveOrArray(V1PrimitiveOrArrayTypeSpec::Int)
                 );
                 assert_eq!(brief, Some("HTTP response status code".to_owned()));
-                assert_eq!(examples, Some(V1Examples::Int(200)));
+                assert_eq!(examples, Some(V1Examples::Ints(vec![200])));
                 assert_eq!(stability, Some(V1Stability::Stable));
                 assert!(deprecated.is_some());
                 assert_eq!(ans, Some(annotations.clone()));
@@ -1850,7 +1853,7 @@ mod tests {
         let attr_ref = AttributeRef {
             r#ref: "http.status_code".to_owned(),
             brief: Some("Override brief".to_owned()),
-            examples: Some(V2Examples::Int(404)),
+            examples: Some(V2Examples::Ints(vec![404])),
             requirement_level: Some(V2RequirementLevel::Basic(
                 V2BasicRequirementLevelSpec::Required,
             )),
@@ -1872,7 +1875,7 @@ mod tests {
             } => {
                 assert_eq!(r#ref, "http.status_code");
                 assert_eq!(brief, Some("Override brief".to_owned()));
-                assert_eq!(examples, Some(V1Examples::Int(404)));
+                assert_eq!(examples, Some(V1Examples::Ints(vec![404])));
                 assert_eq!(
                     requirement_level,
                     Some(V1RequirementLevel::Basic(
@@ -2344,7 +2347,7 @@ stability: stable
             attributes: vec![AttributeDef {
                 key: "http.method".to_owned(),
                 r#type: V2AttributeType::PrimitiveOrArray(V2PrimitiveOrArrayTypeSpec::String),
-                examples: Some(V2Examples::String("GET".to_owned())),
+                examples: Some(V2Examples::Strings(vec!["GET".to_owned()])),
                 common: CommonFields {
                     brief: "HTTP method".to_owned(),
                     note: None,
