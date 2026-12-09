@@ -106,6 +106,7 @@ The process exits with a code of 0 if the registry validation is successful.
   Possible values: `true`, `false`
 
 * `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `--baseline-registry <BASELINE_REGISTRY>` — Parameters to specify the baseline semantic convention registry
 * `-p`, `--policy <POLICIES>` — Optional list of policy files or directories to check against the files of the semantic convention registry.  If a directory is provided all `.rego` files in the directory will be loaded
 * `--skip-policies <SKIP_POLICIES>` — Skip the policy checks. A bare `--skip-policies` means `true`; use the `=` form (e.g. `--skip-policies=false`) to override a `.weaver.toml` value from the CLI. [default: false]
@@ -163,6 +164,7 @@ The process exits with a code of 0 if the generation is successful.
   Possible values: `true`, `false`
 
 * `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `-p`, `--policy <POLICIES>` — Optional list of policy files or directories to check against the files of the semantic convention registry.  If a directory is provided all `.rego` files in the directory will be loaded
 * `--skip-policies <SKIP_POLICIES>` — Skip the policy checks. A bare `--skip-policies` means `true`; use the `=` form (e.g. `--skip-policies=false`) to override a `.weaver.toml` value from the CLI. [default: false]
 
@@ -208,6 +210,7 @@ Please use 'weaver registry generate' or 'weaver registry package' instead.
   Possible values: `true`, `false`
 
 * `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `--lineage` — Flag to indicate if lineage information should be included in the resolved schema (not yet implemented)
 
   Default value: `false`
@@ -260,6 +263,7 @@ DEPRECATED - Searches a registry. This command is deprecated and will be removed
   Possible values: `true`, `false`
 
 * `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `--lineage` — Flag to indicate if lineage information should be included in the resolved schema (not yet implemented)
 
   Default value: `false`
@@ -294,6 +298,7 @@ Calculate a set of general statistics on a semantic convention registry
   Possible values: `true`, `false`
 
 * `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `--format <FORMAT>` — Output format for the stats. Predefined formats are: text, json, yaml, jsonl, mute. [default: text]
 * `--templates <TEMPLATES>` — Path to the directory where the stats templates are located. [default: stats_templates]
 * `-o`, `--output <OUTPUT>` — Path to the directory where the generated artifacts will be saved. If not specified, the stats are printed to stdout
@@ -332,6 +337,7 @@ Update markdown files that contain markers indicating the templates used to upda
   Possible values: `true`, `false`
 
 * `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `--dry-run <DRY_RUN>` — Whether or not to run updates in dry-run mode. A bare `--dry-run` means `true`; when passing an explicit value, the `=` form is required (e.g. `--dry-run=false`). [default: false]
 
   Possible values: `true`, `false`
@@ -425,6 +431,7 @@ This diff can then be rendered in multiple formats:
   Possible values: `true`, `false`
 
 * `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `--baseline-registry <BASELINE_REGISTRY>` — Parameters to specify the baseline semantic convention registry
 * `--format <FORMAT>` — Format used to render the schema changes. Predefined formats are: ansi, json, and markdown. [default: ansi]
 * `--templates <TEMPLATES>` — Path to the directory where the schema changes templates are located. [default: diff_templates]
@@ -462,6 +469,7 @@ This uses the standard OpenTelemetry SDK, defaulting to OTLP gRPC on localhost:4
   Possible values: `true`, `false`
 
 * `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `-p`, `--policy <POLICIES>` — Optional list of policy files or directories to check against the files of the semantic convention registry.  If a directory is provided all `.rego` files in the directory will be loaded
 * `--skip-policies <SKIP_POLICIES>` — Skip the policy checks. A bare `--skip-policies` means `true`; use the `=` form (e.g. `--skip-policies=false`) to override a `.weaver.toml` value from the CLI. [default: false]
 
@@ -510,6 +518,7 @@ Includes: Flexible input ingestion, configurable assessment, and template-based 
   Possible values: `true`, `false`
 
 * `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `-p`, `--policy <POLICIES>` — Optional list of policy files or directories to check against the files of the semantic convention registry.  If a directory is provided all `.rego` files in the directory will be loaded
 * `--skip-policies <SKIP_POLICIES>` — Skip the policy checks. A bare `--skip-policies` means `true`; use the `=` form (e.g. `--skip-policies=false`) to override a `.weaver.toml` value from the CLI. [default: false]
 
@@ -595,6 +604,7 @@ The server communicates over stdio using JSON-RPC.
   Possible values: `true`, `false`
 
 * `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]
 * `--diagnostic-template <DIAGNOSTIC_TEMPLATE>` — Path to the directory where the diagnostic templates are located. [default: diagnostic_templates]
 * `--diagnostic-stdout <DIAGNOSTIC_STDOUT>` — Send the output to stdout instead of stderr. [default: false]
@@ -652,6 +662,7 @@ Packages a semantic convention registry into a self-contained artifact.
   Possible values: `true`, `false`
 
 * `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `-o`, `--output <OUTPUT>` — Path to the directory where the package will be written. [default: output]
 * `--resolved-registry-uri <RESOLVED_REGISTRY_URI>` — URI where the resolved registry artifact will eventually be published. This value is embedded in the publication manifest as `resolved_registry_uri`
 * `-p`, `--policy <POLICIES>` — Optional list of policy files or directories to check against the files of the semantic convention registry.  If a directory is provided all `.rego` files in the directory will be loaded
@@ -748,6 +759,7 @@ Start the API server (Experimental)
   Possible values: `true`, `false`
 
 * `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `-p`, `--policy <POLICIES>` — Optional list of policy files or directories to check against the files of the semantic convention registry.  If a directory is provided all `.rego` files in the directory will be loaded
 * `--skip-policies <SKIP_POLICIES>` — Skip the policy checks. A bare `--skip-policies` means `true`; use the `=` form (e.g. `--skip-policies=false`) to override a `.weaver.toml` value from the CLI. [default: false]
 

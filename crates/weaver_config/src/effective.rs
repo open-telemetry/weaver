@@ -12,7 +12,10 @@ use weaver_common::DurationLimit;
 use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES;
 
-use crate::registry::{DiagnosticsConfig, PolicyConfig, PolicyFindingFilter, RegistryConfig};
+use crate::registry::{
+    DiagnosticsConfig, PolicyConfig, PolicyFindingFilter, RegistryConfig,
+    DEFAULT_MAX_DEPENDENCY_WARNINGS,
+};
 use crate::resolve::ResolveConfig;
 
 /// Default registry URL used when no registry is specified.
@@ -40,6 +43,8 @@ pub struct EffectiveRegistryConfig {
     pub v2: bool,
     /// Maximum size in bytes accepted when reading a single semantic convention YAML file (`None` disables the limit).
     pub max_yaml_file_size: ByteSizeLimit,
+    /// Maximum number of warnings propagated across dependency loading (`None` = unlimited).
+    pub max_dependency_warnings: Option<usize>,
 }
 
 impl Default for EffectiveRegistryConfig {
@@ -52,6 +57,7 @@ impl Default for EffectiveRegistryConfig {
             include_unreferenced: false,
             v2: false,
             max_yaml_file_size: ByteSizeLimit(Some(DEFAULT_MAX_YAML_FILE_BYTES)),
+            max_dependency_warnings: Some(DEFAULT_MAX_DEPENDENCY_WARNINGS),
         }
     }
 }
@@ -75,6 +81,9 @@ impl EffectiveRegistryConfig {
         }
         if let Some(limit) = cfg.max_yaml_file_size {
             self.max_yaml_file_size = limit;
+        }
+        if let Some(limit) = cfg.max_dependency_warnings {
+            self.max_dependency_warnings = limit.as_count();
         }
     }
 }
@@ -166,7 +175,7 @@ impl EffectiveDiagnosticConfig {
 
 /// Effective resolution settings — every field has a concrete value.
 ///
-/// Built by layering: defaults → `.weaver.toml`.
+/// Built by layering: defaults → `.weaver.toml` → CLI overrides.
 #[derive(Debug, Clone, Default)]
 pub struct EffectiveResolveConfig {
     /// Explicit overrides mapping a requested SchemaUrl to an alternative VirtualDirectoryPath.
@@ -249,6 +258,10 @@ mod tests {
         assert!(!cfg.follow_symlinks);
         assert!(!cfg.include_unreferenced);
         assert!(!cfg.v2);
+        assert_eq!(
+            cfg.max_dependency_warnings,
+            Some(DEFAULT_MAX_DEPENDENCY_WARNINGS)
+        );
         // Verify the default registry URL parses correctly (smoke-check).
         assert!(
             format!("{cfg:?}").contains("GitRepo"),
@@ -264,11 +277,13 @@ mod tests {
             follow_symlinks: Some(true),
             include_unreferenced: Some(true),
             v2: Some(true),
+            max_dependency_warnings: Some("unlimited".parse().unwrap()),
             ..Default::default()
         });
         assert!(cfg.follow_symlinks);
         assert!(cfg.include_unreferenced);
         assert!(cfg.v2);
+        assert_eq!(cfg.max_dependency_warnings, None);
     }
 
     #[test]

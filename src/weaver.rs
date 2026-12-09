@@ -110,6 +110,7 @@ impl<'a> WeaverEngine<'a> {
             .with_max_yaml_file_size(self.registry_config.max_yaml_file_size.as_bytes())
             .with_vdir_loader(self.vdir_loader.clone())
             .with_schema_url_overrides(self.resolve_config.schema_url_overrides.clone())
+            .with_max_dependency_warnings(self.registry_config.max_dependency_warnings)
             .with_target(if self.registry_config.v2 {
                 ResolutionTarget::V2
             } else {
@@ -768,8 +769,6 @@ mod tests {
                 path: registry_dir.to_owned(),
             },
             v2: true,
-            follow_symlinks: false,
-            include_unreferenced: false,
             ..Default::default()
         };
         let policy_config = EffectivePolicyConfig {
@@ -851,8 +850,6 @@ mod tests {
                 path: "tests/v2_forge_dep/root".to_owned(),
             },
             v2: true,
-            follow_symlinks: false,
-            include_unreferenced: false,
             ..Default::default()
         };
         let policy_config = EffectivePolicyConfig::skip_all();
@@ -898,8 +895,6 @@ mod tests {
                 path: "tests/v2_forge_dep/root".to_owned(),
             },
             v2: true,
-            follow_symlinks: false,
-            include_unreferenced: false,
             ..Default::default()
         };
         let policy_config = EffectivePolicyConfig::skip_all();
@@ -927,8 +922,6 @@ mod tests {
                 path: "tests/v2_forge_dep/root".to_owned(),
             },
             v2: false,
-            follow_symlinks: false,
-            include_unreferenced: false,
             ..Default::default()
         };
         let policy_config = EffectivePolicyConfig::skip_all();
@@ -993,8 +986,6 @@ dependencies:
                 path: dir.path().display().to_string(),
             },
             v2: true,
-            follow_symlinks: false,
-            include_unreferenced: false,
             ..Default::default()
         };
         let policy_config = EffectivePolicyConfig::skip_all();

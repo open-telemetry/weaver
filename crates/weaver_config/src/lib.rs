@@ -33,11 +33,12 @@ pub use live_check::{
 pub use overrides::{CliOverrides, CommandConfig, FieldMapping};
 pub use registry::{
     DiagnosticsConfig, PolicyConfig, PolicyFindingFilter, RegistryConfig, VdirConfig,
+    DEFAULT_MAX_DEPENDENCY_WARNINGS,
 };
 pub use resolve::ResolveConfig;
 pub use template::TemplateConfig;
 pub use weaver_common::http_auth::TokenSource;
-pub use weaver_common::DurationLimit;
+pub use weaver_common::{CountLimit, DurationLimit};
 // Re-export the WeaverCommand derive macro and the weaver_command attribute
 // macro so command files only need `use weaver_config::{WeaverCommand, weaver_command}`.
 pub use weaver_macros::weaver_command;
