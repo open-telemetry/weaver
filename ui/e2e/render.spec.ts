@@ -83,10 +83,10 @@ test.describe('registry crawl', () => {
 })
 
 test.describe('attribute rendering', () => {
-  test('a single scalar example renders as a list item', async ({ page }) => {
+  test('a single example renders as a list item', async ({ page }) => {
     await page.goto('/attribute/render.attr.string_single_example')
     await expect(page.getByRole('heading', { name: 'Examples' })).toBeVisible()
-    await expect(page.getByText('a single scalar string example')).toBeVisible()
+    await expect(page.getByText('a single string example')).toBeVisible()
     await expect(page.getByText('No examples available.')).toHaveCount(0)
   })
 

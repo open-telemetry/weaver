@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- 💥 BREAKING CHANGE 💥 v2: `examples` must be an array in v2 definitions, resolved schemas, and materialized schemas; v1 scalar examples normalize to single-element arrays on conversion.
 - Memoize dependency DAG loading and cap propagated dependency warnings (default `10000`). Configure with `--max-dependency-warnings` or `[registry].max_dependency_warnings`; use `unlimited` or `0` to disable.
 - Enforce a configurable execution time limit on Rego policy evaluation (default `30s`). Configure with `--policy-timeout` or `[policy].timeout`; use `unlimited`, `none`, or `0` to disable.
 - Fix the Prometheus name filters keeping a non-ASCII letter that comes before the first character they replace. Names holding a non-ASCII letter now sanitize each such character to `_` (`naïve.x` gives `na_ve_x`, was `naïve_x`). Fixes [#1893](https://github.com/open-telemetry/weaver/issues/1893) - ([#1894](https://github.com/open-telemetry/weaver/pull/1894) by @chrikrah)

@@ -288,27 +288,16 @@ impl Display for AttributeType {
 #[serde(rename_all = "snake_case")]
 #[serde(untagged)]
 pub enum Examples {
-    /// A boolean example.
-    Bool(bool),
-    /// A integer example.
-    Int(i64),
-    /// A double example.
-    #[cfg_attr(feature = "openapi", schema(value_type = f64))]
-    Double(OrderedF64),
-    /// A string example.
-    String(String),
-    /// A any example.
-    Any(ValueSpec),
-    /// A array of integers example.
+    /// An array of integers example.
     Ints(Vec<i64>),
-    /// A array of doubles example.
+    /// An array of doubles example.
     #[cfg_attr(feature = "openapi", schema(value_type = Vec<f64>))]
     Doubles(Vec<OrderedF64>),
-    /// A array of bools example.
+    /// An array of bools example.
     Bools(Vec<bool>),
-    /// A array of strings example.
+    /// An array of strings example.
     Strings(Vec<String>),
-    /// A array of anys example.
+    /// An array of anys example.
     Anys(Vec<ValueSpec>),
     /// List of arrays of integers example.
     ListOfInts(Vec<Vec<i64>>),
@@ -322,13 +311,7 @@ pub enum Examples {
 }
 
 impl Examples {
-    /// Creates an example from a f64.
-    #[must_use]
-    pub fn from_f64(value: f64) -> Self {
-        Examples::Double(OrderedF64(value))
-    }
-
-    /// Creates an example from several f64.
+    /// Creates examples from several f64 values.
     #[must_use]
     pub fn from_f64s(values: Vec<f64>) -> Self {
         Examples::Doubles(values.into_iter().map(OrderedF64).collect())
@@ -420,11 +403,9 @@ pub struct AttributeRef {
     /// Refines the brief description of the attribute.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brief: Option<String>,
-    /// Refined sequence of example values for the attribute or single example
-    /// value. They are required only for string and string array
-    /// attributes. Example values must be of the same type of the
-    /// attribute. If only a single example is provided, it can directly
-    /// be reported without encapsulating it into a sequence/dictionary.
+    /// Refined sequence of example values for the attribute. They are required
+    /// only for string and string array attributes. Example values must be of
+    /// the same type as the attribute.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub examples: Option<Examples>,
     /// Refines the attribute requirement level. Can be "required",
@@ -454,11 +435,9 @@ pub struct AttributeDef {
     /// Either a string literal denoting the type as a primitive or an
     /// array type, a template type or an enum definition.
     pub r#type: AttributeType,
-    /// Sequence of example values for the attribute or single example
-    /// value. They are required only for string and string array
-    /// attributes. Example values must be of the same type of the
-    /// attribute. If only a single example is provided, it can directly
-    /// be reported without encapsulating it into a sequence/dictionary.
+    /// Sequence of example values for the attribute. They are required only
+    /// for string and string array attributes. Example values must be of the
+    /// same type as the attribute.
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub examples: Option<Examples>,
@@ -699,10 +678,23 @@ mod tests {
 
     #[test]
     fn test_examples_helpers() {
-        assert_eq!(Examples::from_f64(3.5), Examples::Double(3.5.into()));
         assert_eq!(
             Examples::from_f64s(vec![1.0, 2.0]),
             Examples::Doubles(vec![1.0.into(), 2.0.into()])
+        );
+    }
+
+    #[test]
+    fn test_examples_rejects_scalars() {
+        for yaml in ["\"scalar\"", "42", "3.14", "true"] {
+            assert!(
+                serde_saphyr::from_str::<Examples>(yaml).is_err(),
+                "expected scalar example {yaml} to be rejected"
+            );
+        }
+        assert_eq!(
+            serde_saphyr::from_str::<Examples>("[\"a\"]").unwrap(),
+            Examples::Strings(vec!["a".to_owned()])
         );
     }
 

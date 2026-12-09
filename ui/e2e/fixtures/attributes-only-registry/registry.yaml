@@ -8,10 +8,10 @@ attributes:
     type: string
     brief: A stable string attribute.
     stability: stable
-    examples: "example"
+    examples: ["example"]
 
   - key: attronly.int
     type: int
     brief: A development int attribute.
     stability: development
-    examples: 1
+    examples: [1]

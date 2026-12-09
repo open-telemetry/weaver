@@ -11,7 +11,9 @@ The size of the request payload body in bytes. This is the number of bytes trans
 - Requirement Level: Recommended
   
 - Type: int
-- Examples: 3495
+- Examples: [
+    3495,
+]
   
 - Stability: Development
   
@@ -100,7 +102,9 @@ The resend count SHOULD be updated each time an HTTP request gets resent by the 
 - Requirement Level: Recommended
   
 - Type: int
-- Examples: 3
+- Examples: [
+    3,
+]
   
 - Stability: Stable
   
@@ -113,7 +117,9 @@ The size of the response payload body in bytes. This is the number of bytes tran
 - Requirement Level: Recommended
   
 - Type: int
-- Examples: 3495
+- Examples: [
+    3495,
+]
   
 - Stability: Development
   
