@@ -109,7 +109,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -120,7 +120,7 @@
           ]
         },
         "examples": {
-          "description": "Sequence of example values for the attribute or single example\nvalue. They are required only for string and string array\nattributes. Example values must be of the same type of the\nattribute. If only a single example is provided, it can directly\nbe reported without encapsulating it into a sequence/dictionary.",
+          "description": "Sequence of example values for the attribute. They are required only\nfor string and string array attributes. Example values must be of the\nsame type as the attribute.",
           "anyOf": [
             {
               "$ref": "#/$defs/Examples"
@@ -207,7 +207,7 @@
               "type": "string"
             },
             "deprecated": {
-              "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+              "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
               "anyOf": [
                 {
                   "$ref": "#/$defs/Deprecated"
@@ -276,7 +276,7 @@
           ]
         },
         "examples": {
-          "description": "Refined sequence of example values for the attribute or single example\nvalue. They are required only for string and string array\nattributes. Example values must be of the same type of the\nattribute. If only a single example is provided, it can directly\nbe reported without encapsulating it into a sequence/dictionary.",
+          "description": "Refined sequence of example values for the attribute. They are required\nonly for string and string array attributes. Example values must be of\nthe same type as the attribute.",
           "anyOf": [
             {
               "$ref": "#/$defs/Examples"
@@ -378,39 +378,37 @@
       ]
     },
     "Deprecated": {
-      "description": "The different ways to deprecate an attribute, a metric, ...",
+      "description": "Why an attribute, signal or enum member is deprecated.",
       "oneOf": [
         {
-          "description": "The telemetry object containing the deprecated field has been renamed to an\nexisting or a new telemetry object.",
+          "description": "Replaced by `renamed_to`, with the same semantics.",
           "type": "object",
           "properties": {
             "note": {
-              "description": "The note to provide more context about the deprecation.\nWhen not provided, it is inferred from `renamed_to`.",
-              "type": [
-                "string",
-                "null"
-              ]
+              "description": "Extra context.",
+              "type": "string"
             },
             "reason": {
               "type": "string",
               "const": "renamed"
             },
             "renamed_to": {
-              "description": "The new name of the telemetry object.",
+              "description": "Name of the replacement.",
               "type": "string"
             }
           },
+          "additionalProperties": false,
           "required": [
             "reason",
             "renamed_to"
           ]
         },
         {
-          "description": "The telemetry object containing the deprecated field has been obsoleted\nbecause it no longer exists and has no valid replacement.\n\nThe `brief` field should contain the reason why the field has been obsoleted.",
+          "description": "Removed, with no replacement.",
           "type": "object",
           "properties": {
             "note": {
-              "description": "The note to provide more context about the deprecation.",
+              "description": "Why it was removed.",
               "type": "string"
             },
             "reason": {
@@ -418,17 +416,18 @@
               "const": "obsoleted"
             }
           },
+          "additionalProperties": false,
           "required": [
             "reason",
             "note"
           ]
         },
         {
-          "description": "The telemetry object containing the deprecated field has been deprecated for\ncomplex reasons (split, merge, ...) which are currently not precisely defined\nin the supported deprecation reasons.\n\nThe `brief` field should contain the reason for this uncategorized deprecation.",
+          "description": "Deprecated for another reason, such as a split or a merge.",
           "type": "object",
           "properties": {
             "note": {
-              "description": "The note to provide more context about the deprecation.",
+              "description": "What happened and what to use instead.",
               "type": "string"
             },
             "reason": {
@@ -436,24 +435,7 @@
               "const": "uncategorized"
             }
           },
-          "required": [
-            "reason",
-            "note"
-          ]
-        },
-        {
-          "description": "This variant is used to capture old, unstructured deprecated \"string\".\nUsed for backward-compatibility only.",
-          "type": "object",
-          "properties": {
-            "note": {
-              "description": "The note to provide more context about the deprecation.",
-              "type": "string"
-            },
-            "reason": {
-              "type": "string",
-              "const": "unspecified"
-            }
-          },
+          "additionalProperties": false,
           "required": [
             "reason",
             "note"
@@ -477,7 +459,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -748,7 +730,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -893,29 +875,7 @@
       "description": "The different types of examples.",
       "anyOf": [
         {
-          "description": "A boolean example.",
-          "type": "boolean"
-        },
-        {
-          "description": "A integer example.",
-          "type": "integer",
-          "format": "int64"
-        },
-        {
-          "description": "A double example.",
-          "type": "number",
-          "format": "double"
-        },
-        {
-          "description": "A string example.",
-          "type": "string"
-        },
-        {
-          "description": "A any example.",
-          "$ref": "#/$defs/ValueSpec"
-        },
-        {
-          "description": "A array of integers example.",
+          "description": "An array of integers example.",
           "type": "array",
           "items": {
             "type": "integer",
@@ -923,7 +883,7 @@
           }
         },
         {
-          "description": "A array of doubles example.",
+          "description": "An array of doubles example.",
           "type": "array",
           "items": {
             "type": "number",
@@ -931,21 +891,21 @@
           }
         },
         {
-          "description": "A array of bools example.",
+          "description": "An array of bools example.",
           "type": "array",
           "items": {
             "type": "boolean"
           }
         },
         {
-          "description": "A array of strings example.",
+          "description": "An array of strings example.",
           "type": "array",
           "items": {
             "type": "string"
           }
         },
         {
-          "description": "A array of anys example.",
+          "description": "An array of anys example.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/ValueSpec"
@@ -1032,7 +992,7 @@
           ]
         },
         "examples": {
-          "description": "Refined sequence of example values for the attribute or single example\nvalue. They are required only for string and string array\nattributes. Example values must be of the same type of the\nattribute. If only a single example is provided, it can directly\nbe reported without encapsulating it into a sequence/dictionary.",
+          "description": "Refined sequence of example values for the attribute. They are required\nonly for string and string array attributes. Example values must be of\nthe same type as the attribute.",
           "anyOf": [
             {
               "$ref": "#/$defs/Examples"
@@ -1160,7 +1120,7 @@
           ]
         },
         "examples": {
-          "description": "Refined sequence of example values for the attribute or single example\nvalue. They are required only for string and string array\nattributes. Example values must be of the same type of the\nattribute. If only a single example is provided, it can directly\nbe reported without encapsulating it into a sequence/dictionary.",
+          "description": "Refined sequence of example values for the attribute. They are required\nonly for string and string array attributes. Example values must be of\nthe same type as the attribute.",
           "anyOf": [
             {
               "$ref": "#/$defs/Examples"
@@ -1221,7 +1181,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -1512,7 +1472,7 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Specifies if the semantic convention is deprecated. The string\nprovided as description MUST specify why it's deprecated and/or what\nto use instead. See also stability.",
+          "description": "Specifies if the semantic convention is deprecated and why.\nSee also stability.",
           "anyOf": [
             {
               "$ref": "#/$defs/Deprecated"
@@ -1609,7 +1569,7 @@
           ]
         },
         "examples": {
-          "description": "Refined sequence of example values for the attribute or single example\nvalue. They are required only for string and string array\nattributes. Example values must be of the same type of the\nattribute. If only a single example is provided, it can directly\nbe reported without encapsulating it into a sequence/dictionary.",
+          "description": "Refined sequence of example values for the attribute. They are required\nonly for string and string array attributes. Example values must be of\nthe same type as the attribute.",
           "anyOf": [
             {
               "$ref": "#/$defs/Examples"

@@ -28,6 +28,7 @@ use crate::v1::{
     signal_requirement_level::SignalRequirementLevel as V1SignalRequirementLevel,
     stability::Stability as V1Stability,
 };
+use crate::v2::deprecated::Deprecated as V2Deprecated;
 use crate::v2::{
     attribute::{
         AttributeDef, AttributeOrGroupRef, AttributeRef, AttributeType as V2AttributeType,
@@ -112,7 +113,7 @@ pub(crate) fn v2_enum_entry_to_v1(e: V2EnumEntriesSpec) -> V1EnumEntriesSpec {
         brief: e.brief,
         note: e.note,
         stability: Some(v2_stability_to_v1(e.stability)),
-        deprecated: e.deprecated,
+        deprecated: e.deprecated.map(Into::into),
         annotations: e.annotations,
     }
 }
@@ -135,11 +136,6 @@ pub fn v2_attribute_type_to_v1(t: V2AttributeType) -> V1AttributeType {
 #[must_use]
 pub fn v2_examples_to_v1(e: V2Examples) -> V1Examples {
     match e {
-        V2Examples::Bool(b) => V1Examples::Bool(b),
-        V2Examples::Int(i) => V1Examples::Int(i),
-        V2Examples::Double(d) => V1Examples::Double(d),
-        V2Examples::String(s) => V1Examples::String(s),
-        V2Examples::Any(a) => V1Examples::Any(v2_value_to_v1(a)),
         V2Examples::Ints(ints) => V1Examples::Ints(ints),
         V2Examples::Doubles(d) => V1Examples::Doubles(d),
         V2Examples::Bools(b) => V1Examples::Bools(b),
@@ -192,7 +188,7 @@ pub(crate) fn v2_attribute_to_v1(attr: AttributeDef) -> V1AttributeSpec {
         sampling_relevant: None,
         note: attr.common.note.unwrap_or_default(),
         stability: Some(v2_stability_to_v1(attr.common.stability)),
-        deprecated: attr.common.deprecated,
+        deprecated: attr.common.deprecated.map(Into::into),
         annotations: if attr.common.annotations.is_empty() {
             None
         } else {
@@ -612,7 +608,7 @@ pub(crate) fn v2_metric_to_v1(metric: Metric) -> V1GroupSpec {
         include_groups,
         attribute_unrefs: vec![],
         stability: Some(v2_stability_to_v1(metric.common.stability)),
-        deprecated: metric.common.deprecated,
+        deprecated: metric.common.deprecated.map(Into::into),
         attributes: attribute_refs,
         span_kind: None,
         events: Default::default(),
@@ -657,7 +653,7 @@ pub(crate) fn v2_metric_refinement_to_v1(r: MetricRefinement) -> V1GroupSpec {
         include_groups,
         attribute_unrefs,
         stability: r.stability.map(v2_stability_to_v1),
-        deprecated: r.deprecated,
+        deprecated: r.deprecated.map(Into::into),
         attributes: attribute_refs,
         span_kind: None,
         events: Default::default(),
@@ -700,7 +696,7 @@ pub(crate) fn v2_span_to_v1(span: Span) -> V1GroupSpec {
         include_groups,
         attribute_unrefs: vec![],
         stability: Some(v2_stability_to_v1(span.common.stability)),
-        deprecated: span.common.deprecated,
+        deprecated: span.common.deprecated.map(Into::into),
         attributes: attribute_refs,
         span_kind: Some(v2_span_kind_to_v1(span.kind)),
         events: vec![],
@@ -745,7 +741,7 @@ pub(crate) fn v2_span_refinement_to_v1(r: SpanRefinement) -> V1GroupSpec {
         include_groups,
         attribute_unrefs,
         stability: r.stability.map(v2_stability_to_v1),
-        deprecated: r.deprecated,
+        deprecated: r.deprecated.map(Into::into),
         attributes: attribute_refs,
         span_kind: None,
         events: vec![],
@@ -788,7 +784,7 @@ pub(crate) fn v2_event_to_v1(event: Event) -> V1GroupSpec {
         include_groups,
         attribute_unrefs: vec![],
         stability: Some(v2_stability_to_v1(event.common.stability)),
-        deprecated: event.common.deprecated,
+        deprecated: event.common.deprecated.map(Into::into),
         attributes: attribute_refs,
         span_kind: None,
         events: Default::default(),
@@ -833,7 +829,7 @@ pub(crate) fn v2_event_refinement_to_v1(r: EventRefinement) -> V1GroupSpec {
         include_groups,
         attribute_unrefs,
         stability: r.stability.map(v2_stability_to_v1),
-        deprecated: r.deprecated,
+        deprecated: r.deprecated.map(Into::into),
         attributes: attribute_refs,
         span_kind: None,
         events: vec![],
@@ -887,7 +883,7 @@ pub(crate) fn v2_entity_to_v1(entity: Entity) -> V1GroupSpec {
         include_groups: vec![],
         attribute_unrefs: vec![],
         stability: Some(v2_stability_to_v1(entity.common.stability)),
-        deprecated: entity.common.deprecated,
+        deprecated: entity.common.deprecated.map(Into::into),
         attributes,
         span_kind: None,
         events: Default::default(),
@@ -941,7 +937,7 @@ pub(crate) fn v2_entity_refinement_to_v1(r: EntityRefinement) -> V1GroupSpec {
         include_groups: vec![],
         attribute_unrefs,
         stability: r.stability.map(v2_stability_to_v1),
-        deprecated: r.deprecated,
+        deprecated: r.deprecated.map(Into::into),
         attributes,
         span_kind: None,
         events: Default::default(),
@@ -1015,7 +1011,7 @@ pub(crate) fn v2_attribute_group_to_v1(ag: AttributeGroup) -> V1GroupSpec {
                 include_groups,
                 attribute_unrefs: vec![],
                 stability: Some(v2_stability_to_v1(public.common.stability)),
-                deprecated: public.common.deprecated,
+                deprecated: public.common.deprecated.map(Into::into),
                 attributes,
                 span_kind: None,
                 events: vec![],
@@ -1197,15 +1193,15 @@ pub fn v1_attribute_type_to_v2(t: V1AttributeType) -> V2AttributeType {
     }
 }
 
-/// Converts V1 examples to V2 examples.
+/// Converts V1 examples to V2 examples, normalizing scalar examples into single-element arrays.
 #[must_use]
 pub fn v1_examples_to_v2(e: V1Examples) -> V2Examples {
     match e {
-        V1Examples::Bool(b) => V2Examples::Bool(b),
-        V1Examples::Int(i) => V2Examples::Int(i),
-        V1Examples::Double(d) => V2Examples::Double(d),
-        V1Examples::String(s) => V2Examples::String(s),
-        V1Examples::Any(a) => V2Examples::Any(v1_value_to_v2(a)),
+        V1Examples::Bool(b) => V2Examples::Bools(vec![b]),
+        V1Examples::Int(i) => V2Examples::Ints(vec![i]),
+        V1Examples::Double(d) => V2Examples::Doubles(vec![d]),
+        V1Examples::String(s) => V2Examples::Strings(vec![s]),
+        V1Examples::Any(a) => V2Examples::Anys(vec![v1_value_to_v2(a)]),
         V1Examples::Ints(ints) => V2Examples::Ints(ints),
         V1Examples::Doubles(d) => V2Examples::Doubles(d),
         V1Examples::Bools(b) => V2Examples::Bools(b),
@@ -1304,19 +1300,22 @@ pub fn v1_span_name_to_v2(s: V1SpanName) -> V2SpanName {
 ///
 /// In V1, `stability: deprecated` was valid, whereas in V2 `Deprecated` is no longer a stability level.
 /// When encountering `V1Stability::Deprecated`, its V2 stability is set to `V2Stability::Development`
-/// ("experimental") and its `deprecated` field defaults to `Deprecated::Unspecified` if not already set.
+/// ("experimental") and its `deprecated` field defaults to `Uncategorized` if not already set.
 /// This matches the state of semantic conventions when Stability::Deprecated was first removed.
+///
+/// v1 plain string deprecations become `Uncategorized`.
 #[must_use]
 pub fn v1_stability_and_deprecated_to_v2(
     stability: Option<V1Stability>,
     deprecated: Option<Deprecated>,
-) -> (Option<V2Stability>, Option<Deprecated>) {
+) -> (Option<V2Stability>, Option<V2Deprecated>) {
+    let deprecated = deprecated.map(V2Deprecated::from);
     match stability {
         #[allow(deprecated)]
         Some(V1Stability::Deprecated) => (
             Some(V2Stability::Development),
             deprecated.or_else(|| {
-                Some(Deprecated::Unspecified {
+                Some(V2Deprecated::Uncategorized {
                     note: "converted from no-note legacy V1 deprecation".to_owned(),
                 })
             }),
@@ -1572,7 +1571,7 @@ mod tests {
             brief: Some("Success status".to_owned()),
             note: Some("Detailed status note".to_owned()),
             stability: V2Stability::Stable,
-            deprecated: Some(Deprecated::Renamed {
+            deprecated: Some(V2Deprecated::Renamed {
                 renamed_to: "new_ok".to_owned(),
                 note: Some("Use new_ok instead".to_owned()),
             }),
@@ -1637,20 +1636,6 @@ mod tests {
     #[test]
     fn test_examples_conversions() {
         let examples_cases = [
-            (V2Examples::Bool(true), V1Examples::Bool(true)),
-            (V2Examples::Int(42), V1Examples::Int(42)),
-            (
-                V2Examples::Double(2.5.into()),
-                V1Examples::Double(2.5.into()),
-            ),
-            (
-                V2Examples::String("example".to_owned()),
-                V1Examples::String("example".to_owned()),
-            ),
-            (
-                V2Examples::Any(V2ValueSpec::Int(10)),
-                V1Examples::Any(V1ValueSpec::Int(10)),
-            ),
             (
                 V2Examples::Ints(vec![1, 2, 3]),
                 V1Examples::Ints(vec![1, 2, 3]),
@@ -1699,6 +1684,28 @@ mod tests {
             assert_eq!(v2_examples_to_v1(v2.clone()), v1.clone());
             assert_eq!(v1_examples_to_v2(v1.clone()), v2.clone());
         }
+
+        // V1 scalar examples normalize to single-element V2 arrays.
+        assert_eq!(
+            v1_examples_to_v2(V1Examples::Bool(true)),
+            V2Examples::Bools(vec![true])
+        );
+        assert_eq!(
+            v1_examples_to_v2(V1Examples::Int(42)),
+            V2Examples::Ints(vec![42])
+        );
+        assert_eq!(
+            v1_examples_to_v2(V1Examples::Double(2.5.into())),
+            V2Examples::Doubles(vec![2.5.into()])
+        );
+        assert_eq!(
+            v1_examples_to_v2(V1Examples::String("example".to_owned())),
+            V2Examples::Strings(vec!["example".to_owned()])
+        );
+        assert_eq!(
+            v1_examples_to_v2(V1Examples::Any(V1ValueSpec::Int(10))),
+            V2Examples::Anys(vec![V2ValueSpec::Int(10)])
+        );
     }
 
     #[test]
@@ -1804,12 +1811,12 @@ mod tests {
         let attr_def = AttributeDef {
             key: "http.status_code".to_owned(),
             r#type: V2AttributeType::PrimitiveOrArray(V2PrimitiveOrArrayTypeSpec::Int),
-            examples: Some(V2Examples::Int(200)),
+            examples: Some(V2Examples::Ints(vec![200])),
             common: CommonFields {
                 brief: "HTTP response status code".to_owned(),
                 note: Some("Note text".to_owned()),
                 stability: V2Stability::Stable,
-                deprecated: Some(Deprecated::Renamed {
+                deprecated: Some(V2Deprecated::Renamed {
                     renamed_to: "response.status_code".to_owned(),
                     note: Some("Use response.status_code".to_owned()),
                 }),
@@ -1835,7 +1842,7 @@ mod tests {
                     V1AttributeType::PrimitiveOrArray(V1PrimitiveOrArrayTypeSpec::Int)
                 );
                 assert_eq!(brief, Some("HTTP response status code".to_owned()));
-                assert_eq!(examples, Some(V1Examples::Int(200)));
+                assert_eq!(examples, Some(V1Examples::Ints(vec![200])));
                 assert_eq!(stability, Some(V1Stability::Stable));
                 assert!(deprecated.is_some());
                 assert_eq!(ans, Some(annotations.clone()));
@@ -1846,7 +1853,7 @@ mod tests {
         let attr_ref = AttributeRef {
             r#ref: "http.status_code".to_owned(),
             brief: Some("Override brief".to_owned()),
-            examples: Some(V2Examples::Int(404)),
+            examples: Some(V2Examples::Ints(vec![404])),
             requirement_level: Some(V2RequirementLevel::Basic(
                 V2BasicRequirementLevelSpec::Required,
             )),
@@ -1868,7 +1875,7 @@ mod tests {
             } => {
                 assert_eq!(r#ref, "http.status_code");
                 assert_eq!(brief, Some("Override brief".to_owned()));
-                assert_eq!(examples, Some(V1Examples::Int(404)));
+                assert_eq!(examples, Some(V1Examples::Ints(vec![404])));
                 assert_eq!(
                     requirement_level,
                     Some(V1RequirementLevel::Basic(
@@ -2340,7 +2347,7 @@ stability: stable
             attributes: vec![AttributeDef {
                 key: "http.method".to_owned(),
                 r#type: V2AttributeType::PrimitiveOrArray(V2PrimitiveOrArrayTypeSpec::String),
-                examples: Some(V2Examples::String("GET".to_owned())),
+                examples: Some(V2Examples::Strings(vec!["GET".to_owned()])),
                 common: CommonFields {
                     brief: "HTTP method".to_owned(),
                     note: None,
@@ -2416,7 +2423,7 @@ stability: stable
         assert_eq!(stab, Some(V2Stability::Development));
         assert_eq!(
             dep,
-            Some(Deprecated::Unspecified {
+            Some(V2Deprecated::Uncategorized {
                 note: "converted from no-note legacy V1 deprecation".to_owned()
             })
         );
@@ -2430,7 +2437,7 @@ stability: stable
             Some(existing_dep.clone()),
         );
         assert_eq!(stab, Some(V2Stability::Development));
-        assert_eq!(dep, Some(existing_dep));
+        assert_eq!(dep, Some(existing_dep.into()));
 
         // Test v1_enum_entry_to_v2 with deprecated stability
         let v1_entry = V1EnumEntriesSpec {
@@ -2460,7 +2467,7 @@ stability: stable
         );
         assert_eq!(
             v2_entry.deprecated,
-            Some(Deprecated::Unspecified {
+            Some(V2Deprecated::Uncategorized {
                 note: "converted from no-note legacy V1 deprecation".to_owned()
             })
         );

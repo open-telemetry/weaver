@@ -19,11 +19,9 @@ pub struct Attribute {
     /// Either a string literal denoting the type as a primitive or an
     /// array type, a template type or an enum definition.
     pub r#type: AttributeType,
-    /// Sequence of example values for the attribute or single example
-    /// value. They are required only for string and string array
-    /// attributes. Example values must be of the same type of the
-    /// attribute. If only a single example is provided, it can directly
-    /// be reported without encapsulating it into a sequence/dictionary.
+    /// Sequence of example values for the attribute. They are required only
+    /// for string and string array attributes. Example values must be of the
+    /// same type as the attribute.
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub examples: Option<Examples>,

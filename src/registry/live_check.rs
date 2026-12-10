@@ -430,7 +430,8 @@ pub(crate) fn command(
         &advice_policies,
         &config.advice_preprocessor,
         &data_pattern,
-    )?;
+    )?
+    .with_policy_timeout(policy_args.timeout.as_duration());
     live_checker.add_advisor(Box::new(rego_advisor));
 
     // Prepare the ingester
@@ -791,5 +792,95 @@ mod tests {
         let any = "0.0.0.0:4317".parse().expect("valid address");
         assert!(is_own_listener("http://localhost:4317", any));
         assert!(!is_own_listener("http://collector:4317", any));
+    }
+
+    #[test]
+    fn policy_timeout_reaches_live_check_rego_advisor() {
+        use clap::Parser;
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let policy = dir.path().join("slow_advice.rego");
+        std::fs::write(
+            &policy,
+            r#"
+package live_check_advice
+import rego.v1
+
+deny contains finding if {
+    heavy := [x | some i in numbers.range(1, 200); some j in numbers.range(1, 200); x := i + j]
+    count(heavy) == 0
+    finding := {"type": "advice", "advice_type": "slow", "advice_level": "violation", "message": "unreachable"}
+}
+"#,
+        )
+        .expect("write slow advice policy");
+
+        let input = dir.path().join("samples.json");
+        std::fs::write(
+            &input,
+            r#"[{"attribute": {"name": "test.attr", "value": "v"}}]"#,
+        )
+        .expect("write samples");
+
+        let model = dir.path().join("model");
+        std::fs::create_dir_all(&model).expect("create model dir");
+        std::fs::write(
+            model.join("registry.yaml"),
+            r#"
+groups:
+  - id: registry.example
+    type: attribute_group
+    brief: Example attributes.
+    attributes:
+      - id: test.attr
+        type: string
+        brief: Example attribute.
+        stability: stable
+        examples: [v]
+"#,
+        )
+        .expect("write registry");
+
+        let cli_bounded = crate::cli::Cli::try_parse_from([
+            "weaver",
+            "registry",
+            "live-check",
+            "-r",
+            model.to_str().unwrap(),
+            "--skip-policies",
+            "--advice-policies",
+            policy.to_str().unwrap(),
+            "--input-source",
+            input.to_str().unwrap(),
+            "--input-format",
+            "json",
+            "--output",
+            "none",
+            "--policy-timeout",
+            "1ns",
+        ])
+        .expect("parse bounded live-check");
+        assert_eq!(crate::run_command(&cli_bounded).exit_code, 1);
+
+        let cli_unlimited = crate::cli::Cli::try_parse_from([
+            "weaver",
+            "registry",
+            "live-check",
+            "-r",
+            model.to_str().unwrap(),
+            "--skip-policies",
+            "--advice-policies",
+            policy.to_str().unwrap(),
+            "--input-source",
+            input.to_str().unwrap(),
+            "--input-format",
+            "json",
+            "--output",
+            "none",
+            "--policy-timeout",
+            "unlimited",
+        ])
+        .expect("parse unlimited live-check");
+        assert_eq!(crate::run_command(&cli_unlimited).exit_code, 0);
     }
 }

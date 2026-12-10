@@ -17,8 +17,8 @@ use crate::{
     sample_attribute::SampleAttribute,
     sample_instrumentation_scope::SampleInstrumentationScope,
     sample_resource::SampleResource,
-    Advisable, Error, LiveCheckResult, LiveCheckRunner, LiveCheckStatistics, Sample, SampleRef,
-    SampleType, VersionedSignal,
+    Advisable, Error, LiveCheckResult, LiveCheckRunner, LiveCheckStatistics, MatchedSignalV2,
+    Sample, SampleRef, SampleType, VersionedSignal,
 };
 
 /// The status code of the span
@@ -135,7 +135,9 @@ impl LiveCheckRunner for SampleSpan {
         );
         self.live_check_result = Some(result);
         stats.maybe_add_live_check_result(self.live_check_result.as_ref());
-        if let Some(VersionedSignal::Span(span)) = sample_match.signal.as_deref() {
+        if let Some(VersionedSignal::V2(MatchedSignalV2::Span(span))) =
+            sample_match.signal.as_deref()
+        {
             stats.add_span_type_to_coverage(&span.r#type);
         }
         self.attributes.run_live_check(
