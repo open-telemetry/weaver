@@ -251,6 +251,7 @@ impl AccumulatedSamples {
                     },
                     attributes,
                     entity_associations: vec![],
+                    links: vec![],
                     requirement_level: None,
                     common: inferred_common_fields(),
                 }
@@ -383,61 +384,40 @@ fn accumulate_attribute(attributes: &mut HashMap<String, AttributeDef>, sample: 
     }
 }
 
-/// Add an example value to an existing `Examples`, with promotion and deduplication.
+/// Add an example value to an existing `Examples`, with deduplication.
 fn add_example(current: Option<Examples>, value: &Value) -> Option<Examples> {
     use weaver_common::ordered_float::OrderedF64;
 
-    // Null values don't add anything
     if value.is_null() {
         return current;
     }
 
     match current {
-        None => {
-            // Create new single-value Examples from the JSON value
-            match value {
-                Value::Bool(b) => Some(Examples::Bool(*b)),
-                Value::Number(n) => n
-                    .as_i64()
-                    .map(Examples::Int)
-                    .or_else(|| n.as_f64().map(|f| Examples::Double(OrderedF64(f)))),
-                Value::String(s) => Some(Examples::String(s.clone())),
-                // Objects and arrays are not supported as example values
-                Value::Array(_) | Value::Object(_) | Value::Null => None,
-            }
-        }
+        None => match value {
+            Value::Bool(b) => Some(Examples::Bools(vec![*b])),
+            Value::Number(n) => n
+                .as_i64()
+                .map(|i| Examples::Ints(vec![i]))
+                .or_else(|| n.as_f64().map(|f| Examples::Doubles(vec![OrderedF64(f)]))),
+            Value::String(s) => Some(Examples::Strings(vec![s.clone()])),
+            // Objects and arrays are not supported as example values
+            Value::Array(_) | Value::Object(_) | Value::Null => None,
+        },
         Some(examples) => Some(add_to_existing_examples(examples, value)),
     }
 }
 
-/// Add one value to existing `Examples`, handling single-to-array promotion.
+/// Add one value to existing `Examples` if under `MAX_EXAMPLES` and not already present.
 fn add_to_existing_examples(examples: Examples, value: &Value) -> Examples {
     use weaver_common::ordered_float::OrderedF64;
 
     match (examples, value) {
-        // Bool: single -> array promotion
-        (Examples::Bool(existing), Value::Bool(new)) => {
-            if existing == *new {
-                Examples::Bool(existing)
-            } else {
-                Examples::Bools(vec![existing, *new])
-            }
-        }
-        // Bool array: append
         (Examples::Bools(mut vec), Value::Bool(new)) => {
             if vec.len() < MAX_EXAMPLES && !vec.contains(new) {
                 vec.push(*new);
             }
             Examples::Bools(vec)
         }
-
-        // Int: single -> array promotion
-        (Examples::Int(existing), Value::Number(n)) => match n.as_i64() {
-            Some(new) if existing == new => Examples::Int(existing),
-            Some(new) => Examples::Ints(vec![existing, new]),
-            None => Examples::Int(existing),
-        },
-        // Int array: append
         (Examples::Ints(mut vec), Value::Number(n)) => {
             if let Some(new) = n.as_i64() {
                 if vec.len() < MAX_EXAMPLES && !vec.contains(&new) {
@@ -446,14 +426,6 @@ fn add_to_existing_examples(examples: Examples, value: &Value) -> Examples {
             }
             Examples::Ints(vec)
         }
-
-        // Double: single -> array promotion
-        (Examples::Double(existing), Value::Number(n)) => match n.as_f64() {
-            Some(f) if existing == OrderedF64(f) => Examples::Double(existing),
-            Some(f) => Examples::Doubles(vec![existing, OrderedF64(f)]),
-            None => Examples::Double(existing),
-        },
-        // Double array: append
         (Examples::Doubles(mut vec), Value::Number(n)) => {
             if let Some(f) = n.as_f64() {
                 let new = OrderedF64(f);
@@ -463,24 +435,12 @@ fn add_to_existing_examples(examples: Examples, value: &Value) -> Examples {
             }
             Examples::Doubles(vec)
         }
-
-        // String: single -> array promotion
-        (Examples::String(existing), Value::String(new)) => {
-            if existing == *new {
-                Examples::String(existing)
-            } else {
-                Examples::Strings(vec![existing, new.clone()])
-            }
-        }
-        // String array: append
         (Examples::Strings(mut vec), Value::String(new)) => {
             if vec.len() < MAX_EXAMPLES && !vec.contains(new) {
                 vec.push(new.clone());
             }
             Examples::Strings(vec)
         }
-
-        // Type mismatch or unsupported: return unchanged
         (examples, _) => examples,
     }
 }
@@ -596,40 +556,40 @@ mod tests {
         assert!(result.is_none());
 
         // Starting with existing examples
-        let current = Some(Examples::String("existing".to_owned()));
+        let current = Some(Examples::Strings(vec!["existing".to_owned()]));
         let result = add_example(current.clone(), &Value::Null);
         assert_eq!(result, current);
     }
 
     #[test]
-    fn test_add_example_first_string_creates_single() {
+    fn test_add_example_first_string_creates_array() {
         let result = add_example(None, &json!("hello"));
-        assert_eq!(result, Some(Examples::String("hello".to_owned())));
+        assert_eq!(result, Some(Examples::Strings(vec!["hello".to_owned()])));
     }
 
     #[test]
-    fn test_add_example_first_int_creates_single() {
+    fn test_add_example_first_int_creates_array() {
         let result = add_example(None, &json!(42));
-        assert_eq!(result, Some(Examples::Int(42)));
+        assert_eq!(result, Some(Examples::Ints(vec![42])));
     }
 
     #[test]
-    fn test_add_example_first_double_creates_single() {
+    fn test_add_example_first_double_creates_array() {
         use weaver_common::ordered_float::OrderedF64;
 
         let result = add_example(None, &json!(1.5));
-        assert_eq!(result, Some(Examples::Double(OrderedF64(1.5))));
+        assert_eq!(result, Some(Examples::Doubles(vec![OrderedF64(1.5)])));
     }
 
     #[test]
-    fn test_add_example_first_bool_creates_single() {
+    fn test_add_example_first_bool_creates_array() {
         let result = add_example(None, &json!(true));
-        assert_eq!(result, Some(Examples::Bool(true)));
+        assert_eq!(result, Some(Examples::Bools(vec![true])));
     }
 
     #[test]
-    fn test_add_example_second_string_creates_array() {
-        let current = Some(Examples::String("first".to_owned()));
+    fn test_add_example_second_string_appends() {
+        let current = Some(Examples::Strings(vec!["first".to_owned()]));
         let result = add_example(current, &json!("second"));
         assert_eq!(
             result,
@@ -663,12 +623,12 @@ mod tests {
     #[test]
     fn test_add_example_type_mismatch_returns_current() {
         // String examples, trying to add int
-        let current = Some(Examples::String("text".to_owned()));
+        let current = Some(Examples::Strings(vec!["text".to_owned()]));
         let result = add_example(current.clone(), &json!(42));
         assert_eq!(result, current);
 
         // Int examples, trying to add string
-        let current = Some(Examples::Int(42));
+        let current = Some(Examples::Ints(vec![42]));
         let result = add_example(current.clone(), &json!("text"));
         assert_eq!(result, current);
     }
@@ -707,16 +667,10 @@ mod tests {
     fn test_add_example_bool_paths() {
         assert_add_example_cases(&[
             (
-                "same bool stays scalar",
-                Some(Examples::Bool(true)),
+                "same bool is deduplicated",
+                Some(Examples::Bools(vec![true])),
                 json!(true),
-                Some(Examples::Bool(true)),
-            ),
-            (
-                "different bool promotes to array",
-                Some(Examples::Bool(true)),
-                json!(false),
-                Some(Examples::Bools(vec![true, false])),
+                Some(Examples::Bools(vec![true])),
             ),
             (
                 "bool array appends new value",
@@ -731,16 +685,16 @@ mod tests {
     fn test_add_example_int_paths() {
         assert_add_example_cases(&[
             (
-                "different int promotes to array",
-                Some(Examples::Int(42)),
-                json!(7),
-                Some(Examples::Ints(vec![42, 7])),
+                "same int is deduplicated",
+                Some(Examples::Ints(vec![42])),
+                json!(42),
+                Some(Examples::Ints(vec![42])),
             ),
             (
                 "float does not update int example",
-                Some(Examples::Int(42)),
+                Some(Examples::Ints(vec![42])),
                 json!(1.5),
-                Some(Examples::Int(42)),
+                Some(Examples::Ints(vec![42])),
             ),
             (
                 "int array appends new value",
@@ -757,16 +711,10 @@ mod tests {
 
         assert_add_example_cases(&[
             (
-                "same double stays scalar",
-                Some(Examples::Double(OrderedF64(1.5))),
+                "same double is deduplicated",
+                Some(Examples::Doubles(vec![OrderedF64(1.5)])),
                 json!(1.5),
-                Some(Examples::Double(OrderedF64(1.5))),
-            ),
-            (
-                "different double promotes to array",
-                Some(Examples::Double(OrderedF64(1.5))),
-                json!(2.5),
-                Some(Examples::Doubles(vec![OrderedF64(1.5), OrderedF64(2.5)])),
+                Some(Examples::Doubles(vec![OrderedF64(1.5)])),
             ),
             (
                 "double array appends new value",
@@ -785,10 +733,10 @@ mod tests {
     fn test_add_example_string_paths() {
         assert_add_example_cases(&[
             (
-                "same string stays scalar",
-                Some(Examples::String("same".to_owned())),
+                "same string is deduplicated",
+                Some(Examples::Strings(vec!["same".to_owned()])),
                 json!("same"),
-                Some(Examples::String("same".to_owned())),
+                Some(Examples::Strings(vec!["same".to_owned()])),
             ),
             (
                 "string array appends new value",
@@ -848,7 +796,10 @@ mod tests {
             def.r#type,
             V2AttributeType::PrimitiveOrArray(V2PrimitiveOrArrayTypeSpec::String)
         );
-        assert_eq!(def.examples, Some(Examples::String("example".to_owned())));
+        assert_eq!(
+            def.examples,
+            Some(Examples::Strings(vec!["example".to_owned()]))
+        );
         assert_eq!(def.common.stability, Stability::Development);
     }
 
@@ -963,7 +914,7 @@ mod tests {
             .expect("resource attribute should exist");
         assert_eq!(
             attr.examples,
-            Some(Examples::String("my-service".to_owned()))
+            Some(Examples::Strings(vec!["my-service".to_owned()]))
         );
     }
 
@@ -974,6 +925,7 @@ mod tests {
         let span = SampleSpan {
             name: "GET /api/users".to_owned(),
             kind: V1SpanKindSpec::Server,
+            r#type: None,
             status: None,
             attributes: vec![SampleAttribute {
                 name: "http.method".to_owned(),
@@ -1011,6 +963,7 @@ mod tests {
         let span = SampleSpan {
             name: "process".to_owned(),
             kind: V1SpanKindSpec::Internal,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![SampleSpanEvent {
@@ -1107,6 +1060,7 @@ mod tests {
         acc.add_sample(Sample::Span(SampleSpan {
             name: "ProcessOrder".to_owned(),
             kind: V1SpanKindSpec::Server,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![],
@@ -1329,6 +1283,7 @@ mod tests {
         acc.add_span(SampleSpan {
             name: "HTTP GET".to_owned(),
             kind: V1SpanKindSpec::Client,
+            r#type: None,
             status: None,
             attributes: vec![SampleAttribute {
                 name: "http.url".to_owned(),
@@ -1442,6 +1397,7 @@ mod tests {
         acc.add_span(SampleSpan {
             name: "HandleCheckout".to_owned(),
             kind: V1SpanKindSpec::Server,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![SampleSpanEvent {
@@ -1584,6 +1540,7 @@ mod tests {
         acc.add_span(SampleSpan {
             name: "HandleCheckout".to_owned(),
             kind: V1SpanKindSpec::Server,
+            r#type: None,
             status: None,
             attributes: vec![],
             span_events: vec![SampleSpanEvent {

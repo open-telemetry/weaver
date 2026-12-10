@@ -31,10 +31,14 @@ pub use live_check::{
     LiveCheckEmitConfig, LiveCheckOtlpConfig,
 };
 pub use overrides::{CliOverrides, CommandConfig, FieldMapping};
-pub use registry::{DiagnosticsConfig, PolicyConfig, PolicyFindingFilter, RegistryConfig};
+pub use registry::{
+    DiagnosticsConfig, PolicyConfig, PolicyFindingFilter, RegistryConfig, VdirConfig,
+    DEFAULT_MAX_DEPENDENCY_WARNINGS,
+};
 pub use resolve::ResolveConfig;
 pub use template::TemplateConfig;
 pub use weaver_common::http_auth::TokenSource;
+pub use weaver_common::{CountLimit, DurationLimit};
 // Re-export the WeaverCommand derive macro and the weaver_command attribute
 // macro so command files only need `use weaver_config::{WeaverCommand, weaver_command}`.
 pub use weaver_macros::weaver_command;
@@ -59,6 +63,8 @@ pub struct WeaverConfig {
     /// Project-level template settings applied on top of every template package
     /// used by the project, layering over the package's own `weaver.yaml`.
     pub template: TemplateConfig,
+    /// Resource limits for virtual directory HTTP downloads and archive extraction.
+    pub vdir: VdirConfig,
     /// Per-URL HTTP authentication entries for downloading remote registries.
     pub auth: Vec<AuthEntry>,
     /// Per-command configuration sections, stored as raw TOML values.

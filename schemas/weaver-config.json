@@ -399,6 +399,18 @@
             "null"
           ],
           "default": null
+        },
+        "timeout": {
+          "description": "Maximum wall-clock execution duration for Rego policy evaluation.\nAccepts duration strings (e.g. `\"30s\"`, `\"500ms\"`, `\"2m\"`), integer seconds,\nor `\"unlimited\"` / `0` to disable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DurationLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       }
     },
@@ -419,6 +431,30 @@
           "type": [
             "boolean",
             "null"
+          ],
+          "default": null
+        },
+        "max_dependency_warnings": {
+          "description": "Maximum number of warnings propagated across dependency loading.\nAccepts a positive integer or `\"unlimited\"` / `\"none\"` / `0` to disable.\nDefaults to `10000`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CountLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "max_yaml_file_size": {
+          "description": "Maximum size in bytes accepted when reading a single semantic convention YAML file.\nAccepts non-negative integers, byte-size strings (e.g. `\"64MiB\"`, `\"128MiB\"`),\nor `\"unlimited\"` / `0` to disable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ByteSizeLimit"
+            },
+            {
+              "type": "null"
+            }
           ],
           "default": null
         },
@@ -578,9 +614,88 @@
           "default": "templates"
         }
       }
+    },
+    "vdir": {
+      "description": "Virtual directory download and archive extraction limits (`[vdir]` in `.weaver.toml`).",
+      "type": "object",
+      "properties": {
+        "max_archive_files": {
+          "description": "Maximum number of entries allowed when extracting `.tar.gz` or `.zip` archives.\nAccepts non-negative integers or `\"unlimited\"` / `0` to disable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArchiveFileLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "max_size": {
+          "description": "Maximum size in bytes for HTTP downloads and total uncompressed archive extraction.\nAccepts non-negative integers, byte-size strings (e.g. `\"512MiB\"`, `\"1GiB\"`), or\n`\"unlimited\"` / `0` to disable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ByteSizeLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
     }
   },
   "$defs": {
+    "ArchiveFileLimit": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "ByteSizeLimit": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "CountLimit": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string",
+          "enum": [
+            "unlimited",
+            "none"
+          ]
+        }
+      ]
+    },
+    "DurationLimit": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
     "FailOnLevel": {
       "description": "Severity gate controlling when `registry live-check` exits non-zero.\n\nSupported thresholds (highest → lowest severity): `Violation`,\n`Improvement`, `Information`, `None`. A finding whose level is at or above\nthe chosen threshold causes a non-zero exit code. `None` disables the gate.",
       "oneOf": [

@@ -135,6 +135,7 @@ impl ResolvedTelemetrySchema {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         });
     }
 
@@ -186,6 +187,7 @@ impl ResolvedTelemetrySchema {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         });
     }
 
@@ -369,7 +371,7 @@ impl ResolvedTelemetrySchema {
                                 SchemaItemChange::Renamed {
                                     old_name: baseline_attr.name.clone(),
                                     new_name: rename_to.clone(),
-                                    note: deprecated.note(),
+                                    note: Some(deprecated.note()),
                                 },
                             );
                         }
@@ -443,7 +445,7 @@ impl ResolvedTelemetrySchema {
                                 SchemaItemChange::Renamed {
                                     old_name: (*signal_name).to_owned(),
                                     new_name: rename_to.clone(),
-                                    note: deprecated.note(),
+                                    note: Some(deprecated.note()),
                                 },
                             );
                         }
@@ -790,7 +792,10 @@ mod tests {
         };
         assert_eq!(old_name, "cpu.time");
         assert_eq!(new_name, "system.cpu.time");
-        assert_eq!(note, "Replaced by `system.cpu.utilization`");
+        assert_eq!(
+            note.as_deref(),
+            Some("Replaced by `system.cpu.utilization`")
+        );
 
         let Some(SchemaItemChange::Added { name }) = mcs
             .iter()
@@ -832,6 +837,7 @@ mod tests {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         });
 
         let groups = schema.groups(GroupType::Metric);
@@ -899,6 +905,7 @@ mod tests {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         });
 
         let attr_map = schema.attribute_map();
@@ -943,6 +950,7 @@ mod tests {
             visibility: None,
             is_v2: false,
             span_name: None,
+            span_links: Vec::new(),
         };
 
         let latest_group = baseline_group.clone();

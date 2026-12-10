@@ -10,10 +10,10 @@ use schemars::{schema_for, JsonSchema};
 use serde::Deserialize;
 use std::path::PathBuf;
 use weaver_common::diagnostic::DiagnosticMessages;
-use weaver_common::http_auth::HttpAuthResolver;
+use weaver_common::vdir::VirtualDirectoryLoader;
 use weaver_config::{
     AuthEntry, DiagnosticsConfig, InferConfig, LiveCheckConfig, PolicyConfig, RegistryConfig,
-    ResolveConfig, TemplateConfig, WeaverConfig,
+    ResolveConfig, TemplateConfig, VdirConfig, WeaverConfig,
 };
 use weaver_forge::config::Params;
 use weaver_forge::v1::registry::ResolvedRegistry;
@@ -30,6 +30,7 @@ struct WeaverConfigSchema {
     pub diagnostics: DiagnosticsConfig,
     pub resolve: ResolveConfig,
     pub template: TemplateConfig,
+    pub vdir: VdirConfig,
     pub auth: Vec<AuthEntry>,
     pub check: super::check::CheckConfig,
     pub diff: super::diff::DiffConfig,
@@ -86,6 +87,10 @@ pub enum JsonSchemaType {
     DefinitionManifestV2,
     /// The JSON schema of a policy finding returned by Rego policies.
     PolicyFinding,
+    /// The JSON schema of the `input` of `live_check_advice` Rego policies for a v1 registry.
+    LiveCheckAdviceInput,
+    /// The JSON schema of the `input` of `live_check_advice` Rego policies for a v2 registry.
+    LiveCheckAdviceInputV2,
     /// The JSON schema of the `.weaver.toml` configuration file.
     WeaverConfig,
 }
@@ -95,7 +100,7 @@ pub enum JsonSchemaType {
 pub(crate) fn command(
     args: &RegistryJsonSchemaArgs,
     _cfg: Option<&WeaverConfig>,
-    _auth: &HttpAuthResolver,
+    _vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let json_schema = match args.json_schema {
         JsonSchemaType::ResolvedRegistry => schema_for!(ResolvedRegistry),
@@ -116,6 +121,12 @@ pub(crate) fn command(
             schema_for!(weaver_semconv::v2::manifest::PublicationRegistryManifest)
         }
         JsonSchemaType::PolicyFinding => schema_for!(weaver_checker::PolicyFinding),
+        JsonSchemaType::LiveCheckAdviceInput => {
+            weaver_live_check::advice::LiveCheckAdviceInputV1::json_schema()
+        }
+        JsonSchemaType::LiveCheckAdviceInputV2 => {
+            weaver_live_check::advice::LiveCheckAdviceInputV2::json_schema()
+        }
         JsonSchemaType::WeaverConfig => schema_for!(WeaverConfigSchema),
     };
 
@@ -160,6 +171,8 @@ mod tests {
                 future: false,
                 allow_git_credentials: false,
                 config: None,
+                vdir_max_size: None,
+                vdir_max_archive_files: None,
                 command: Some(Commands::Registry(RegistryCommand {
                     command: RegistrySubCommand::JsonSchema(RegistryJsonSchemaArgs {
                         json_schema: json_schema_type.clone(),

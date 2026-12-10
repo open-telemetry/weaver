@@ -167,6 +167,7 @@ impl OtlpIterator {
                             let mut sample_span = SampleSpan {
                                 name: span.name,
                                 kind: span_kind_from_otlp_kind(span_kind),
+                                r#type: non_empty(span.r#type),
                                 status: status_from_otlp_status(span.status),
                                 attributes: Vec::new(),
                                 span_events: Vec::new(),
@@ -364,6 +365,7 @@ mod tests {
         KeyValue {
             key: key.to_owned(),
             value: Some(AnyValue { value: Some(value) }),
+            ..Default::default()
         }
     }
 
@@ -872,6 +874,27 @@ mod tests {
 
         assert_eq!(span.trace_id, None);
         assert_eq!(span.span_id, None);
+    }
+
+    #[test]
+    fn span_type_is_preserved_and_empty_is_absent() {
+        let typed = Span {
+            name: "GET /cart".to_owned(),
+            r#type: "http.client.request".to_owned(),
+            ..Default::default()
+        };
+        let samples = collect(vec![resource_scoped_trace_request(typed)]);
+        assert_eq!(
+            find_span(&samples).r#type.as_deref(),
+            Some("http.client.request")
+        );
+
+        let untyped = Span {
+            name: "operation".to_owned(),
+            ..Default::default()
+        };
+        let samples = collect(vec![resource_scoped_trace_request(untyped)]);
+        assert_eq!(find_span(&samples).r#type, None);
     }
 
     #[test]

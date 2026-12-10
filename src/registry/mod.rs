@@ -25,7 +25,8 @@ use check::RegistryCheckArgs;
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
 use weaver_common::http_auth::HttpAuthResolver;
 use weaver_common::log_warn;
-use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryPath};
+use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryLoader, VirtualDirectoryPath};
+use weaver_common::CountLimit;
 use weaver_config::{
     CliOverrides, CommandConfig, EffectivePolicyConfig, EffectiveRegistryConfig,
     EffectiveResolveConfig,
@@ -241,13 +242,30 @@ pub struct RegistryArgs {
     /// [default: false]
     #[arg(long, num_args = 0..=1, default_missing_value = "true", require_equals = true)]
     pub v2: Option<bool>,
+
+    /// Maximum size accepted when reading a single semantic convention YAML file.
+    /// Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`),
+    /// or `unlimited` / `0` to disable. [default: 64MiB]
+    #[arg(long, value_name = "SIZE")]
+    pub max_yaml_file_size: Option<weaver_common::vdir::ByteSizeLimit>,
+
+    /// Maximum number of warnings propagated across dependency loading.
+    /// Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
+    #[arg(long, value_name = "COUNT")]
+    pub max_dependency_warnings: Option<CountLimit>,
 }
 
 impl RegistryArgs {
     /// Field names to list in `excluded_args()` for any command that
     /// flattens `RegistryArgs`.
-    pub const EXCLUDED_ARGS: &[&str] =
-        &["registry", "follow_symlinks", "include_unreferenced", "v2"];
+    pub const EXCLUDED_ARGS: &[&str] = &[
+        "registry",
+        "follow_symlinks",
+        "include_unreferenced",
+        "v2",
+        "max_yaml_file_size",
+        "max_dependency_warnings",
+    ];
 
     /// Apply CLI overrides (layer 3) onto an effective registry config.
     pub fn apply_to(&self, effective: &mut EffectiveRegistryConfig) {
@@ -262,6 +280,12 @@ impl RegistryArgs {
         }
         if let Some(v) = self.v2 {
             effective.v2 = v;
+        }
+        if let Some(limit) = self.max_yaml_file_size {
+            effective.max_yaml_file_size = limit;
+        }
+        if let Some(limit) = self.max_dependency_warnings {
+            effective.max_dependency_warnings = limit.as_count();
         }
     }
 }
@@ -291,12 +315,23 @@ pub struct PolicyArgs {
     /// [default: false]
     #[arg(long, num_args = 0..=1, default_missing_value = "true", require_equals = true)]
     pub display_policy_coverage: Option<bool>,
+
+    /// Maximum wall-clock execution duration for Rego policy evaluation.
+    /// Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds,
+    /// or `unlimited` / `0` to disable. [default: 30s]
+    #[arg(long, value_name = "DURATION")]
+    pub policy_timeout: Option<weaver_common::DurationLimit>,
 }
 
 impl PolicyArgs {
     /// Field names to list in `excluded_args()` for any command that
     /// flattens `PolicyArgs`.
-    pub const EXCLUDED_ARGS: &[&str] = &["policy", "skip_policies", "display_policy_coverage"];
+    pub const EXCLUDED_ARGS: &[&str] = &[
+        "policy",
+        "skip_policies",
+        "display_policy_coverage",
+        "policy_timeout",
+    ];
 
     /// Apply CLI overrides (layer 3) onto an effective policy config.
     pub fn apply_to(&self, effective: &mut EffectivePolicyConfig) {
@@ -308,6 +343,9 @@ impl PolicyArgs {
         }
         if let Some(v) = self.display_policy_coverage {
             effective.display_policy_coverage = v;
+        }
+        if let Some(timeout) = self.policy_timeout {
+            effective.timeout = timeout;
         }
     }
 }
@@ -433,64 +471,64 @@ pub(crate) fn apply_template_config(
 /// Manage a semantic convention registry and return the exit code.
 ///
 /// The dispatcher in `main.rs` loads `.weaver.toml` (via the global
-/// `--config` flag or cwd discovery) and the [`HttpAuthResolver`]; both are
+/// `--config` flag or cwd discovery) and the [`VirtualDirectoryLoader`]; both are
 /// threaded into every subcommand here.
 pub fn semconv_registry(
     command: &RegistryCommand,
     cfg: Option<&weaver_config::WeaverConfig>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> CmdResult {
     match &command.command {
         RegistrySubCommand::Check(args) => CmdResult::new(
-            check::command(args, cfg, auth),
+            check::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Generate(args) => CmdResult::new(
-            generate::command(args, cfg, auth),
+            generate::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Stats(args) => CmdResult::new(
-            stats::command(args, cfg, auth),
+            stats::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Resolve(args) => CmdResult::new(
-            resolve::command(args, cfg, auth),
+            resolve::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Search(args) => CmdResult::new(
-            search::command(args, cfg, auth),
+            search::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::UpdateMarkdown(args) => CmdResult::new(
-            update_markdown::command(args, cfg, auth),
+            update_markdown::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::JsonSchema(args) => CmdResult::new(
-            json_schema::command(args, cfg, auth),
+            json_schema::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Diff(args) => CmdResult::new(
-            diff::command(args, cfg, auth),
+            diff::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::LiveCheck(args) => CmdResult::new(
-            live_check::command(args, cfg, auth),
+            live_check::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Emit(args) => CmdResult::new(
-            emit::command(args, cfg, auth),
+            emit::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Mcp(args) => CmdResult::new(
-            mcp::command(args, cfg, auth),
+            mcp::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Infer(args) => CmdResult::new(
-            infer::command(args, cfg, auth),
+            infer::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Package(args) => CmdResult::new(
-            package::command(args, cfg, auth),
+            package::command(args, cfg, vdir_loader),
             args.diagnostic.to_effective(cfg),
         ),
     }
@@ -500,7 +538,7 @@ pub fn semconv_registry(
 /// directories own the files the sources point to.
 pub(crate) fn resolve_advice_policies(
     paths: &[VirtualDirectoryPath],
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<(Vec<AdvicePolicySource>, Vec<VirtualDirectory>), DiagnosticMessages> {
     let mut dirs = Vec::with_capacity(paths.len());
     let sources = paths
@@ -509,7 +547,8 @@ pub(crate) fn resolve_advice_policies(
             if let Some(builtin) = AdvicePolicySource::builtin(&path.to_string())? {
                 return Ok(builtin);
             }
-            let dir = VirtualDirectory::try_new_with_auth(path, auth)
+            let dir = vdir_loader
+                .open(path)
                 .map_err(DiagnosticMessages::from_error)?;
             let source = AdvicePolicySource::Path(dir.path_buf());
             dirs.push(dir);
@@ -644,5 +683,158 @@ pub(crate) mod tests {
              Add a config field, or list in `excluded_args()`.",
             cmd = A::SUBCOMMAND,
         );
+    }
+
+    #[test]
+    fn max_yaml_file_size_config_and_cli_override() {
+        use crate::registry::RegistryCommand;
+        use clap::Parser;
+
+        let temp_cfg = tempfile::NamedTempFile::new().expect("temp config file");
+        std::fs::write(
+            temp_cfg.path(),
+            r#"
+[registry]
+max_yaml_file_size = "16MiB"
+"#,
+        )
+        .expect("write temp config");
+        let wc = weaver_config::load(temp_cfg.path()).expect("load config");
+
+        let cli = Cli::try_parse_from(["weaver", "registry", "check"]).expect("parse check");
+        let Some(crate::cli::Commands::Registry(RegistryCommand {
+            command: crate::registry::RegistrySubCommand::Check(args),
+        })) = cli.command
+        else {
+            panic!("expected registry check");
+        };
+        let effective = crate::registry::load_config(&args, Some(&wc)).expect("load effective");
+        assert_eq!(
+            effective.registry.max_yaml_file_size.as_bytes(),
+            Some(16 * 1024 * 1024)
+        );
+
+        let cli_unlimited = Cli::try_parse_from([
+            "weaver",
+            "registry",
+            "check",
+            "--max-yaml-file-size",
+            "unlimited",
+        ])
+        .expect("parse unlimited check");
+        let Some(crate::cli::Commands::Registry(RegistryCommand {
+            command: crate::registry::RegistrySubCommand::Check(args_unlimited),
+        })) = cli_unlimited.command
+        else {
+            panic!("expected registry check");
+        };
+        let effective_unlimited =
+            crate::registry::load_config(&args_unlimited, Some(&wc)).expect("load unlimited");
+        assert_eq!(
+            effective_unlimited.registry.max_yaml_file_size.as_bytes(),
+            None
+        );
+    }
+
+    #[test]
+    fn test_cli_parses_max_dependency_warnings_and_layers_over_config() {
+        use super::RegistrySubCommand;
+        use clap::Parser;
+        use weaver_common::CountLimit;
+        use weaver_config::DEFAULT_MAX_DEPENDENCY_WARNINGS;
+
+        let cli = Cli::try_parse_from([
+            "weaver",
+            "registry",
+            "check",
+            "--max-dependency-warnings",
+            "unlimited",
+        ])
+        .expect("expected --max-dependency-warnings unlimited to parse");
+        let crate::cli::Commands::Registry(registry_cmd) = cli.command.expect("command set") else {
+            panic!("expected registry command");
+        };
+        let RegistrySubCommand::Check(check_args) = registry_cmd.command else {
+            panic!("expected check command");
+        };
+
+        let default_cli = Cli::try_parse_from(["weaver", "registry", "check"])
+            .expect("expected bare registry check to parse");
+        let crate::cli::Commands::Registry(default_reg_cmd) =
+            default_cli.command.expect("command set")
+        else {
+            panic!("expected registry command");
+        };
+        let RegistrySubCommand::Check(default_args) = default_reg_cmd.command else {
+            panic!("expected check command");
+        };
+
+        // Default: 10000
+        let default_cmd =
+            super::load_config(&default_args, None).expect("default load_config succeeds");
+        assert_eq!(
+            default_cmd.registry.max_dependency_warnings,
+            Some(DEFAULT_MAX_DEPENDENCY_WARNINGS)
+        );
+
+        // Config layer: custom integer
+        let mut wc = weaver_config::WeaverConfig::default();
+        wc.registry.max_dependency_warnings = Some(CountLimit(Some(42)));
+        let cfg_cmd =
+            super::load_config(&default_args, Some(&wc)).expect("config load_config succeeds");
+        assert_eq!(cfg_cmd.registry.max_dependency_warnings, Some(42));
+
+        // CLI layer: unlimited overrides config
+        let cli_cmd = super::load_config(&check_args, Some(&wc)).expect("cli load_config succeeds");
+        assert_eq!(cli_cmd.registry.max_dependency_warnings, None);
+    }
+
+    #[test]
+    fn policy_timeout_config_and_cli_override() {
+        use crate::registry::RegistryCommand;
+        use clap::Parser;
+        use std::time::Duration;
+
+        let temp_cfg = tempfile::NamedTempFile::new().expect("temp config file");
+        std::fs::write(
+            temp_cfg.path(),
+            r#"
+[policy]
+timeout = "2m"
+"#,
+        )
+        .expect("write temp config");
+        let wc = weaver_config::load(temp_cfg.path()).expect("load config");
+
+        let cli = Cli::try_parse_from(["weaver", "registry", "check"]).expect("parse check");
+        let Some(crate::cli::Commands::Registry(RegistryCommand {
+            command: crate::registry::RegistrySubCommand::Check(args),
+        })) = cli.command
+        else {
+            panic!("expected registry check");
+        };
+        let effective = crate::registry::load_config(&args, Some(&wc)).expect("load effective");
+        assert_eq!(
+            effective.policy.timeout.as_duration(),
+            Some(Duration::from_secs(120))
+        );
+
+        let cli_unlimited = Cli::try_parse_from([
+            "weaver",
+            "registry",
+            "check",
+            "--policy-timeout",
+            "unlimited",
+        ])
+        .expect("parse unlimited check");
+        let Some(crate::cli::Commands::Registry(RegistryCommand {
+            command: crate::registry::RegistrySubCommand::Check(args_unlimited),
+        })) = cli_unlimited.command
+        else {
+            panic!("expected registry check");
+        };
+        let effective_unlimited =
+            crate::registry::load_config(&args_unlimited, Some(&wc)).expect("load unlimited");
+        assert_eq!(effective_unlimited.policy.timeout.as_duration(), None);
     }
 }

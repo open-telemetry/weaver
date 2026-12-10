@@ -196,6 +196,8 @@ deny contains builtin.make_advice("contains_test", "violation", {}, "Attribute n
 > **Warning**
 > Every policy shares the `live_check_advice` package, so a function defined in two files is one function with two definitions. When the definitions differ, policy evaluation fails, and when the files come from different `--advice-policies` sources, live-check panics. Define each helper in one file only, or give it a unique name or its own package.
 
+The [v2 `input` JSON schema](/schemas/live-check.advice-input.v2.json) defines every field of `input`, except the `attributes_by_key` and `filtered_attributes_by_key` maps below. Generate it with `weaver registry json-schema -j live-check-advice-input-v2`, or `-j live-check-advice-input` for a v1 registry.
+
 `input.sample` contains the sample entity for assessment wrapped in a type e.g. `input.sample.attribute` or `input.sample.span`.
 
 `input.resource` contains the resource associated with the signal being assessed, or `null` when no resource is available.
@@ -210,13 +212,15 @@ input.sample.span.attributes_by_key["error.type"] == "timeout"
 
 The maps exist only in the policy input. They are not in the report.
 
-`input.registry_attribute`, when present, contains the matching attribute definition from the supplied registry. For a v2 registry it is the definition from the matched signal or attribute groups, which can come from a dependency.
+`input.registry_attribute`, when present, contains the matching attribute definition from the supplied registry. For a v2 registry it is a [materialized](/schemas/semconv-schemas.md#materialized-resolved-schema) base attribute definition, taken from the matched signal, attribute groups, or top-level registry attributes, including dependencies. Because it is the base definition, signal-level fields such as `requirement_level` are not present. For a v1 registry it is a resolved attribute.
 
-`input.registry_group`, when present, contains the matching group definition from the supplied registry.
+`input.registry_group`, when present, contains the matching group definition from the supplied registry. For a v2 registry it is a [materialized](/schemas/semconv-schemas.md#materialized-resolved-schema) metric, span or event. For a v1 registry it is a resolved group.
+
+#### Policy `data`
 
 `data` contains a structure derived from the supplied `Registry`. A jq preprocessor takes the `Registry` (and maps for attributes and templates) to produce the `data` for the policy. With `search_all_attributes`, the attribute and template maps also hold the attributes of every dependency of a v2 registry. If the jq is simply `.` this will passthrough as-is. Preprocessing is used to improve Rego performance and to simplify policy definitions. With this model `data` is processed once whereas the Rego policy runs for every sample entity as it arrives in the stream.
 
-The default preprocessor produces these keys:
+The default preprocessor produces these keys. A custom `--advice-preprocessor` replaces them with its own output.
 
 - `data.attributes_set`: every attribute name in the registry, as a map from name to `true`. With `search_all_attributes`, it also holds the attribute names of every dependency of a v2 registry.
 - `data.deprecated_attributes_set`: the deprecated subset of those names, in the same shape.
@@ -375,8 +379,8 @@ corresponding live-check samples in the report:
 weaver registry live-check --format json --output ./outdir
 ```
 
-Spans include `trace_id`, `span_id`, `parent_span_id`, `trace_state`,
-`start_time`, and `end_time`. Span events include `timestamp`, span links
+Spans include `type` (when the OTLP span sets it), `trace_id`, `span_id`,
+`parent_span_id`, `trace_state`, `start_time`, and `end_time`. Span events include `timestamp`, span links
 include their linked `trace_id` and `span_id`, logs include their trace and
 span IDs plus `timestamp`, and metric data points include `start_time` and
 `end_time`. Timestamps use RFC 3339 format.

@@ -25,22 +25,31 @@
 ///   MUST NOT have any observable effects for consumers.
 ///
 /// Status: \[Alpha\]
+///
+/// \[Since v1.7.0\]
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ProfilesDictionary {
     /// Mappings from address ranges to the image/binary/library mapped
     /// into that address range referenced by locations via Location.mapping_index.
     ///
     /// mapping_table\[0\] MUST be the zero value (Mapping{}) and present.
+    ///
+    /// \[Since v1.7.0\]
     #[prost(message, repeated, tag = "1")]
     pub mapping_table: ::prost::alloc::vec::Vec<Mapping>,
     /// Locations referenced by samples via Stack.location_indices.
     ///
     /// location_table\[0\] MUST be the zero value (Location{}) and present.
+    ///
+    /// \[Since v1.7.0\]
     #[prost(message, repeated, tag = "2")]
     pub location_table: ::prost::alloc::vec::Vec<Location>,
     /// Functions referenced by locations via Line.function_index.
     ///
     /// function_table\[0\] MUST be the zero value (Function{}) and present.
+    ///
+    /// \[Since v1.7.0\]
     #[prost(message, repeated, tag = "3")]
     pub function_table: ::prost::alloc::vec::Vec<Function>,
     /// Links referenced by samples via Sample.link_index.
@@ -51,11 +60,15 @@ pub struct ProfilesDictionary {
     /// are both appropriate zero/invalid values per the trace.proto:Span definition,
     /// the latter SHOULD be used for link_table\[0\] for better compatibility with codecs
     /// strictly expecting 16/8 byte array lengths.
+    ///
+    /// \[Since v1.7.0\]
     #[prost(message, repeated, tag = "4")]
     pub link_table: ::prost::alloc::vec::Vec<Link>,
     /// A common table for strings referenced by various messages.
     ///
     /// string_table\[0\] MUST be "" and present.
+    ///
+    /// \[Since v1.7.0\]
     #[prost(string, repeated, tag = "5")]
     pub string_table: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     /// A common table for attributes referenced by the Profile, Sample, Mapping
@@ -74,16 +87,20 @@ pub struct ProfilesDictionary {
     /// impractically increasing the profile size.
     ///
     /// Examples of attributes:
-    /// "/http/user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_14_2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/71.0.3578.98 Safari/537.36"
-    /// "abc.com/myattribute": true
+    /// "user_agent.original": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_14_2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/71.0.3578.98 Safari/537.36"
+    /// "com.example.myattribute": true
     /// "allocation_size": 128 bytes
     ///
     /// attribute_table\[0\] MUST be the zero value (KeyValueAndUnit{}) and present.
+    ///
+    /// \[Since v1.7.0\]
     #[prost(message, repeated, tag = "6")]
     pub attribute_table: ::prost::alloc::vec::Vec<KeyValueAndUnit>,
     /// Stacks referenced by samples via Sample.stack_index.
     ///
     /// stack_table\[0\] MUST be the zero value (Stack{}) and present.
+    ///
+    /// \[Since v1.8.0\]
     #[prost(message, repeated, tag = "7")]
     pub stack_table: ::prost::alloc::vec::Vec<Stack>,
 }
@@ -99,6 +116,9 @@ pub struct ProfilesDictionary {
 /// as well.
 ///
 /// Status: \[Alpha\]
+///
+/// \[Since v1.4.0\]
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ProfilesData {
     /// An array of ResourceProfiles.
@@ -109,23 +129,34 @@ pub struct ProfilesData {
     /// Other resource groupings are possible as well and clarified via
     /// Resource.attributes and semantic conventions.
     /// Tools that visualize profiles SHOULD prefer displaying
-    /// resources_profiles\[0\].scope_profiles\[0\].profiles\[0\] by default.
+    /// resource_profiles\[0\].scope_profiles\[0\].profiles\[0\] by default.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(message, repeated, tag = "1")]
     pub resource_profiles: ::prost::alloc::vec::Vec<ResourceProfiles>,
     /// A single instance of ProfilesDictionary shared across the entire message.
+    ///
+    /// \[Since v1.7.0\]
     #[prost(message, optional, tag = "2")]
     pub dictionary: ::core::option::Option<ProfilesDictionary>,
 }
 /// A collection of ScopeProfiles from a Resource.
 ///
 /// Status: \[Alpha\]
+///
+/// \[Since v1.4.0\]
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ResourceProfiles {
     /// The resource for the profiles in this message.
     /// If this field is not set then no resource info is known.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(message, optional, tag = "1")]
     pub resource: ::core::option::Option<super::super::resource::v1::Resource>,
     /// A list of ScopeProfiles that originate from this resource.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(message, repeated, tag = "2")]
     pub scope_profiles: ::prost::alloc::vec::Vec<ScopeProfiles>,
     /// The Schema URL, if known. This is the identifier of the Schema that the resource data
@@ -134,20 +165,29 @@ pub struct ResourceProfiles {
     /// <https://opentelemetry.io/docs/specs/otel/schemas/#schema-url>
     /// This schema_url applies to the data in the "resource" field. It does not apply
     /// to the data in the "scope_profiles" field, which has its own schema_url field.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(string, tag = "3")]
     pub schema_url: ::prost::alloc::string::String,
 }
 /// A collection of Profiles produced by an InstrumentationScope.
 ///
 /// Status: \[Alpha\]
+///
+/// \[Since v1.4.0\]
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ScopeProfiles {
     /// The instrumentation scope information for the profiles in this message.
     /// Semantically when InstrumentationScope isn't set, it is equivalent with
     /// an empty instrumentation scope name (unknown).
+    ///
+    /// \[Since v1.4.0\]
     #[prost(message, optional, tag = "1")]
     pub scope: ::core::option::Option<super::super::common::v1::InstrumentationScope>,
     /// A list of Profiles that originate from this instrumentation scope.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(message, repeated, tag = "2")]
     pub profiles: ::prost::alloc::vec::Vec<Profile>,
     /// The Schema URL, if known. This is the identifier of the Schema that the profile data
@@ -156,6 +196,8 @@ pub struct ScopeProfiles {
     /// <https://opentelemetry.io/docs/specs/otel/schemas/#schema-url>
     /// This schema_url applies to the data in the "scope" field and all profiles in the
     /// "profiles" field.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(string, tag = "3")]
     pub schema_url: ::prost::alloc::string::String,
 }
@@ -165,6 +207,9 @@ pub struct ScopeProfiles {
 /// specific fields.
 ///
 /// Status: \[Alpha\]
+///
+/// \[Since v1.4.0\]
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Profile {
     /// The type and unit of all Sample.values in this profile.
@@ -172,12 +217,18 @@ pub struct Profile {
     /// \["cpu","nanoseconds"\] or \["off_cpu","nanoseconds"\]
     /// For a heap profile, this might be:
     /// \["allocated_objects","count"\] or \["allocated_space","bytes"\],
+    ///
+    /// \[Since v1.4.0\]
     #[prost(message, optional, tag = "1")]
     pub sample_type: ::core::option::Option<ValueType>,
     /// The set of samples recorded in this profile.
+    ///
+    /// \[Since v1.9.0\]
     #[prost(message, repeated, tag = "2")]
     pub samples: ::prost::alloc::vec::Vec<Sample>,
-    /// Time of collection (UTC) as nanoseconds since the UNIX epoch.
+    /// Start time of the profile, in nanoseconds since the UNIX epoch (UTC).
+    ///
+    /// \[Since v1.4.0\]
     #[prost(fixed64, tag = "3")]
     pub time_unix_nano: u64,
     /// Duration of the profile in nanoseconds. For instant profiles like
@@ -185,6 +236,8 @@ pub struct Profile {
     /// to set time_unix_nano to the process start time and duration_nano to
     /// the relative time when the profile was gathered so that Sample.timestamps_unix_nano
     /// values fall within the profile time range.
+    ///
+    /// \[Since v1.8.0\]
     #[prost(uint64, tag = "4")]
     pub duration_nano: u64,
     /// The type and the unit of the events between sampled occurrences for
@@ -202,10 +255,14 @@ pub struct Profile {
     ///   period=262144 might represent a heap profile where the recorded sample
     ///   metric is the size of the live heap while the periodic sampling is done
     ///   using the number of cumulatively allocated bytes.
+    ///
+    /// \[Since v1.8.0\]
     #[prost(message, optional, tag = "5")]
     pub period_type: ::core::option::Option<ValueType>,
     /// The distance between sampled occurrences for periodic sampling profiles.
     /// The value is of the period_type type and unit.
+    ///
+    /// \[Since v1.8.0\]
     #[prost(int64, tag = "6")]
     pub period: i64,
     /// A globally unique identifier for a profile. The ID is a 16-byte array. An ID with
@@ -214,11 +271,15 @@ pub struct Profile {
     /// in this field as not equal, even if they represented the same object at an earlier
     /// time.
     /// This field is optional; an ID may be assigned to an ID-less profile in a later step.
+    ///
+    /// \[Since v1.9.0\]
     #[prost(bytes = "vec", tag = "7")]
     pub profile_id: ::prost::alloc::vec::Vec<u8>,
     /// The number of attributes that were discarded. Attributes
     /// can be discarded because their keys are too long or because there are too many
     /// attributes. If this value is 0, then no attributes were dropped.
+    ///
+    /// \[Since v1.9.0\]
     #[prost(uint32, tag = "8")]
     pub dropped_attributes_count: u32,
     /// The original payload format. See also original_payload. It MUST be set
@@ -232,13 +293,19 @@ pub struct Profile {
     /// Profiles format. Including the original data allows receivers to store or
     /// reexport the data without loss. Because the original payload can be large,
     /// its inclusion is optional.
+    ///
+    /// \[Since v1.9.0\]
     #[prost(string, tag = "9")]
     pub original_payload_format: ::prost::alloc::string::String,
     /// The original payload bytes. See also original_payload_format. It MUST be set
     /// together with original_payload_format or both left unset \[optional\].
+    ///
+    /// \[Since v1.9.0\]
     #[prost(bytes = "vec", tag = "10")]
     pub original_payload: ::prost::alloc::vec::Vec<u8>,
     /// References to attributes in attribute_table. \[optional\]
+    ///
+    /// \[Since v1.9.0\]
     #[prost(int32, repeated, tag = "11")]
     pub attribute_indices: ::prost::alloc::vec::Vec<i32>,
 }
@@ -246,25 +313,39 @@ pub struct Profile {
 /// Connects a profile sample to a trace span, identified by unique trace and span IDs.
 ///
 /// Status: \[Alpha\]
+///
+/// \[Since v1.4.0\]
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Link {
     /// A unique identifier of the trace that this linked span is part of. The ID is a
     /// 16-byte array.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(bytes = "vec", tag = "1")]
     pub trace_id: ::prost::alloc::vec::Vec<u8>,
     /// A unique identifier for the linked span. The ID is an 8-byte array.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(bytes = "vec", tag = "2")]
     pub span_id: ::prost::alloc::vec::Vec<u8>,
 }
 /// ValueType describes the type and units of a value.
 ///
 /// Status: \[Alpha\]
+///
+/// \[Since v1.4.0\]
+#[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ValueType {
     /// Index into ProfilesDictionary.string_table.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(int32, tag = "1")]
     pub type_strindex: i32,
     /// Index into ProfilesDictionary.string_table.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(int32, tag = "2")]
     pub unit_strindex: i32,
 }
@@ -300,23 +381,36 @@ pub struct ValueType {
 /// adopt the same data recording style.
 ///
 /// Status: \[Alpha\]
+///
+/// \[Since v1.4.0\]
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Sample {
     /// Reference to stack in ProfilesDictionary.stack_table.
+    ///
+    /// \[Since v1.8.0\]
     #[prost(int32, tag = "1")]
     pub stack_index: i32,
     /// References to attributes in ProfilesDictionary.attribute_table. \[optional\]
+    ///
+    /// \[Since v1.5.0\]
     #[prost(int32, repeated, tag = "2")]
     pub attribute_indices: ::prost::alloc::vec::Vec<i32>,
     /// Reference to link in ProfilesDictionary.link_table. \[optional\]
     /// 0 means no link exists.
+    ///
+    /// \[Since v1.10.0\]
     #[prost(int32, tag = "3")]
     pub link_index: i32,
     /// Measured values. The type and unit of each value is defined by Profile.sample_type.
+    ///
+    /// \[Since v1.10.0\]
     #[prost(int64, repeated, tag = "4")]
     pub values: ::prost::alloc::vec::Vec<i64>,
     /// Timestamps (UTC) as nanoseconds since the UNIX epoch. The timestamps SHOULD fall within the
     /// \[Profile.time_unix_nano, Profile.time_unix_nano + Profile.duration_nano) interval.
+    ///
+    /// \[Since v1.8.0\]
     #[prost(fixed64, repeated, tag = "5")]
     pub timestamps_unix_nano: ::prost::alloc::vec::Vec<u64>,
 }
@@ -324,49 +418,72 @@ pub struct Sample {
 /// file offset, and metadata like build ID
 ///
 /// Status: \[Alpha\]
+///
+/// \[Since v1.4.0\]
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Mapping {
     /// Address at which the binary (or DLL) is loaded into memory.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(uint64, tag = "1")]
     pub memory_start: u64,
     /// The limit of the address range occupied by this mapping.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(uint64, tag = "2")]
     pub memory_limit: u64,
     /// Offset in the binary that corresponds to the first mapped address.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(uint64, tag = "3")]
     pub file_offset: u64,
     /// The object this entry is loaded from.  This can be a filename on
     /// disk for the main binary and shared libraries, or a virtual
     /// abstraction like "\[vdso\]".
     ///
+    /// \[Since v1.4.0\]
+    ///
     /// Index into ProfilesDictionary.string_table.
     #[prost(int32, tag = "4")]
     pub filename_strindex: i32,
     /// References to attributes in ProfilesDictionary.attribute_table. \[optional\]
+    ///
+    /// \[Since v1.4.0\]
     #[prost(int32, repeated, tag = "5")]
     pub attribute_indices: ::prost::alloc::vec::Vec<i32>,
 }
 /// A Stack represents a stack trace as a list of locations (leaf first).
 /// For example, the stack trace resulting from the call stack
 /// main -> foo -> bar would be encoded into the location_indices list
-/// \[2, 1, 0\] which references the locations in location_table as:
-/// \[Location{"main"}, Location{"foo"}, Location{"bar"}\].
+/// \[3, 2, 1\] which references the locations in location_table as:
+/// \[Location{}, Location{"main"}, Location{"foo"}, Location{"bar"}\].
 ///
 /// Status: \[Alpha\]
+///
+/// \[Since v1.8.0\]
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Stack {
     /// References to locations in ProfilesDictionary.location_table.
     /// The first location is the leaf frame.
+    ///
+    /// \[Since v1.8.0\]
     #[prost(int32, repeated, tag = "1")]
     pub location_indices: ::prost::alloc::vec::Vec<i32>,
 }
 /// Contains function and line table debug information for a single frame.
 ///
 /// Status: \[Alpha\]
+///
+/// \[Since v1.4.0\]
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Location {
     /// Reference to mapping in ProfilesDictionary.mapping_table.
     /// 0 means unknown or not applicable.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(int32, tag = "1")]
     pub mapping_index: i32,
     /// The instruction address for this location, if available.  It
@@ -374,6 +491,8 @@ pub struct Location {
     /// for the corresponding mapping. A non-leaf address may be in the
     /// middle of a call instruction. It is up to display tools to find
     /// the beginning of the instruction if necessary.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(uint64, tag = "2")]
     pub address: u64,
     /// Multiple lines indicate this location has inlined functions,
@@ -383,24 +502,37 @@ pub struct Location {
     /// E.g., if memcpy() is inlined into printf:
     /// lines\[0\].function_name == "memcpy"
     /// lines\[1\].function_name == "printf"
+    ///
+    /// \[Since v1.9.0\]
     #[prost(message, repeated, tag = "3")]
     pub lines: ::prost::alloc::vec::Vec<Line>,
     /// References to attributes in ProfilesDictionary.attribute_table. \[optional\]
+    ///
+    /// \[Since v1.4.0\]
     #[prost(int32, repeated, tag = "4")]
     pub attribute_indices: ::prost::alloc::vec::Vec<i32>,
 }
 /// Details a specific line in a source code, linked to a function.
 ///
 /// Status: \[Alpha\]
+///
+/// \[Since v1.4.0\]
+#[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Line {
     /// Reference to function in ProfilesDictionary.function_table.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(int32, tag = "1")]
     pub function_index: i32,
     /// Line number in source code. 1-based, 0 means unset.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(int64, tag = "2")]
     pub line: i64,
     /// Column number in source code. 1-based, 0 means unset.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(int64, tag = "3")]
     pub column: i64,
 }
@@ -409,19 +541,30 @@ pub struct Line {
 /// {name_strindex, system_name_strindex, filename_strindex} MUST be present.
 ///
 /// Status: \[Alpha\]
+///
+/// \[Since v1.4.0\]
+#[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Function {
     /// The function name. Empty string if not available.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(int32, tag = "1")]
     pub name_strindex: i32,
     /// Function name, as identified by the system. For instance,
     /// it can be a C++ mangled name. Empty string if not available.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(int32, tag = "2")]
     pub system_name_strindex: i32,
     /// Source file containing the function. Empty string if not available.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(int32, tag = "3")]
     pub filename_strindex: i32,
     /// Line number in source file. 1-based, 0 means unset.
+    ///
+    /// \[Since v1.4.0\]
     #[prost(int64, tag = "4")]
     pub start_line: i64,
 }
@@ -431,17 +574,26 @@ pub struct Function {
 /// and allows optional unit information.
 ///
 /// Status: \[Alpha\]
+///
+/// \[Since v1.8.0\]
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct KeyValueAndUnit {
     /// The index into the string table for the attribute's key.
+    ///
+    /// \[Since v1.8.0\]
     #[prost(int32, tag = "1")]
     pub key_strindex: i32,
     /// The value of the attribute.
+    ///
+    /// \[Since v1.8.0\]
     #[prost(message, optional, tag = "2")]
     pub value: ::core::option::Option<super::super::common::v1::AnyValue>,
     /// The index into the string table for the attribute's unit.
     /// zero indicates implicit (by semconv) or non-defined unit.
     /// If present, the unit string SHOULD be in UCUM format.
+    ///
+    /// \[Since v1.8.0\]
     #[prost(int32, tag = "3")]
     pub unit_strindex: i32,
 }

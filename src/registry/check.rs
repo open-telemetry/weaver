@@ -8,8 +8,7 @@ use crate::{DiagnosticArgs, ExitDirectives};
 use clap::Args;
 use log::info;
 use weaver_common::diagnostic::DiagnosticMessages;
-use weaver_common::http_auth::HttpAuthResolver;
-use weaver_common::vdir::VirtualDirectoryPath;
+use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_config::{WeaverCommand, WeaverConfig};
 use weaver_macros::weaver_command;
 use weaver_semconv::registry_repo::RegistryRepo;
@@ -42,7 +41,7 @@ pub struct RegistryCheckArgs {
 pub(crate) fn command(
     args: &RegistryCheckArgs,
     cfg: Option<&WeaverConfig>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
     let mut diag_msgs = DiagnosticMessages::empty();
@@ -52,7 +51,7 @@ pub(crate) fn command(
         &cmd_config.registry,
         &cmd_config.policy,
         &cmd_config.resolve,
-        auth,
+        vdir_loader,
     );
 
     // Initialize the main registry.
@@ -62,7 +61,13 @@ pub(crate) fn command(
     let baseline = if let Some(br) = args.baseline_registry.as_ref() {
         // ignore non-fatal loading warnings for baseline.
         let mut ignored = DiagnosticMessages::empty();
-        let registry_repo = RegistryRepo::try_new_with_auth(None, br, &mut vec![], auth)?;
+        let registry_repo = RegistryRepo::try_new_with_loader_and_limit(
+            None,
+            br,
+            &mut vec![],
+            vdir_loader,
+            cmd_config.registry.max_yaml_file_size.as_bytes(),
+        )?;
         Some(weaver.load_and_resolve_repo(registry_repo, &mut ignored)?)
     } else {
         None
@@ -92,8 +97,7 @@ mod tests {
         semconv_registry, PolicyArgs, RegistryArgs, RegistryCommand, RegistrySubCommand,
     };
     use crate::run_command;
-    use weaver_common::http_auth::HttpAuthResolver;
-    use weaver_common::vdir::VirtualDirectoryPath;
+    use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 
     #[test]
     fn test_config_cli_consistency() {
@@ -177,6 +181,8 @@ mod tests {
             future: false,
             allow_git_credentials: false,
             config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Check(RegistryCheckArgs {
                     registry: RegistryArgs {
@@ -206,6 +212,8 @@ mod tests {
             future: false,
             allow_git_credentials: false,
             config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Check(RegistryCheckArgs {
                     registry: RegistryArgs {
@@ -246,7 +254,7 @@ mod tests {
             }),
         };
 
-        let cmd_result = semconv_registry(&registry_cmd, None, &HttpAuthResolver::empty());
+        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
         // Violations should be observed.
         assert!(cmd_result.command_result.is_err());
         if let Err(diag_msgs) = cmd_result.command_result {
@@ -282,7 +290,7 @@ mod tests {
                 diagnostic: Default::default(),
             }),
         };
-        let cmd_result = semconv_registry(&registry_cmd, None, &HttpAuthResolver::empty());
+        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
         // V2 Violations should be observed.
         assert!(cmd_result.command_result.is_err());
         if let Err(diag_msgs) = cmd_result.command_result {
@@ -321,7 +329,7 @@ mod tests {
                 diagnostic: Default::default(),
             }),
         };
-        let cmd_result = semconv_registry(&registry_cmd, None, &HttpAuthResolver::empty());
+        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
         assert!(cmd_result.command_result.is_err());
         if let Err(diag_msgs) = cmd_result.command_result {
             // The metric names two entities of the dependency. Only `host` is
@@ -363,7 +371,7 @@ mod tests {
                 diagnostic: Default::default(),
             }),
         };
-        let cmd_result = semconv_registry(&registry_cmd, None, &HttpAuthResolver::empty());
+        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
         // V2 Violations should be observed.
         assert!(cmd_result.command_result.is_err());
         if let Err(diag_msgs) = cmd_result.command_result {
@@ -400,7 +408,7 @@ mod tests {
                 diagnostic: Default::default(),
             }),
         };
-        let cmd_result = semconv_registry(&registry_cmd, None, &HttpAuthResolver::empty());
+        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
         // V2 should warn about before_resolution.
         assert!(cmd_result.command_result.is_err());
         if let Err(diag_msgs) = cmd_result.command_result {
@@ -436,7 +444,7 @@ mod tests {
                 diagnostic: Default::default(),
             }),
         };
-        let cmd_result = semconv_registry(&registry_cmd, None, &HttpAuthResolver::empty());
+        let cmd_result = semconv_registry(&registry_cmd, None, &VirtualDirectoryLoader::new());
         assert!(cmd_result.command_result.is_err());
         if let Err(diag_msgs) = cmd_result.command_result {
             let messages = format!("{diag_msgs:?}");

@@ -8,15 +8,12 @@ use rayon::iter::ParallelIterator;
 use rayon::iter::{IntoParallelIterator, ParallelBridge};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::{self, Display};
-use std::fs::File;
-use std::io::BufReader;
 use std::sync::Arc;
 use walkdir::{DirEntry, WalkDir};
-use weaver_common::http_auth::HttpAuthResolver;
 use weaver_common::result::WResult;
-use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryPath};
+use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema as V1Schema;
 use weaver_resolved_schema::v2::provenance::DependencyRef;
 use weaver_resolved_schema::v2::ResolvedTelemetrySchema as V2Schema;
@@ -30,6 +27,12 @@ use crate::{Error, WeaverResolvedSchema};
 
 /// Maximum allowed depth for registry dependency chains.
 const MAX_DEPENDENCY_DEPTH: u32 = 10;
+
+/// Default maximum number of warnings propagated from dependency loading.
+pub const DEFAULT_MAX_DEPENDENCY_WARNINGS: usize = 10_000;
+
+/// Memoized load entry storing a shared loaded registry subtree and its non-fatal warnings.
+type LoadedCache = HashMap<SchemaUrl, (Arc<LoadedSemconvRegistry>, Vec<Error>)>;
 
 /// The semantic convention source format of a registry specification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -62,8 +65,8 @@ pub enum LoadedSemconvRegistry {
         repo: RegistryRepo,
         /// The raw definition schema for this repository.
         specs: Vec<SemConvSpecWithProvenance>,
-        /// The dependencies of this repository.
-        dependencies: Vec<LoadedSemconvRegistry>,
+        /// The dependencies of this repository, shared via `Arc` across DAG fan-in paths.
+        dependencies: Vec<Arc<LoadedSemconvRegistry>>,
     },
     /// A pre-resolved OpenTelemetry V1 schema (`ResolvedTelemetrySchema`) and its direct dependencies.
     Resolved {
@@ -175,21 +178,33 @@ impl LoadedSemconvRegistry {
         }
     }
 
-    /// Returns the depth of the dependency chain for this loaded repository.
-    #[cfg(test)]
+    /// Returns the depth of the dependency chain for this loaded repository (`O(|V| + |E|)` on shared DAGs).
     #[must_use]
     pub fn dependency_depth(&self) -> u32 {
-        match self {
-            LoadedSemconvRegistry::Unresolved { dependencies, .. } => {
-                1 + dependencies
-                    .iter()
-                    .map(|d| d.dependency_depth())
-                    .max()
-                    .unwrap_or_default()
+        fn depth_memo(
+            node: &LoadedSemconvRegistry,
+            memo: &mut HashMap<*const LoadedSemconvRegistry, u32>,
+        ) -> u32 {
+            let ptr: *const LoadedSemconvRegistry = node;
+            if let Some(&cached) = memo.get(&ptr) {
+                return cached;
             }
-            LoadedSemconvRegistry::Resolved { .. } => 1,
-            LoadedSemconvRegistry::ResolvedV2 { .. } => 1,
+            let depth = match node {
+                LoadedSemconvRegistry::Unresolved { dependencies, .. } => {
+                    1 + dependencies
+                        .iter()
+                        .map(|d| depth_memo(d.as_ref(), memo))
+                        .max()
+                        .unwrap_or_default()
+                }
+                LoadedSemconvRegistry::Resolved { .. }
+                | LoadedSemconvRegistry::ResolvedV2 { .. } => 1,
+            };
+            let _ = memo.insert(ptr, depth);
+            depth
         }
+
+        depth_memo(self, &mut HashMap::new())
     }
 
     /// Returns all the registry ids in this loaded registry and its dependencies.
@@ -238,20 +253,35 @@ impl Display for LoadedSemconvRegistry {
 pub(crate) fn load_semconv_repository(
     registry_repo: RegistryRepo,
     follow_symlinks: bool,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
 ) -> WResult<LoadedSemconvRegistry, Error> {
-    load_semconv_repository_with_cache(None, registry_repo, follow_symlinks, auth, &BTreeMap::new())
+    load_semconv_repository_with_cache(
+        None,
+        registry_repo,
+        follow_symlinks,
+        vdir_loader,
+        &BTreeMap::new(),
+        Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
+        Some(DEFAULT_MAX_DEPENDENCY_WARNINGS),
+    )
 }
 
 /// Opens a dependency repository from an explicit override path and verifies its `SchemaUrl`.
 pub(crate) fn open_overridden_repo(
     schema_url: &SchemaUrl,
     override_path: &VirtualDirectoryPath,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
     nfes: &mut Vec<weaver_semconv::Error>,
+    max_yaml_file_size: Option<u64>,
 ) -> Result<RegistryRepo, Error> {
-    let repo = RegistryRepo::try_new_with_auth(Some(schema_url.clone()), override_path, nfes, auth)
-        .map_err(Error::FailToResolveDefinition)?;
+    let repo = RegistryRepo::try_new_with_loader_and_limit(
+        Some(schema_url.clone()),
+        override_path,
+        nfes,
+        vdir_loader,
+        max_yaml_file_size,
+    )
+    .map_err(Error::FailToResolveDefinition)?;
     if repo.schema_url() != schema_url {
         return Err(Error::MismatchSchemaUrl {
             expected: schema_url.as_str().to_owned(),
@@ -267,10 +297,12 @@ pub(crate) fn load_semconv_repository_with_cache(
     cache: Option<&LruCache<SchemaUrl, Arc<WeaverResolvedSchema>>>,
     registry_repo: RegistryRepo,
     follow_symlinks: bool,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
     schema_url_overrides: &BTreeMap<SchemaUrl, VirtualDirectoryPath>,
+    max_yaml_file_size: Option<u64>,
+    max_dependency_warnings: Option<usize>,
 ) -> WResult<LoadedSemconvRegistry, Error> {
-    let mut visited_registries = HashSet::new();
+    let mut loaded_cache = HashMap::new();
     let mut chosen_versions = HashMap::new();
     let mut dependency_chain = Vec::new();
 
@@ -287,12 +319,16 @@ pub(crate) fn load_semconv_repository_with_cache(
         registry_repo,
         follow_symlinks,
         MAX_DEPENDENCY_DEPTH,
-        &mut visited_registries,
+        &mut loaded_cache,
         &mut chosen_versions,
         &mut dependency_chain,
-        auth,
+        vdir_loader,
         schema_url_overrides,
-    );
+        max_yaml_file_size,
+        max_dependency_warnings,
+    )
+    // Unwrap or shallow-clone only the root node; dependencies remain Arc-shared.
+    .map(|arc| Arc::try_unwrap(arc).unwrap_or_else(|a| (*a).clone()));
 
     if let WResult::Ok(_) | WResult::OkWithNFEs(_, _) = result {
         let mut warnings = vec![];
@@ -322,19 +358,47 @@ pub(crate) fn find_pre_resolved(
     cache.peek(schema_url).cloned()
 }
 
-/// Recursively loads a repository and its dependencies while enforcing depth limits and cycle
-/// detection.
+/// Appends dependency warnings while honoring an optional cap and warning once when truncated.
+fn append_bounded_warnings(
+    non_fatal_errors: &mut Vec<Error>,
+    incoming: Vec<Error>,
+    max_dependency_warnings: Option<usize>,
+    warned: &mut bool,
+) {
+    match max_dependency_warnings {
+        Some(limit) => {
+            let remaining = limit.saturating_sub(non_fatal_errors.len());
+            let omitted = incoming.len().saturating_sub(remaining);
+            non_fatal_errors.extend(incoming.into_iter().take(remaining));
+            if omitted > 0 && !*warned {
+                *warned = true;
+                log::warn!(
+                    "Propagated dependency warnings capped at {limit} ({omitted} omitted). \
+                     Increase it with `--max-dependency-warnings <COUNT>` or `[registry].max_dependency_warnings` \
+                     in `.weaver.toml` (use `unlimited` or `0` to disable)."
+                );
+            }
+        }
+        None => non_fatal_errors.extend(incoming),
+    }
+}
+
+/// Recursively loads a repository and its dependencies while enforcing depth limits, cycle
+/// detection, and diamond-DAG memoization.
+#[allow(clippy::too_many_arguments)]
 fn load_semconv_repository_recursive(
     cache: Option<&LruCache<SchemaUrl, Arc<WeaverResolvedSchema>>>,
     registry_repo: RegistryRepo,
     follow_symlinks: bool,
     max_dependency_depth: u32,
-    visited_registries: &mut HashSet<String>,
+    loaded_cache: &mut LoadedCache,
     chosen_versions: &mut HashMap<String, SchemaUrl>,
     dependency_chain: &mut Vec<String>,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
     schema_url_overrides: &BTreeMap<SchemaUrl, VirtualDirectoryPath>,
-) -> WResult<LoadedSemconvRegistry, Error> {
+    max_yaml_file_size: Option<u64>,
+    max_dependency_warnings: Option<usize>,
+) -> WResult<Arc<LoadedSemconvRegistry>, Error> {
     // Make sure we don't go past our max dependency depth.
     if max_dependency_depth == 0 {
         return WResult::FatalErr(Error::MaximumDependencyDepth {
@@ -368,8 +432,15 @@ fn load_semconv_repository_recursive(
         let _ = chosen_versions.insert(registry_name.clone(), schema_url.clone());
     }
 
-    // Also mark as visited for loading purposes.
-    let _ = visited_registries.insert(registry_name.clone());
+    // Reuse an already-loaded subgraph on diamond DAG paths if its depth fits the remaining budget.
+    if let Some((cached, cached_nfes)) = loaded_cache.get(&schema_url) {
+        if cached.dependency_depth() > max_dependency_depth {
+            return WResult::FatalErr(Error::MaximumDependencyDepth {
+                registry_name: registry_repo.registry_path_repr().to_owned(),
+            });
+        }
+        return WResult::with_non_fatal_errors(Arc::clone(cached), cached_nfes.clone());
+    }
 
     // Add current registry to dependency chain
     dependency_chain.push(registry_name.clone());
@@ -400,14 +471,19 @@ fn load_semconv_repository_recursive(
                 },
             };
             let _ = dependency_chain.pop();
-            return WResult::Ok(loaded);
+            return WResult::Ok(Arc::new(loaded));
         }
     }
 
     // Either load a fully resolved repository, or read in raw files.
-    if let Some(manifest) = registry_repo.manifest() {
+    let res = if let Some(manifest) = registry_repo.manifest() {
         if let Some(resolved_url) = registry_repo.resolved_registry_uri() {
-            let res = load_resolved_repository(&resolved_url, auth, declared_dependencies);
+            let res = load_resolved_repository(
+                &resolved_url,
+                vdir_loader,
+                declared_dependencies,
+                max_yaml_file_size,
+            );
 
             // Register dependencies of the resolved schema for conflict resolution.
             if let WResult::Ok(LoadedSemconvRegistry::ResolvedV2 { ref schema, .. })
@@ -421,7 +497,10 @@ fn load_semconv_repository_recursive(
                                 Ok(chosen) => {
                                     let _ = chosen_versions.insert(dep_name, chosen);
                                 }
-                                Err(e) => return WResult::FatalErr(e),
+                                Err(e) => {
+                                    let _ = dependency_chain.pop();
+                                    return WResult::FatalErr(e);
+                                }
                             }
                         }
                     } else {
@@ -429,12 +508,12 @@ fn load_semconv_repository_recursive(
                     }
                 }
             }
-            let _ = dependency_chain.pop();
-            res
+            res.map(Arc::new)
         } else {
             // Load dependencies.
             let mut loaded_dependencies = vec![];
             let mut non_fatal_errors: Vec<Error> = vec![];
+            let mut warned_limit = false;
             let mut seen_dependencies: HashMap<String, &Dependency> = HashMap::new();
 
             let dependencies = manifest.dependencies();
@@ -452,32 +531,57 @@ fn load_semconv_repository_recursive(
                 let mut semconv_nfes: Vec<weaver_semconv::Error> = vec![];
                 let d_repo_res =
                     if let Some(override_path) = schema_url_overrides.get(&d.schema_url) {
-                        open_overridden_repo(&d.schema_url, override_path, auth, &mut semconv_nfes)
+                        open_overridden_repo(
+                            &d.schema_url,
+                            override_path,
+                            vdir_loader,
+                            &mut semconv_nfes,
+                            max_yaml_file_size,
+                        )
                     } else {
-                        RegistryRepo::try_new_dependency_with_auth(d, &mut semconv_nfes, auth)
-                            .map_err(Error::from)
+                        RegistryRepo::try_new_dependency_with_loader_and_limit(
+                            d,
+                            &mut semconv_nfes,
+                            vdir_loader,
+                            max_yaml_file_size,
+                        )
+                        .map_err(Error::from)
                     };
 
                 match d_repo_res {
                     Ok(d_repo) => {
-                        non_fatal_errors
-                            .extend(semconv_nfes.into_iter().map(Error::FailToResolveDefinition));
+                        append_bounded_warnings(
+                            &mut non_fatal_errors,
+                            semconv_nfes
+                                .into_iter()
+                                .map(Error::FailToResolveDefinition)
+                                .collect(),
+                            max_dependency_warnings,
+                            &mut warned_limit,
+                        );
                         // so we need to make sure the dependency chain only include direct dependencies of each other.
                         match load_semconv_repository_recursive(
                             cache,
                             d_repo,
                             follow_symlinks,
                             max_dependency_depth - 1,
-                            visited_registries,
+                            loaded_cache,
                             chosen_versions,
                             dependency_chain,
-                            auth,
+                            vdir_loader,
                             schema_url_overrides,
+                            max_yaml_file_size,
+                            max_dependency_warnings,
                         ) {
                             WResult::Ok(d) => loaded_dependencies.push(d),
                             WResult::OkWithNFEs(d, nfes) => {
                                 loaded_dependencies.push(d);
-                                non_fatal_errors.extend(nfes);
+                                append_bounded_warnings(
+                                    &mut non_fatal_errors,
+                                    nfes,
+                                    max_dependency_warnings,
+                                    &mut warned_limit,
+                                );
                             }
                             WResult::FatalErr(err) => {
                                 let _ = dependency_chain.pop();
@@ -493,28 +597,42 @@ fn load_semconv_repository_recursive(
             }
             // Now load the raw repository.
             // TODO - Allow ignoring dependency warnings - https://github.com/open-telemetry/weaver/issues/1126.
-            let res =
-                load_definition_repository(registry_repo, follow_symlinks, loaded_dependencies)
-                    .extend_non_fatal_errors(non_fatal_errors);
-            let _ = dependency_chain.pop();
-            res
+            load_definition_repository(
+                registry_repo,
+                follow_symlinks,
+                loaded_dependencies,
+                max_yaml_file_size,
+            )
+            .extend_non_fatal_errors(non_fatal_errors)
+            .map(Arc::new)
         }
     } else {
         // This is a raw repository with *no* manifest.
         // TODO - issue a warning that manifest will be required w/ 2.0 to allow publishing.
-        let res = load_definition_repository(registry_repo, follow_symlinks, vec![]);
-        let _ = dependency_chain.pop();
-        res
+        load_definition_repository(registry_repo, follow_symlinks, vec![], max_yaml_file_size)
+            .map(Arc::new)
+    };
+    let _ = dependency_chain.pop();
+    match &res {
+        WResult::Ok(loaded) => {
+            let _ = loaded_cache.insert(schema_url, (Arc::clone(loaded), Vec::new()));
+        }
+        WResult::OkWithNFEs(loaded, nfes) => {
+            let _ = loaded_cache.insert(schema_url, (Arc::clone(loaded), nfes.clone()));
+        }
+        WResult::FatalErr(_) => {}
     }
+    res
 }
 
 /// Loads a published V2 resolved schema and validates catalog and dependency indices.
 fn load_resolved_repository(
     path: &VirtualDirectoryPath,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
     direct_dependencies: Vec<SchemaUrl>,
+    max_yaml_file_size: Option<u64>,
 ) -> WResult<LoadedSemconvRegistry, Error> {
-    let schema: V2Schema = match from_vdir(path, auth) {
+    let schema: V2Schema = match from_vdir(path, vdir_loader, max_yaml_file_size) {
         Ok(resolved) => resolved,
         Err(err) => return WResult::FatalErr(err),
     };
@@ -575,6 +693,13 @@ fn load_resolved_repository(
         for attr in &span.attributes {
             if let Err(e) = check_attr_ref(attr.base.0) {
                 return WResult::FatalErr(e);
+            }
+        }
+        for link in &span.links {
+            for attr in &link.attributes {
+                if let Err(e) = check_attr_ref(attr.base.0) {
+                    return WResult::FatalErr(e);
+                }
             }
         }
         for assoc in &span.entity_associations {
@@ -659,6 +784,13 @@ fn load_resolved_repository(
         for attr in &span_ref.span.attributes {
             if let Err(e) = check_attr_ref(attr.base.0) {
                 return WResult::FatalErr(e);
+            }
+        }
+        for link in &span_ref.span.links {
+            for attr in &link.attributes {
+                if let Err(e) = check_attr_ref(attr.base.0) {
+                    return WResult::FatalErr(e);
+                }
             }
         }
         for assoc in &span_ref.span.entity_associations {
@@ -748,20 +880,39 @@ fn load_resolved_repository(
     })
 }
 
-/// Deserializes a value from a file in the given virtual directory path.
+/// Deserializes a value from a file in the given virtual directory path, enforcing `max_yaml_file_size`.
 fn from_vdir<T: DeserializeOwned>(
     f: &VirtualDirectoryPath,
-    auth: &HttpAuthResolver,
+    vdir_loader: &VirtualDirectoryLoader,
+    max_yaml_file_size: Option<u64>,
 ) -> Result<T, Error> {
-    let path = VirtualDirectory::try_new_with_auth(f, auth).map_err(|e| Error::InvalidUrl {
+    let path = vdir_loader.open(f).map_err(|e| Error::InvalidUrl {
         url: f.to_string(),
         error: format!("Invalid weaver path reference: {e}"),
     })?;
-    let file = File::open(path.path()).map_err(|_| Error::InvalidSchemaPath {
-        path: path.path().to_path_buf(),
-    })?;
-    let reader = BufReader::new(file);
-    serde_saphyr::from_reader(reader).map_err(|e| Error::ConversionError {
+    let raw_yaml = match weaver_semconv::read_bounded_yaml_file(path.path(), max_yaml_file_size) {
+        Ok(content) => content,
+        Err(weaver_semconv::BoundedReadError::Io(e)) => {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                return Err(Error::InvalidSchemaPath {
+                    path: path.path().to_path_buf(),
+                });
+            }
+            return Err(Error::ConversionError {
+                message: format!("Unable to read resolved schema: {e}"),
+            });
+        }
+        Err(weaver_semconv::BoundedReadError::TooLarge { max_bytes }) => {
+            return Err(Error::FailToResolveDefinition(
+                weaver_semconv::yaml_size_limit_error(
+                    "Resolved schema YAML file",
+                    max_bytes,
+                    &f.to_string(),
+                ),
+            ));
+        }
+    };
+    serde_saphyr::from_str(&raw_yaml).map_err(|e| Error::ConversionError {
         message: format!("Unable to read resolved schema: {e}"),
     })
 }
@@ -770,7 +921,8 @@ fn from_vdir<T: DeserializeOwned>(
 fn load_definition_repository(
     registry_repo: RegistryRepo,
     follow_symlinks: bool,
-    dependencies: Vec<LoadedSemconvRegistry>,
+    dependencies: Vec<Arc<LoadedSemconvRegistry>>,
+    max_yaml_file_size: Option<u64>,
 ) -> WResult<LoadedSemconvRegistry, Error> {
     /// Returns `true` if `entry` has a dot-prefixed file name.
     fn is_hidden(entry: &DirEntry) -> bool {
@@ -794,11 +946,14 @@ fn load_definition_repository(
                 }
 
                 let mapped_path = registry_repo.map_entry_path(entry.path());
-                vec![SemConvSpecWithProvenance::from_file_with_mapped_path(
-                    registry_repo.schema_url().clone(),
-                    entry.path(),
-                    move |_| mapped_path.clone(),
-                )]
+                vec![
+                    SemConvSpecWithProvenance::from_file_with_mapped_path_and_limit(
+                        registry_repo.schema_url().clone(),
+                        entry.path(),
+                        move |_| mapped_path.clone(),
+                        max_yaml_file_size,
+                    ),
+                ]
                 .into_par_iter()
             }
             Err(e) => vec![WResult::FatalErr(weaver_semconv::Error::SemConvSpecError {
@@ -852,8 +1007,9 @@ mod tests {
 
     use super::*;
     use weaver_common::{
-        diagnostic::DiagnosticMessages, http_auth::HttpAuthResolver, result::WResult,
-        vdir::VirtualDirectoryPath,
+        diagnostic::DiagnosticMessages,
+        result::WResult,
+        vdir::{VirtualDirectoryLoader, VirtualDirectoryPath},
     };
     use weaver_semconv::registry_repo::RegistryRepo;
 
@@ -864,12 +1020,8 @@ mod tests {
         };
         let registry_repo = RegistryRepo::try_new(None, &registry_path, &mut vec![])?;
         let mut diag_msgs = DiagnosticMessages::empty();
-        let loaded = load_semconv_repository(
-            registry_repo,
-            false,
-            &weaver_common::http_auth::HttpAuthResolver::empty(),
-        )
-        .capture_non_fatal_errors(&mut diag_msgs)?;
+        let loaded = load_semconv_repository(registry_repo, false, &VirtualDirectoryLoader::new())
+            .capture_non_fatal_errors(&mut diag_msgs)?;
         // Assert that we've loaded the ACME repository and the dependency of OTEL.
         if let LoadedSemconvRegistry::Unresolved {
             repo,
@@ -880,15 +1032,19 @@ mod tests {
             assert_eq!("acme.com/schemas", repo.name());
             assert_eq!(dependencies.len(), 1);
             assert_eq!(specs.len(), 1);
-            if let &[LoadedSemconvRegistry::Unresolved {
-                repo: ref dep_repo,
-                specs: ref dep_specs,
-                dependencies: ref dep_deps,
-            }] = &dependencies.as_slice()
-            {
-                assert_eq!("opentelemetry.io/schemas", dep_repo.name());
-                assert_eq!(dep_deps.len(), 0);
-                assert_eq!(dep_specs.len(), 1);
+            if let [dep] = dependencies.as_slice() {
+                if let LoadedSemconvRegistry::Unresolved {
+                    repo: dep_repo,
+                    specs: dep_specs,
+                    dependencies: dep_deps,
+                } = dep.as_ref()
+                {
+                    assert_eq!("opentelemetry.io/schemas", dep_repo.name());
+                    assert_eq!(dep_deps.len(), 0);
+                    assert_eq!(dep_specs.len(), 1);
+                } else {
+                    panic!("Failed to load unresolved registry dependency")
+                }
             } else {
                 panic!("Failed to load unresolved registry dependency")
             }
@@ -914,12 +1070,9 @@ mod tests {
                 &VirtualDirectoryPath::LocalFolder { path },
                 &mut vec![],
             )?;
-            let loaded = load_semconv_repository(
-                registry_repo,
-                false,
-                &weaver_common::http_auth::HttpAuthResolver::empty(),
-            )
-            .into_result_failing_non_fatal()?;
+            let loaded =
+                load_semconv_repository(registry_repo, false, &VirtualDirectoryLoader::new())
+                    .into_result_failing_non_fatal()?;
             let LoadedSemconvRegistry::Unresolved { specs, .. } = loaded else {
                 panic!("Failed to load unresolved registry")
             };
@@ -942,7 +1095,7 @@ mod tests {
         let registry_repo = RegistryRepo::try_new(None, &registry_path, &mut vec![])?;
 
         // Try with depth limit of 1 - should fail at acme->otel transition
-        let mut visited_registries = HashSet::new();
+        let mut loaded_cache = HashMap::new();
         let mut chosen_versions = HashMap::new();
         let mut dependency_chain = Vec::new();
         let result = load_semconv_repository_recursive(
@@ -950,11 +1103,13 @@ mod tests {
             registry_repo,
             true,
             1,
-            &mut visited_registries,
+            &mut loaded_cache,
             &mut chosen_versions,
             &mut dependency_chain,
-            &weaver_common::http_auth::HttpAuthResolver::empty(),
+            &VirtualDirectoryLoader::new(),
             &BTreeMap::new(),
+            Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
+            Some(DEFAULT_MAX_DEPENDENCY_WARNINGS),
         );
 
         match result {
@@ -983,11 +1138,7 @@ mod tests {
             path: "data/unversioned-conflict/main".to_owned(),
         };
         let registry_repo = RegistryRepo::try_new(None, &registry_path, &mut vec![])?;
-        let result = load_semconv_repository(
-            registry_repo,
-            true,
-            &weaver_common::http_auth::HttpAuthResolver::empty(),
-        );
+        let result = load_semconv_repository(registry_repo, true, &VirtualDirectoryLoader::new());
 
         let WResult::FatalErr(fatal) = result else {
             panic!("Expected a fatal error for two unversioned declarations of 'dep'");
@@ -1007,11 +1158,7 @@ mod tests {
             path: "data/circular-registry-test/registry_a".to_owned(),
         };
         let registry_repo = RegistryRepo::try_new(None, &registry_path, &mut vec![])?;
-        let result = load_semconv_repository(
-            registry_repo,
-            true,
-            &weaver_common::http_auth::HttpAuthResolver::empty(),
-        );
+        let result = load_semconv_repository(registry_repo, true, &VirtualDirectoryLoader::new());
 
         match result {
             WResult::FatalErr(fatal) => {
@@ -1037,11 +1184,7 @@ mod tests {
             path: "data/incompatible-version-conflict/main".to_owned(),
         };
         let registry_repo = RegistryRepo::try_new(None, &registry_path, &mut vec![])?;
-        let result = load_semconv_repository(
-            registry_repo,
-            true,
-            &weaver_common::http_auth::HttpAuthResolver::empty(),
-        );
+        let result = load_semconv_repository(registry_repo, true, &VirtualDirectoryLoader::new());
 
         match result {
             WResult::FatalErr(fatal) => {
@@ -1069,11 +1212,7 @@ mod tests {
             path: "data/compatible-version-conflict/main/registry".to_owned(),
         };
         let registry_repo = RegistryRepo::try_new(None, &registry_path, &mut vec![])?;
-        let result = load_semconv_repository(
-            registry_repo,
-            true,
-            &weaver_common::http_auth::HttpAuthResolver::empty(),
-        );
+        let result = load_semconv_repository(registry_repo, true, &VirtualDirectoryLoader::new());
 
         let loaded = match result {
             WResult::Ok(l) | WResult::OkWithNFEs(l, _) => l,
@@ -1122,7 +1261,7 @@ mod tests {
         };
         let v1_repo = RegistryRepo::try_new(None, &v1_path, &mut vec![]).unwrap();
         let loaded_v1 =
-            match load_semconv_repository(v1_repo.clone(), false, &HttpAuthResolver::empty()) {
+            match load_semconv_repository(v1_repo.clone(), false, &VirtualDirectoryLoader::new()) {
                 WResult::Ok(l) | WResult::OkWithNFEs(l, _) => l,
                 WResult::FatalErr(e) => panic!("Failed to load v1 repo: {e}"),
             };
@@ -1132,10 +1271,11 @@ mod tests {
             path: "data/registry-test-v2-1-everything/registry".to_owned(),
         };
         let v2_repo = RegistryRepo::try_new(None, &v2_path, &mut vec![]).unwrap();
-        let loaded_v2 = match load_semconv_repository(v2_repo, false, &HttpAuthResolver::empty()) {
-            WResult::Ok(l) | WResult::OkWithNFEs(l, _) => l,
-            WResult::FatalErr(e) => panic!("Failed to load v2 repo: {e}"),
-        };
+        let loaded_v2 =
+            match load_semconv_repository(v2_repo, false, &VirtualDirectoryLoader::new()) {
+                WResult::Ok(l) | WResult::OkWithNFEs(l, _) => l,
+                WResult::FatalErr(e) => panic!("Failed to load v2 repo: {e}"),
+            };
         assert_eq!(loaded_v2.source_format(), Some(SourceFormat::V2));
 
         let mixed_path = VirtualDirectoryPath::LocalFolder {
@@ -1143,7 +1283,7 @@ mod tests {
         };
         let mixed_repo = RegistryRepo::try_new(None, &mixed_path, &mut vec![]).unwrap();
         let loaded_mixed =
-            match load_semconv_repository(mixed_repo, false, &HttpAuthResolver::empty()) {
+            match load_semconv_repository(mixed_repo, false, &VirtualDirectoryLoader::new()) {
                 WResult::Ok(l) | WResult::OkWithNFEs(l, _) => l,
                 WResult::FatalErr(e) => panic!("Failed to load mixed repo: {e}"),
             };
@@ -1207,6 +1347,41 @@ mod tests {
     }
 
     #[test]
+    fn test_load_resolved_repository_oob_link_attribute_ref_is_fatal() {
+        let span = r#"{"type":"s","kind":"internal","name":{"note":"s"},"brief":"s","stability":"stable",
+            "links":[{"ref":"s","attributes":[{"base":999,"requirement_level":"required"}]}]"#;
+        for (spans, refinements) in [
+            (format!("[{span}}}]"), "[]".to_owned()),
+            ("[]".to_owned(), format!(r#"[{{"id":"r",{}}}]"#, &span[1..])),
+        ] {
+            let schema = format!(
+                r#"{{"file_format":"resolved/2.0","schema_url":"https://example.com/v2","attribute_catalog":[],
+                "registry":{{"attributes":[],"attribute_groups":[],"spans":{spans},"metrics":[],"events":[],"entities":[]}},
+                "refinements":{{"spans":{refinements},"metrics":[],"events":[],"entities":[]}}}}"#
+            );
+            let temp_dir = tempfile::tempdir().unwrap();
+            let file_path = temp_dir.path().join("schema.json");
+            std::fs::write(&file_path, schema).unwrap();
+            let path = VirtualDirectoryPath::LocalFolder {
+                path: file_path.to_str().unwrap().to_owned(),
+            };
+            let loader = VirtualDirectoryLoader::new();
+            match load_resolved_repository(
+                &path,
+                &loader,
+                vec![],
+                Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
+            ) {
+                WResult::FatalErr(Error::InvalidRegistryAttributeRef { attribute_ref, .. }) => {
+                    assert_eq!(attribute_ref, 999);
+                }
+                WResult::FatalErr(e) => panic!("Expected InvalidRegistryAttributeRef, got {e:?}"),
+                _ => panic!("Expected FatalErr, got Ok"),
+            }
+        }
+    }
+
+    #[test]
     fn test_load_resolved_repository_oob_attribute_ref_is_fatal() {
         let schema_with_oob_ref = V2Schema {
             file_format: "resolved/2.0".to_owned(),
@@ -1240,9 +1415,14 @@ mod tests {
         let path = VirtualDirectoryPath::LocalFolder {
             path: file_path.to_str().unwrap().to_owned(),
         };
-        let auth = weaver_common::http_auth::HttpAuthResolver::empty();
+        let loader = VirtualDirectoryLoader::new();
 
-        match load_resolved_repository(&path, &auth, vec![]) {
+        match load_resolved_repository(
+            &path,
+            &loader,
+            vec![],
+            Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
+        ) {
             WResult::FatalErr(Error::InvalidRegistryAttributeRef {
                 registry_name,
                 attribute_ref,
@@ -1264,5 +1444,438 @@ mod tests {
         assert!(dep.importable_events().is_empty());
         assert!(dep.importable_entities().is_empty());
         assert!(dep.importable_attribute_groups().is_empty());
+    }
+
+    #[test]
+    fn test_resolved_repository_and_dependency_manifest_enforce_max_yaml_file_size() {
+        let temp_dir = tempfile::tempdir().unwrap();
+
+        // 1. Direct `load_resolved_repository` (`from_vdir`) rejects oversized schema under tight limit and allows `None`.
+        let valid_schema = V2Schema {
+            file_format: "resolved/2.0".to_owned(),
+            schema_url: "https://example.com/published/1.0.0".try_into().unwrap(),
+            registry: weaver_resolved_schema::v2::registry::Registry {
+                attributes: vec![],
+                attribute_groups: vec![],
+                metrics: vec![],
+                events: vec![],
+                spans: vec![],
+                entities: vec![],
+            },
+            attribute_catalog: vec![],
+            refinements: weaver_resolved_schema::v2::refinements::Refinements {
+                spans: vec![],
+                metrics: vec![],
+                events: vec![],
+                entities: vec![],
+            },
+            dependencies: Default::default(),
+        };
+        let resolved_dir = temp_dir.path().join("published");
+        std::fs::create_dir_all(&resolved_dir).unwrap();
+        let resolved_file = resolved_dir.join("resolved.yaml");
+        std::fs::write(
+            &resolved_file,
+            serde_json::to_string(&valid_schema).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            resolved_dir.join("manifest.yaml"),
+            format!(
+                "file_format: manifest/2.0\nschema_url: https://example.com/published/1.0.0\nresolved_registry_uri: {}\n",
+                resolved_file.display()
+            ),
+        )
+        .unwrap();
+
+        let loader = VirtualDirectoryLoader::new();
+        let resolved_vdir = VirtualDirectoryPath::LocalFolder {
+            path: resolved_file.display().to_string(),
+        };
+        match load_resolved_repository(&resolved_vdir, &loader, vec![], Some(16)) {
+            WResult::FatalErr(Error::FailToResolveDefinition(
+                weaver_semconv::Error::DeserializationError { ref error, .. },
+            )) => {
+                assert!(error.contains("--max-yaml-file-size"), "error: {error}");
+                assert!(
+                    error.contains("[registry].max_yaml_file_size"),
+                    "error: {error}"
+                );
+            }
+            WResult::FatalErr(e) => panic!("Expected FatalErr(DeserializationError), got {e:?}"),
+            _ => panic!("Expected FatalErr(DeserializationError), got Ok"),
+        }
+        assert!(matches!(
+            load_resolved_repository(&resolved_vdir, &loader, vec![], None),
+            WResult::Ok(LoadedSemconvRegistry::ResolvedV2 { .. })
+        ));
+
+        // 2. Through `load_semconv_repository_with_cache`: a publication manifest pointing to `resolved.yaml`
+        //    succeeds when `max_yaml_file_size` covers the manifest vs schema, rejects `resolved.yaml`
+        //    under manifest-sized bound, and succeeds under `None`.
+        let root_dir = temp_dir.path().join("root");
+        std::fs::create_dir_all(&root_dir).unwrap();
+        std::fs::write(
+            root_dir.join("manifest.yaml"),
+            format!(
+                "file_format: definition_manifest/2.0\nschema_url: https://example.com/root/1.0.0\ndependencies:\n  - schema_url: https://example.com/published/1.0.0\n    registry_path: {}\n",
+                resolved_dir.display()
+            ),
+        )
+        .unwrap();
+        let root_vdir = VirtualDirectoryPath::LocalFolder {
+            path: root_dir.display().to_string(),
+        };
+        let root_repo = RegistryRepo::try_new_with_loader_and_limit(
+            None,
+            &root_vdir,
+            &mut vec![],
+            &loader,
+            None,
+        )
+        .unwrap();
+
+        // Tight 32-byte limit rejects dependency manifest before even reading `resolved.yaml`.
+        let Err(dep_manifest_err) = load_semconv_repository_with_cache(
+            None,
+            root_repo.clone(),
+            false,
+            &loader,
+            &BTreeMap::new(),
+            Some(32),
+            Some(DEFAULT_MAX_DEPENDENCY_WARNINGS),
+        )
+        .into_result_failing_non_fatal() else {
+            panic!("tight limit should reject dependency manifest");
+        };
+        assert!(
+            dep_manifest_err
+                .to_string()
+                .contains("--max-yaml-file-size"),
+            "error: {dep_manifest_err}"
+        );
+
+        // Exact manifest byte size allows dependency manifest (~140B) but rejects `resolved.yaml` (>220B).
+        let dep_manifest_len = std::fs::metadata(resolved_dir.join("manifest.yaml"))
+            .unwrap()
+            .len();
+        assert!(dep_manifest_len < std::fs::metadata(&resolved_file).unwrap().len());
+        let Err(dep_resolved_err) = load_semconv_repository_with_cache(
+            None,
+            root_repo.clone(),
+            false,
+            &loader,
+            &BTreeMap::new(),
+            Some(dep_manifest_len),
+            Some(DEFAULT_MAX_DEPENDENCY_WARNINGS),
+        )
+        .into_result_failing_non_fatal() else {
+            panic!("manifest-sized limit should still reject larger published resolved.yaml");
+        };
+        assert!(
+            dep_resolved_err
+                .to_string()
+                .contains("--max-yaml-file-size"),
+            "error: {dep_resolved_err}"
+        );
+
+        // Unlimited (`None`) loads both dependency manifest and `resolved.yaml` cleanly.
+        assert!(load_semconv_repository_with_cache(
+            None,
+            root_repo,
+            false,
+            &loader,
+            &BTreeMap::new(),
+            None,
+            Some(DEFAULT_MAX_DEPENDENCY_WARNINGS),
+        )
+        .into_result_failing_non_fatal()
+        .is_ok());
+    }
+
+    fn write_test_registry(
+        root: &std::path::Path,
+        name: &str,
+        deps: &[(&str, &std::path::Path)],
+    ) -> std::path::PathBuf {
+        let reg_dir = root.join(name);
+        std::fs::create_dir_all(&reg_dir).expect("create reg dir");
+        let mut manifest = format!(
+            "file_format: \"definition_manifest/2.0\"\nschema_url: \"https://example.com/{name}/1.0.0\"\n"
+        );
+        if !deps.is_empty() {
+            manifest.push_str("dependencies:\n");
+            for (dep_name, dep_path) in deps {
+                manifest.push_str(&format!(
+                    "  - schema_url: \"https://example.com/{dep_name}/1.0.0\"\n    registry_path: '{}'\n",
+                    dep_path.display()
+                ));
+            }
+        }
+        std::fs::write(reg_dir.join("manifest.yaml"), manifest).expect("write manifest");
+        std::fs::write(
+            reg_dir.join("model.yaml"),
+            format!(
+                "file_format: \"definition/2\"\nattributes:\n  - key: {name}.attr\n    type: string\n    brief: {name}\n    stability: stable\n"
+            ),
+        )
+        .expect("write model");
+        reg_dir
+    }
+
+    #[test]
+    fn test_diamond_dag_is_memoized_during_loading() {
+        let dir = tempfile::tempdir().expect("create tempdir");
+        // Build a 3-way diamond DAG of depth 8 (23 nodes, 3^7 = 2,187 paths).
+        let leaf = write_test_registry(dir.path(), "leaf", &[]);
+        let mut prev_layer = vec![("leaf".to_owned(), leaf)];
+        for level in (1..=7).rev() {
+            let mut layer = Vec::with_capacity(3);
+            let deps_ref: Vec<(&str, &std::path::Path)> = prev_layer
+                .iter()
+                .map(|(n, p)| (n.as_str(), p.as_path()))
+                .collect();
+            for branch in 0..3 {
+                let name = format!("l{level}_b{branch}");
+                let path = write_test_registry(dir.path(), &name, &deps_ref);
+                layer.push((name, path));
+            }
+            prev_layer = layer;
+        }
+        let root_deps: Vec<(&str, &std::path::Path)> = prev_layer
+            .iter()
+            .map(|(n, p)| (n.as_str(), p.as_path()))
+            .collect();
+        let root_path = write_test_registry(dir.path(), "root", &root_deps);
+
+        let repo = RegistryRepo::try_new(
+            None,
+            &VirtualDirectoryPath::LocalFolder {
+                path: root_path.to_string_lossy().into_owned(),
+            },
+            &mut vec![],
+        )
+        .expect("create root repo");
+
+        let mut loaded_cache = HashMap::new();
+        let mut chosen_versions = HashMap::new();
+        let mut dependency_chain = Vec::new();
+        let (loaded, nfes) = load_semconv_repository_recursive(
+            None,
+            repo,
+            false,
+            MAX_DEPENDENCY_DEPTH,
+            &mut loaded_cache,
+            &mut chosen_versions,
+            &mut dependency_chain,
+            &VirtualDirectoryLoader::new(),
+            &BTreeMap::new(),
+            Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
+            Some(DEFAULT_MAX_DEPENDENCY_WARNINGS),
+        )
+        .into_result_with_non_fatal()
+        .expect("diamond DAG within MAX_DEPENDENCY_DEPTH must load");
+        assert_eq!(loaded.dependency_depth(), 9);
+        assert_eq!(loaded_cache.len(), 23);
+        assert!(nfes.len() <= DEFAULT_MAX_DEPENDENCY_WARNINGS);
+
+        // Verify shared fan-out paths reuse the exact same `Arc` allocations (`Arc::ptr_eq`)
+        // without deep-cloning subtrees.
+        let LoadedSemconvRegistry::Unresolved {
+            dependencies: root_deps,
+            ..
+        } = loaded.as_ref()
+        else {
+            panic!("expected unresolved root");
+        };
+        assert_eq!(root_deps.len(), 3);
+        let LoadedSemconvRegistry::Unresolved {
+            dependencies: b0_deps,
+            ..
+        } = root_deps[0].as_ref()
+        else {
+            panic!("expected unresolved branch 0");
+        };
+        for branch in &root_deps[1..] {
+            let LoadedSemconvRegistry::Unresolved {
+                dependencies: branch_deps,
+                ..
+            } = branch.as_ref()
+            else {
+                panic!("expected unresolved branch");
+            };
+            assert_eq!(branch_deps.len(), 3);
+            for (a, b) in b0_deps.iter().zip(branch_deps.iter()) {
+                assert!(
+                    Arc::ptr_eq(a, b),
+                    "shared diamond dependency should reuse the same Arc subtree"
+                );
+            }
+        }
+
+        // Count unique Arc pointers reachable from root; must match the 23 distinct DAG nodes.
+        let mut unique_nodes = std::collections::HashSet::new();
+        let mut stack: Vec<*const LoadedSemconvRegistry> = vec![Arc::as_ptr(&loaded)];
+        let mut stack_refs: Vec<&LoadedSemconvRegistry> = vec![loaded.as_ref()];
+        while let Some(node) = stack_refs.pop() {
+            let ptr = stack.pop().unwrap();
+            if !unique_nodes.insert(ptr) {
+                continue;
+            }
+            if let LoadedSemconvRegistry::Unresolved { dependencies, .. } = node {
+                for dep in dependencies {
+                    stack.push(Arc::as_ptr(dep));
+                    stack_refs.push(dep.as_ref());
+                }
+            }
+        }
+        assert_eq!(unique_nodes.len(), 23);
+    }
+
+    #[test]
+    fn test_memoized_subgraph_still_enforces_max_dependency_depth() {
+        let dir = tempfile::tempdir().expect("create tempdir");
+        // Shared chain of depth 6: s5 -> s4 -> s3 -> s2 -> s1 -> s0.
+        let mut prev_name = "s0".to_owned();
+        let mut prev_path = write_test_registry(dir.path(), &prev_name, &[]);
+        for i in 1..=5 {
+            let name = format!("s{i}");
+            let path = write_test_registry(dir.path(), &name, &[(&prev_name, &prev_path)]);
+            prev_name = name;
+            prev_path = path;
+        }
+        let shared_name = prev_name;
+        let shared_path = prev_path;
+
+        // Branch 1 reaches shared directly (depth 1 + 1 + 6 = 8 <= 10, succeeds and caches s5).
+        let short_path = write_test_registry(
+            dir.path(),
+            "short",
+            &[(shared_name.as_str(), shared_path.as_path())],
+        );
+
+        // Branch 2 reaches shared after 4 extra hops (depth 1 + 4 + 6 = 11 > 10, must fail).
+        let mut deep_name = shared_name;
+        let mut deep_path = shared_path;
+        for i in 1..=4 {
+            let name = format!("d{i}");
+            let path = write_test_registry(dir.path(), &name, &[(&deep_name, &deep_path)]);
+            deep_name = name;
+            deep_path = path;
+        }
+
+        let root_path = write_test_registry(
+            dir.path(),
+            "root",
+            &[
+                ("short", short_path.as_path()),
+                (deep_name.as_str(), deep_path.as_path()),
+            ],
+        );
+
+        let repo = RegistryRepo::try_new(
+            None,
+            &VirtualDirectoryPath::LocalFolder {
+                path: root_path.to_string_lossy().into_owned(),
+            },
+            &mut vec![],
+        )
+        .expect("create root repo");
+
+        let res = load_semconv_repository(repo, false, &VirtualDirectoryLoader::new());
+        assert!(
+            matches!(res, WResult::FatalErr(Error::MaximumDependencyDepth { .. })),
+            "expected MaximumDependencyDepth on deep diamond branch"
+        );
+    }
+
+    #[test]
+    fn test_dependency_warning_limit_default_custom_and_unlimited() {
+        let dir = tempfile::tempdir().expect("create tempdir");
+        let mut dep_paths = Vec::new();
+        for i in 0..3 {
+            let name = format!("warn_dep_{i}");
+            let reg_dir = dir.path().join(&name);
+            std::fs::create_dir_all(&reg_dir).expect("create dep dir");
+            std::fs::write(
+                reg_dir.join("manifest.yaml"),
+                format!(
+                    "file_format: \"definition_manifest/2.0\"\nschema_url: \"https://example.com/{name}/1.0.0\"\n"
+                ),
+            )
+            .expect("write manifest");
+            // Each dependency defines an attribute and an entity omitting `requirement_level`
+            // plus an identity attribute setting `requirement_level: required`, producing warnings.
+            std::fs::write(
+                reg_dir.join("model.yaml"),
+                format!(
+                    "file_format: \"definition/2\"\nattributes:\n  - key: {name}.id\n    type: string\n    brief: id\n    stability: stable\nentities:\n  - type: {name}.entity\n    brief: entity\n    stability: stable\n    identity:\n      - ref: {name}.id\n        requirement_level: required\n"
+                ),
+            )
+            .expect("write model");
+            dep_paths.push((name, reg_dir));
+        }
+        let dep_refs: Vec<(&str, &std::path::Path)> = dep_paths
+            .iter()
+            .map(|(n, p)| (n.as_str(), p.as_path()))
+            .collect();
+        let root_path = write_test_registry(dir.path(), "root", &dep_refs);
+
+        let load_with_limit = |limit: Option<usize>| {
+            let repo = RegistryRepo::try_new(
+                None,
+                &VirtualDirectoryPath::LocalFolder {
+                    path: root_path.to_string_lossy().into_owned(),
+                },
+                &mut vec![],
+            )
+            .expect("create root repo");
+            let mut loaded_cache = HashMap::new();
+            let mut chosen_versions = HashMap::new();
+            let mut dependency_chain = Vec::new();
+            load_semconv_repository_recursive(
+                None,
+                repo,
+                false,
+                MAX_DEPENDENCY_DEPTH,
+                &mut loaded_cache,
+                &mut chosen_versions,
+                &mut dependency_chain,
+                &VirtualDirectoryLoader::new(),
+                &BTreeMap::new(),
+                Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
+                limit,
+            )
+            .into_result_with_non_fatal()
+            .expect("root with warnings should succeed")
+            .1
+        };
+
+        // Unlimited (`None`) keeps every warning from root and all 3 dependencies.
+        let unlimited_warnings = load_with_limit(None);
+        let unlimited_dep_warnings = unlimited_warnings
+            .iter()
+            .filter(|e| e.to_string().contains("warn_dep_"))
+            .count();
+        assert!(
+            unlimited_dep_warnings >= 6,
+            "expected at least 6 dependency warnings without limit, got {unlimited_dep_warnings}"
+        );
+
+        // Default (`Some(DEFAULT_MAX_DEPENDENCY_WARNINGS)`) keeps all warnings since < 10_000.
+        let default_warnings = load_with_limit(Some(DEFAULT_MAX_DEPENDENCY_WARNINGS));
+        assert_eq!(default_warnings.len(), unlimited_warnings.len());
+
+        // Custom bound (`Some(2)`) truncates propagated dependency warnings to 2 while keeping root's own warning.
+        let custom_warnings = load_with_limit(Some(2));
+        let custom_dep_warnings = custom_warnings
+            .iter()
+            .filter(|e| e.to_string().contains("warn_dep_"))
+            .count();
+        assert_eq!(
+            custom_dep_warnings, 2,
+            "expected 2 dep warnings, got: {custom_warnings:?}"
+        );
+        assert_eq!(custom_warnings.len(), 3);
     }
 }

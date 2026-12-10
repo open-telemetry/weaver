@@ -400,6 +400,19 @@ pub enum Error {
         provenance: Option<Box<Provenance>>,
     },
 
+    /// A V1 entity without identity attributes, resolved for V2, becomes a public attribute group.
+    #[error("Entity `{group_id}` has no identity attributes and becomes a public attribute group in the v2 schema. It can't be refined or used in entity associations.{provenance}", provenance = format_provenance(.provenance))]
+    #[diagnostic(
+        severity(Warning),
+        help("Add at least one identifying attribute to keep it an entity.")
+    )]
+    EntityConvertedToAttributeGroup {
+        /// The id of the entity group.
+        group_id: String,
+        /// Provenance.
+        provenance: Option<Box<Provenance>>,
+    },
+
     /// A duplicate attribute id error.
     #[error("The attribute id `{attribute_id}` is declared multiple times in the following groups:\n{group_ids:?}")]
     DuplicateAttributeId {
@@ -407,6 +420,48 @@ pub enum Error {
         group_ids: Vec<String>,
         /// The attribute id.
         attribute_id: String,
+    },
+
+    /// A span link targets a span type that is neither defined in nor imported into the registry.
+    #[error("Span '{link_ref}' (linked by {span_id}) not found among span definitions.{provenance}", provenance = format_provenance(.provenance))]
+    #[diagnostic(help(
+        "Define the span `{link_ref}` in this registry or import it from a dependency."
+    ))]
+    SpanLinkTargetNotFound {
+        /// The type of the span declaring the link.
+        span_id: String,
+        /// The span type the link points at.
+        link_ref: String,
+        /// The provenance of the span declaring the link.
+        provenance: Option<Box<Provenance>>,
+    },
+
+    /// A `deprecated.renamed_to` target is not defined in the registry or its dependencies.
+    #[error("{signal} `{id}` is renamed to `{renamed_to}`, but no {signal_lc} `{renamed_to}` is defined{upgraded}.{provenance}", signal_lc = .signal.to_lowercase(), upgraded = .upgraded_url.as_ref().map(|u| format!(" in upgraded dependency `{u}`")).unwrap_or_default(), provenance = format_provenance(.provenance))]
+    #[diagnostic(help("Define `{renamed_to}` or fix `deprecated.renamed_to`."))]
+    RenamedToTargetNotFound {
+        /// The signal type of the deprecated item (e.g. `Attribute`, `Metric`).
+        signal: String,
+        /// The id of the deprecated item.
+        id: String,
+        /// The `renamed_to` value.
+        renamed_to: String,
+        /// The chosen dependency version the target was removed from, if any.
+        upgraded_url: Option<String>,
+        /// The provenance of the deprecated item.
+        provenance: Option<Box<Provenance>>,
+    },
+
+    /// A `deprecated.renamed_to` points at the deprecated item itself.
+    #[error("{signal} `{id}` is renamed to itself.{provenance}", provenance = format_provenance(.provenance))]
+    #[diagnostic(help("Set `deprecated.renamed_to` to the new name."))]
+    RenamedToItself {
+        /// The signal type of the deprecated item (e.g. `Attribute`, `Metric`).
+        signal: String,
+        /// The id of the deprecated item.
+        id: String,
+        /// The provenance of the deprecated item.
+        provenance: Option<Box<Provenance>>,
     },
 
     /// An attribute used in a span name template is not referenced on the span.

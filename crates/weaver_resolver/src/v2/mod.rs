@@ -3,6 +3,7 @@
 //! Resolves pure V2 semantic convention definitions directly into V2 schemas.
 
 use globset::Glob;
+use std::sync::Arc;
 use weaver_common::result::WResult;
 use weaver_resolved_schema::v2::ResolvedTelemetrySchema as V2Schema;
 use weaver_semconv::registry_repo::RegistryRepo;
@@ -17,6 +18,7 @@ use crate::graph::loader::LoadedSemconvRegistry;
 
 pub(crate) mod attributes;
 pub(crate) mod dependency;
+pub(crate) mod deprecations;
 pub(crate) mod emit;
 pub(crate) mod entities;
 pub(crate) mod groups;
@@ -48,7 +50,7 @@ pub(crate) fn resolve(
     resolver: &mut WeaverResolver,
     repo: RegistryRepo,
     specs: Vec<SemConvSpecWithProvenance>,
-    dependencies: Vec<LoadedSemconvRegistry>,
+    dependencies: Vec<Arc<LoadedSemconvRegistry>>,
 ) -> WResult<V2Schema, Error> {
     let mut local_index = match index::build(&specs) {
         Ok(idx) => idx,
@@ -149,6 +151,20 @@ pub(crate) fn resolve(
         Err(e) => return WResult::FatalErr(e),
     };
     non_fatal_errors.extend(import_warnings);
+
+    if let Err(e) = signals::validate_span_link_targets(
+        &local_index,
+        &resolved_signals,
+        imported_items.spans.iter().map(|s| s.item.r#type.clone()),
+        &v2_deps,
+        &lookup_ctx,
+    ) {
+        return WResult::FatalErr(e);
+    }
+
+    if let Err(e) = deprecations::validate_renamed_to_targets(&local_index, &v2_deps, &lookup_ctx) {
+        return WResult::FatalErr(e);
+    }
 
     if let Err(e) = entities::resolve_associations(
         &schema_url,

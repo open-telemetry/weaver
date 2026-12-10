@@ -2,6 +2,7 @@
 
 //! Legacy V1 resolution algorithm.
 
+use std::sync::Arc;
 use weaver_common::result::WResult;
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema;
 use weaver_semconv::registry_repo::RegistryRepo;
@@ -19,6 +20,7 @@ use crate::WeaverResolver;
 
 pub(crate) mod attribute;
 pub(crate) mod dependency;
+pub(crate) mod entity_identity;
 pub(crate) mod exclusion;
 pub(crate) mod imports;
 pub(crate) mod registry;
@@ -65,7 +67,7 @@ pub(crate) fn resolve_registry_internal(
     resolver: &mut WeaverResolver,
     repo: RegistryRepo,
     specs: Vec<SemConvSpecWithProvenance>,
-    dependencies: Vec<LoadedSemconvRegistry>,
+    dependencies: Vec<Arc<LoadedSemconvRegistry>>,
 ) -> WResult<ResolvedTelemetrySchema, Error> {
     #[cfg(test)]
     V1_ENGINE_DISALLOWED.with(|c| {

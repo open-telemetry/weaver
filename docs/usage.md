@@ -44,6 +44,8 @@ Manage semantic convention registry and telemetry schema workflows (OpenTelemetr
 * `--future` — Enable the most recent validation rules for the semconv registry. It is recommended to enable this flag when checking a new registry. Note: `semantic_conventions` main branch should always enable this flag
 * `--allow-git-credentials` — Allow git credential helpers when cloning registries from private repositories. By default, git operations are isolated and cannot access global git config or credential helpers. Enable this flag to authenticate with private registries using your system's configured git credential helpers (e.g., osxkeychain, git-credential-manager)
 * `--config <CONFIG>` — Path to a `.weaver.toml` project config file. When set, skips the upward-walk discovery from the current working directory
+* `--vdir-max-size <SIZE>` — Maximum size for HTTP downloads and total uncompressed archive extraction. Accepts integer bytes, unit suffixes (e.g. `512MiB`, `1GiB`, `100MB`), or `unlimited` / `0` to disable. [default: 512MiB]
+* `--vdir-max-archive-files <COUNT>` — Maximum number of entries allowed when extracting `.tar.gz` or `.zip` archives. Accepts a positive integer or `unlimited` / `0` to disable. [default: 50000]
 
 
 
@@ -103,6 +105,8 @@ The process exits with a code of 0 if the registry validation is successful.
 
   Possible values: `true`, `false`
 
+* `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `--baseline-registry <BASELINE_REGISTRY>` — Parameters to specify the baseline semantic convention registry
 * `-p`, `--policy <POLICIES>` — Optional list of policy files or directories to check against the files of the semantic convention registry.  If a directory is provided all `.rego` files in the directory will be loaded
 * `--skip-policies <SKIP_POLICIES>` — Skip the policy checks. A bare `--skip-policies` means `true`; use the `=` form (e.g. `--skip-policies=false`) to override a `.weaver.toml` value from the CLI. [default: false]
@@ -113,6 +117,7 @@ The process exits with a code of 0 if the registry validation is successful.
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]
 * `--diagnostic-template <DIAGNOSTIC_TEMPLATE>` — Path to the directory where the diagnostic templates are located. [default: diagnostic_templates]
 * `--diagnostic-stdout <DIAGNOSTIC_STDOUT>` — Send the output to stdout instead of stderr. [default: false]
@@ -158,6 +163,8 @@ The process exits with a code of 0 if the generation is successful.
 
   Possible values: `true`, `false`
 
+* `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `-p`, `--policy <POLICIES>` — Optional list of policy files or directories to check against the files of the semantic convention registry.  If a directory is provided all `.rego` files in the directory will be loaded
 * `--skip-policies <SKIP_POLICIES>` — Skip the policy checks. A bare `--skip-policies` means `true`; use the `=` form (e.g. `--skip-policies=false`) to override a `.weaver.toml` value from the CLI. [default: false]
 
@@ -167,6 +174,7 @@ The process exits with a code of 0 if the generation is successful.
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--future` — Enable the most recent validation rules for the semconv registry. It is recommended to enable this flag when checking a new registry
 
   Default value: `false`
@@ -201,6 +209,8 @@ Please use 'weaver registry generate' or 'weaver registry package' instead.
 
   Possible values: `true`, `false`
 
+* `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `--lineage` — Flag to indicate if lineage information should be included in the resolved schema (not yet implemented)
 
   Default value: `false`
@@ -217,6 +227,7 @@ Please use 'weaver registry generate' or 'weaver registry package' instead.
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]
 * `--diagnostic-template <DIAGNOSTIC_TEMPLATE>` — Path to the directory where the diagnostic templates are located. [default: diagnostic_templates]
 * `--diagnostic-stdout <DIAGNOSTIC_STDOUT>` — Send the output to stdout instead of stderr. [default: false]
@@ -251,6 +262,8 @@ DEPRECATED - Searches a registry. This command is deprecated and will be removed
 
   Possible values: `true`, `false`
 
+* `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `--lineage` — Flag to indicate if lineage information should be included in the resolved schema (not yet implemented)
 
   Default value: `false`
@@ -284,6 +297,8 @@ Calculate a set of general statistics on a semantic convention registry
 
   Possible values: `true`, `false`
 
+* `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `--format <FORMAT>` — Output format for the stats. Predefined formats are: text, json, yaml, jsonl, mute. [default: text]
 * `--templates <TEMPLATES>` — Path to the directory where the stats templates are located. [default: stats_templates]
 * `-o`, `--output <OUTPUT>` — Path to the directory where the generated artifacts will be saved. If not specified, the stats are printed to stdout
@@ -321,6 +336,8 @@ Update markdown files that contain markers indicating the templates used to upda
 
   Possible values: `true`, `false`
 
+* `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `--dry-run <DRY_RUN>` — Whether or not to run updates in dry-run mode. A bare `--dry-run` means `true`; when passing an explicit value, the `=` form is required (e.g. `--dry-run=false`). [default: false]
 
   Possible values: `true`, `false`
@@ -374,6 +391,10 @@ The produced JSON Schema can be used to generate documentation of the resolved r
     Definition manifest describing unpublished registry
   - `policy-finding`:
     The JSON schema of a policy finding returned by Rego policies
+  - `live-check-advice-input`:
+    The JSON schema of the `input` of `live_check_advice` Rego policies for a v1 registry
+  - `live-check-advice-input-v2`:
+    The JSON schema of the `input` of `live_check_advice` Rego policies for a v2 registry
   - `weaver-config`:
     The JSON schema of the `.weaver.toml` configuration file
 
@@ -413,6 +434,8 @@ This diff can then be rendered in multiple formats:
 
   Possible values: `true`, `false`
 
+* `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `--baseline-registry <BASELINE_REGISTRY>` — Parameters to specify the baseline semantic convention registry
 * `--format <FORMAT>` — Format used to render the schema changes. Predefined formats are: ansi, json, and markdown. [default: ansi]
 * `--templates <TEMPLATES>` — Path to the directory where the schema changes templates are located. [default: diff_templates]
@@ -449,6 +472,8 @@ This uses the standard OpenTelemetry SDK, defaulting to OTLP gRPC on localhost:4
 
   Possible values: `true`, `false`
 
+* `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `-p`, `--policy <POLICIES>` — Optional list of policy files or directories to check against the files of the semantic convention registry.  If a directory is provided all `.rego` files in the directory will be loaded
 * `--skip-policies <SKIP_POLICIES>` — Skip the policy checks. A bare `--skip-policies` means `true`; use the `=` form (e.g. `--skip-policies=false`) to override a `.weaver.toml` value from the CLI. [default: false]
 
@@ -458,6 +483,7 @@ This uses the standard OpenTelemetry SDK, defaulting to OTLP gRPC on localhost:4
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]
 * `--diagnostic-template <DIAGNOSTIC_TEMPLATE>` — Path to the directory where the diagnostic templates are located. [default: diagnostic_templates]
 * `--diagnostic-stdout <DIAGNOSTIC_STDOUT>` — Send the output to stdout instead of stderr. [default: false]
@@ -495,6 +521,8 @@ Includes: Flexible input ingestion, configurable assessment, and template-based 
 
   Possible values: `true`, `false`
 
+* `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `-p`, `--policy <POLICIES>` — Optional list of policy files or directories to check against the files of the semantic convention registry.  If a directory is provided all `.rego` files in the directory will be loaded
 * `--skip-policies <SKIP_POLICIES>` — Skip the policy checks. A bare `--skip-policies` means `true`; use the `=` form (e.g. `--skip-policies=false`) to override a `.weaver.toml` value from the CLI. [default: false]
 
@@ -504,6 +532,7 @@ Includes: Flexible input ingestion, configurable assessment, and template-based 
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `-D`, `--param <PARAM>` — Parameters key=value, defined in the command line, to pass to the templates. The value must be a valid YAML value
 * `--params <PARAMS>` — Parameters, defined in a YAML file, to pass to the templates
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]
@@ -578,6 +607,8 @@ The server communicates over stdio using JSON-RPC.
 
   Possible values: `true`, `false`
 
+* `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]
 * `--diagnostic-template <DIAGNOSTIC_TEMPLATE>` — Path to the directory where the diagnostic templates are located. [default: diagnostic_templates]
 * `--diagnostic-stdout <DIAGNOSTIC_STDOUT>` — Send the output to stdout instead of stderr. [default: false]
@@ -634,6 +665,8 @@ Packages a semantic convention registry into a self-contained artifact.
 
   Possible values: `true`, `false`
 
+* `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `-o`, `--output <OUTPUT>` — Path to the directory where the package will be written. [default: output]
 * `--resolved-registry-uri <RESOLVED_REGISTRY_URI>` — URI where the resolved registry artifact will eventually be published. This value is embedded in the publication manifest as `resolved_registry_uri`
 * `-p`, `--policy <POLICIES>` — Optional list of policy files or directories to check against the files of the semantic convention registry.  If a directory is provided all `.rego` files in the directory will be loaded
@@ -645,6 +678,7 @@ Packages a semantic convention registry into a self-contained artifact.
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]
 * `--diagnostic-template <DIAGNOSTIC_TEMPLATE>` — Path to the directory where the diagnostic templates are located. [default: diagnostic_templates]
 * `--diagnostic-stdout <DIAGNOSTIC_STDOUT>` — Send the output to stdout instead of stderr. [default: false]
@@ -728,6 +762,8 @@ Start the API server (Experimental)
 
   Possible values: `true`, `false`
 
+* `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
+* `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `-p`, `--policy <POLICIES>` — Optional list of policy files or directories to check against the files of the semantic convention registry.  If a directory is provided all `.rego` files in the directory will be loaded
 * `--skip-policies <SKIP_POLICIES>` — Skip the policy checks. A bare `--skip-policies` means `true`; use the `=` form (e.g. `--skip-policies=false`) to override a `.weaver.toml` value from the CLI. [default: false]
 
@@ -737,6 +773,7 @@ Start the API server (Experimental)
 
   Possible values: `true`, `false`
 
+* `--policy-timeout <DURATION>` — Maximum wall-clock execution duration for Rego policy evaluation. Accepts duration strings (e.g. `30s`, `500ms`, `2m`), integer seconds, or `unlimited` / `0` to disable. [default: 30s]
 * `--bind <BIND>` — Address to bind the server to. [default: 127.0.0.1:8080]
 * `--cors-origins <CORS_ORIGINS>` — Allowed CORS origins (comma-separated). Use '*' for any origin. If not specified, CORS is disabled (same-origin only)
 * `--diagnostic-format <DIAGNOSTIC_FORMAT>` — Format used to render the diagnostic messages. Predefined formats are: ansi, json, gh_workflow_command. [default: ansi]

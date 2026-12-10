@@ -108,7 +108,7 @@ export interface RegistryStats {
 }
 
 export interface DeprecatedInfo {
-  reason?: 'renamed' | 'obsoleted' | 'uncategorized' | 'unspecified' | string;
+  reason?: 'renamed' | 'obsoleted' | 'uncategorized' | string;
   note?: string;
   renamed_to?: string;
 }
@@ -143,8 +143,7 @@ export interface AttributeResponse {
   brief?: string;
   note?: string;
   type: string | { members: EnumMember[] };
-  // A single example is a bare scalar; multiple is an array.
-  examples?: unknown[] | unknown;
+  examples?: unknown[];
 }
 
 /**

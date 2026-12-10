@@ -299,6 +299,9 @@ pub async fn search_registry(
 }
 
 /// Runs a JQ filter against a registry.
+///
+/// The filter runs on the blocking thread pool, so a slow filter does not hold an async
+/// worker thread and keep the server from answering other requests.
 #[utoipa::path(
     get,
     path = "/api/v1/registry/filter",
@@ -306,7 +309,9 @@ pub async fn search_registry(
         FilterParams
     ),
     responses(
-        (status = 200, description = "Registry filter results", body = serde_json::Value)
+        (status = 200, description = "Registry filter results", body = serde_json::Value),
+        (status = 400, description = "The filter failed to compile or run"),
+        (status = 500, description = "Filter evaluation failed unexpectedly")
     ),
     tag = "registry"
 )]
@@ -315,8 +320,19 @@ pub async fn filter_registry(
     Query(params): Query<FilterParams>,
 ) -> impl IntoResponse {
     // TODO - Should filter be required?
-    let filter = params.filter.as_deref().unwrap_or(".");
-    match run_filter_raw(&state.registry, filter) {
+    let filter = params.filter.unwrap_or_else(|| ".".to_owned());
+    let result =
+        match tokio::task::spawn_blocking(move || run_filter_raw(&state.registry, &filter)).await {
+            Ok(result) => result,
+            Err(_) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"error": "Filter evaluation failed"})),
+                )
+                    .into_response();
+            }
+        };
+    match result {
         Ok(v) => Json(v).into_response(),
         Err(e) => {
             fn extract_details(
@@ -345,6 +361,58 @@ pub async fn filter_registry(
             }
 
             (StatusCode::BAD_REQUEST, Json(result)).into_response()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use weaver_forge::v2::registry::ForgeResolvedRegistry;
+    use weaver_search::SearchContext;
+
+    use super::*;
+
+    fn app_state() -> Arc<AppState> {
+        let registry: ForgeResolvedRegistry = serde_json::from_value(json!({
+            "schema_url": "https://example.com/schemas/1.0.0",
+            "registry": {
+                "attributes": [],
+                "attribute_groups": [],
+                "metrics": [],
+                "spans": [],
+                "events": [],
+                "entities": []
+            },
+            "refinements": {"metrics": [], "spans": [], "events": [], "entities": []}
+        }))
+        .expect("registry should deserialize");
+        Arc::new(AppState {
+            search_ctx: SearchContext::from_registry(&registry),
+            registry,
+            stats_json: String::new(),
+        })
+    }
+
+    async fn filter(filter: &str) -> axum::response::Response {
+        let params = FilterParams {
+            filter: Some(filter.to_owned()),
+        };
+        filter_registry(State(app_state()), Query(params))
+            .await
+            .into_response()
+    }
+
+    #[tokio::test]
+    async fn filter_returns_result() {
+        let response = filter(".schema_url").await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn filter_cannot_read_env_or_halt() {
+        for f in ["env", "env.PATH", "halt", "halt_error"] {
+            let response = filter(f).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "`{f}`");
         }
     }
 }
