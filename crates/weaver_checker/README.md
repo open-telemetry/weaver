@@ -78,17 +78,17 @@ baseline registry.
 |---------|------------|
 | `after_resolution` | `input`: [materialized registry](/schemas/semconv-schemas.md#materialized-resolved-schema) |
 | `comparison_after_resolution` | `input`: [materialized registry](/schemas/semconv-schemas.md#materialized-resolved-schema)<br>`data`: baseline [materialized registry](/schemas/semconv-schemas.md#materialized-resolved-schema) (`--baseline-registry`) |
-| `live_check_advice` | `input`: [sample and the registry definitions it matched](/schemas/live-check.advice-input.v2.json)<br>`data`: [preprocessed registry](/crates/weaver_live_check/README.md#policy-data), same for every sample |
+| `live_check_advice` | `input`: [sample and the registry definitions it matched](/schemas/live-check.advice-input.v2.json)<br>`data`: [preprocessed registry](/crates/weaver_live_check/README.md#policy-data) plus any `--advice-data` files, same for every sample |
 
 > [!NOTE]
-> `before_resolution` policies are skipped for v2 registries, with a warning.
-> Use `after_resolution` instead.
+> `before_resolution` policies do not run on v2 registries. With `--v2`, they
+> are skipped with a warning. Use `after_resolution` instead.
 
 ### v1
 
 | Package | Properties |
 |---------|------------|
-| `before_resolution` | `input`: one unresolved semconv file, in its authored format: [v1 syntax](/schemas/semconv-syntax.md) (`groups`) or [v2 syntax](/schemas/semconv-syntax.v2.md) (`attributes`, `metrics`, ...) for `definition/2` files |
+| `before_resolution` | `input`: one parsed semconv file, always with a `file_format` key: [v1 syntax](/schemas/semconv-syntax.md) (`groups`) or [v2 syntax](/schemas/semconv-syntax.v2.md) (`attributes`, `metrics`, ...) for `definition/2` files |
 | `after_resolution` | `input`: resolved registry (`groups`) |
 | `comparison_after_resolution` | `input`: resolved registry (`groups`)<br>`data`: baseline resolved registry |
 | `live_check_advice` | Same as v2, with v1 resolved definitions |
