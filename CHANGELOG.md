@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- 💥 BREAKING CHANGE 💥 On Windows, weaver now takes the home directory (used for `~/.weaver`) from `USERPROFILE` when it's set.
 - 💥 BREAKING CHANGE 💥 v2: `examples` must be an array in v2 definitions, resolved schemas, and materialized schemas; v1 scalar examples normalize to single-element arrays on conversion.
 - Memoize dependency DAG loading and cap propagated dependency warnings (default `10000`). Configure with `--max-dependency-warnings` or `[registry].max_dependency_warnings`; use `unlimited` or `0` to disable.
 - Enforce a configurable execution time limit on Rego policy evaluation (default `30s`). Configure with `--policy-timeout` or `[policy].timeout`; use `unlimited`, `none`, or `0` to disable.
