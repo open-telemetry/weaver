@@ -2,13 +2,12 @@
 file_format: definition/2
 
 attributes:
-  # Single example -> bare scalar (the shape that broke exception.stacktrace).
   - key: render.attr.string_single_example
     type: string
-    brief: A string attribute whose single example serializes as a bare scalar.
+    brief: A string attribute with a single example.
     note: This mirrors `exception.stacktrace`, which has one string example.
     stability: stable
-    examples: "a single scalar string example"
+    examples: ["a single string example"]
 
   - key: render.attr.string_multi_example
     type: string
@@ -18,9 +17,9 @@ attributes:
 
   - key: render.attr.int_single_example
     type: int
-    brief: An int attribute whose single example serializes as a bare scalar.
+    brief: An int attribute with a single example.
     stability: alpha
-    examples: 42
+    examples: [42]
 
   - key: render.attr.int_multi_example
     type: int
@@ -30,15 +29,15 @@ attributes:
 
   - key: render.attr.double_example
     type: double
-    brief: A double attribute with a single scalar example.
+    brief: A double attribute with a single example.
     stability: release_candidate
-    examples: 3.14159
+    examples: [3.14159]
 
   - key: render.attr.boolean_example
     type: boolean
-    brief: A boolean attribute with a single scalar example.
+    brief: A boolean attribute with a single example.
     stability: stable
-    examples: true
+    examples: [true]
 
   - key: render.attr.string_array
     type: string[]
@@ -89,7 +88,7 @@ attributes:
     type: string
     brief: A deprecated attribute that was renamed (renders a link to the successor).
     stability: stable
-    examples: "old value"
+    examples: ["old value"]
     deprecated:
       reason: renamed
       renamed_to: render.attr.string_single_example
@@ -98,7 +97,7 @@ attributes:
     type: string
     brief: A deprecated attribute that was obsoleted (no successor link).
     stability: development
-    examples: "gone"
+    examples: ["gone"]
     deprecated:
       reason: obsoleted
       note: This attribute no longer exists and has no replacement.

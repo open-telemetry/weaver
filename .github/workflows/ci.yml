@@ -328,7 +328,7 @@ jobs:
           | sarif-fmt
         continue-on-error: true
       - name: Upload
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: clippy-results.sarif
           wait-for-processing: true
@@ -372,6 +372,7 @@ jobs:
           cargo run -- --quiet registry json-schema -j materialized-registry-v2 -o /tmp/semconv.materialized.v2.json
           cargo run -- --quiet registry json-schema -j diff-v2 -o /tmp/semconv.diff.v2.json
           cargo run -- --quiet registry json-schema -j policy-finding -o /tmp/policy.finding.json
+          cargo run -- --quiet registry json-schema -j live-check-advice-input-v2 -o /tmp/live-check.advice-input.v2.json
           cargo run -- --quiet registry json-schema -j publication-manifest-v2 -o /tmp/publication-manifest.v2.json
           cargo run -- --quiet registry json-schema -j definition-manifest-v2 -o /tmp/definition-manifest.v2.json
           cargo run -- --quiet registry json-schema -j weaver-config -o /tmp/weaver-config.json
@@ -398,6 +399,8 @@ jobs:
             "cargo run -- --quiet registry json-schema -j resolved-registry-v2 -o ./schemas/semconv.resolved.v2.json"
           check_file schemas/policy.finding.json /tmp/policy.finding.json \
             "cargo run -- --quiet registry json-schema -j policy-finding -o ./schemas/policy.finding.json"
+          check_file schemas/live-check.advice-input.v2.json /tmp/live-check.advice-input.v2.json \
+            "cargo run -- --quiet registry json-schema -j live-check-advice-input-v2 -o ./schemas/live-check.advice-input.v2.json"
           check_file schemas/semconv.materialized.v2.json /tmp/semconv.materialized.v2.json \
             "cargo run -- --quiet registry json-schema -j materialized-registry-v2 -o ./schemas/semconv.materialized.v2.json"
           check_file schemas/semconv.diff.v2.json /tmp/semconv.diff.v2.json \

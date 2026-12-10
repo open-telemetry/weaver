@@ -178,3 +178,48 @@ macro_rules! override_if_set {
         }
     };
 }
+
+#[cfg(test)]
+mod tests {
+    use super::CliOverrides;
+    use crate::effective::EffectiveRegistryConfig;
+    use crate::registry::{RegistryConfig, DEFAULT_MAX_DEPENDENCY_WARNINGS};
+
+    struct DummyOverrides;
+
+    impl CliOverrides for DummyOverrides {
+        type Config = RegistryConfig;
+        const SUBCOMMAND: &'static str = "dummy";
+
+        fn extract_config(
+            weaver_config: &crate::WeaverConfig,
+        ) -> Result<Self::Config, crate::ConfigError> {
+            Ok(weaver_config.registry.clone())
+        }
+
+        fn apply_overrides(&self, _config: &mut Self::Config) {}
+    }
+
+    #[test]
+    fn test_override_if_set_and_registry_max_dependency_warnings_override() {
+        let mut effective = EffectiveRegistryConfig::default();
+        DummyOverrides.apply_registry_overrides(&mut effective);
+        assert_eq!(
+            effective.max_dependency_warnings,
+            Some(DEFAULT_MAX_DEPENDENCY_WARNINGS)
+        );
+
+        let custom: Option<Option<usize>> = Some(Some(250));
+        override_if_set!(effective.max_dependency_warnings, custom);
+        assert_eq!(effective.max_dependency_warnings, Some(250));
+
+        let unset: Option<Option<usize>> = None;
+        override_if_set!(effective.max_dependency_warnings, unset);
+        assert_eq!(effective.max_dependency_warnings, Some(250));
+
+        let mut opt_dst: Option<String> = None;
+        let opt_src = Some("value".to_owned());
+        override_if_set!(opt_dst, opt_src, optional);
+        assert_eq!(opt_dst.as_deref(), Some("value"));
+    }
+}

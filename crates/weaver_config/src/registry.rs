@@ -13,7 +13,10 @@ use serde::Deserialize;
 use serde_json::Value;
 use weaver_checker::{Error as CheckerError, FindingMatcher};
 use weaver_common::vdir::{ArchiveFileLimit, ByteSizeLimit};
-use weaver_common::DurationLimit;
+use weaver_common::{CountLimit, DurationLimit};
+
+/// Default maximum number of warnings propagated from dependency loading.
+pub const DEFAULT_MAX_DEPENDENCY_WARNINGS: usize = 10_000;
 
 /// Virtual directory download and archive extraction limits (`[vdir]` in `.weaver.toml`).
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq, JsonSchema)]
@@ -43,6 +46,14 @@ pub struct RegistryConfig {
     pub include_unreferenced: Option<bool>,
     /// Use version 2 of the schema.
     pub v2: Option<bool>,
+    /// Maximum size in bytes accepted when reading a single semantic convention YAML file.
+    /// Accepts non-negative integers, byte-size strings (e.g. `"64MiB"`, `"128MiB"`),
+    /// or `"unlimited"` / `0` to disable.
+    pub max_yaml_file_size: Option<ByteSizeLimit>,
+    /// Maximum number of warnings propagated across dependency loading.
+    /// Accepts a positive integer or `"unlimited"` / `"none"` / `0` to disable.
+    /// Defaults to `10000`.
+    pub max_dependency_warnings: Option<CountLimit>,
 }
 
 /// Policy configuration — which policy files to check against.
@@ -167,6 +178,7 @@ stdout = true
         assert_eq!(reg.follow_symlinks, Some(true));
         assert_eq!(reg.include_unreferenced, Some(true));
         assert_eq!(reg.v2, Some(true));
+        assert!(reg.max_dependency_warnings.is_none());
 
         let pol = &config.policy;
         assert_eq!(
@@ -252,6 +264,57 @@ max_archive_files = "unlimited"
             int_cfg.vdir.max_archive_files.map(|l| l.as_count()),
             Some(None)
         );
+    }
+
+    #[test]
+    fn test_parse_registry_max_yaml_file_size_config() {
+        let sized: WeaverConfig = toml::from_str(
+            r#"
+[registry]
+max_yaml_file_size = "128MiB"
+"#,
+        )
+        .expect("valid max_yaml_file_size");
+        assert_eq!(
+            sized.registry.max_yaml_file_size.and_then(|l| l.as_bytes()),
+            Some(128 * 1024 * 1024)
+        );
+
+        for raw in ["\"unlimited\"", "\"none\"", "0"] {
+            let cfg: WeaverConfig =
+                toml::from_str(&format!("[registry]\nmax_yaml_file_size = {raw}\n"))
+                    .expect("valid unlimited max_yaml_file_size");
+            assert_eq!(
+                cfg.registry.max_yaml_file_size.map(|l| l.as_bytes()),
+                Some(None)
+            );
+        }
+    }
+
+    #[test]
+    fn test_parse_registry_max_dependency_warnings() {
+        let int_cfg: WeaverConfig = toml::from_str("[registry]\nmax_dependency_warnings = 25000\n")
+            .expect("Failed to parse integer max_dependency_warnings");
+        assert_eq!(
+            int_cfg
+                .registry
+                .max_dependency_warnings
+                .and_then(|l| l.as_count()),
+            Some(25_000)
+        );
+
+        for raw in ["\"unlimited\"", "\"none\"", "0"] {
+            let unlimited_cfg: WeaverConfig =
+                toml::from_str(&format!("[registry]\nmax_dependency_warnings = {raw}\n"))
+                    .expect("Failed to parse unlimited max_dependency_warnings");
+            assert_eq!(
+                unlimited_cfg
+                    .registry
+                    .max_dependency_warnings
+                    .map(|l| l.as_count()),
+                Some(None)
+            );
+        }
     }
 
     #[test]

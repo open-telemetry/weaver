@@ -434,6 +434,30 @@
           ],
           "default": null
         },
+        "max_dependency_warnings": {
+          "description": "Maximum number of warnings propagated across dependency loading.\nAccepts a positive integer or `\"unlimited\"` / `\"none\"` / `0` to disable.\nDefaults to `10000`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CountLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "max_yaml_file_size": {
+          "description": "Maximum size in bytes accepted when reading a single semantic convention YAML file.\nAccepts non-negative integers, byte-size strings (e.g. `\"64MiB\"`, `\"128MiB\"`),\nor `\"unlimited\"` / `0` to disable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ByteSizeLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "path": {
           "description": "Local folder, Git repo URL, or Git archive URL.",
           "type": [
@@ -643,6 +667,21 @@
         },
         {
           "type": "string"
+        }
+      ]
+    },
+    "CountLimit": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string",
+          "enum": [
+            "unlimited",
+            "none"
+          ]
         }
       ]
     },

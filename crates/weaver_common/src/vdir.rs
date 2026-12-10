@@ -1668,7 +1668,7 @@ impl VirtualDirectoryLoader {
     /// Returns [`Error::HomeDirNotFound`] if the user's home directory cannot be determined.
     /// Returns [`Error::CacheDirNotCreated`] if the temporary directory cannot be created due to permission or filesystem errors.
     fn create_tmp_repo() -> Result<TempDir, Error> {
-        let home = dirs::home_dir().ok_or(Error::HomeDirNotFound)?;
+        let home = std::env::home_dir().ok_or(Error::HomeDirNotFound)?;
         let cache_path = home.join(".weaver/vdir_cache");
 
         create_dir_all(cache_path.as_path()).map_err(|e| Error::CacheDirNotCreated {
@@ -2582,7 +2582,7 @@ mod tests {
             .parse()
             .expect("failed to parse archive vdir path");
 
-        if let Some(home) = dirs::home_dir() {
+        if let Some(home) = std::env::home_dir() {
             _ = std::fs::remove_file(home.join(".weaver/vdir_cache/escaped.yaml"));
         }
 
