@@ -12,10 +12,13 @@ use std::vec;
 
 use crate::schema_url::SchemaUrl;
 use crate::v2::stability::Stability;
-use crate::Error;
 use crate::Error::{
     DeprecatedSyntaxInRegistryManifest, InvalidRegistryManifest, MissingManifestFileFormat,
     RegistryManifestNotFound,
+};
+use crate::{
+    read_bounded_yaml_file, yaml_size_limit_message, BoundedReadError, Error,
+    DEFAULT_MAX_YAML_FILE_BYTES,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -262,12 +265,23 @@ pub enum RegistryManifest {
 }
 
 impl RegistryManifest {
-    /// Attempts to load a registry manifest from a file.
+    /// Attempts to load a registry manifest from a file using the default YAML size limit.
     ///
     /// The expected file format is YAML.
     pub fn try_from_file<P: AsRef<std::path::Path>>(
         path: P,
         nfes: &mut Vec<Error>,
+    ) -> Result<Self, Error> {
+        Self::try_from_file_with_limit(path, nfes, Some(DEFAULT_MAX_YAML_FILE_BYTES))
+    }
+
+    /// Attempts to load a registry manifest from a file with an optional YAML byte size limit (`None` disables the limit).
+    ///
+    /// The expected file format is YAML.
+    pub fn try_from_file_with_limit<P: AsRef<std::path::Path>>(
+        path: P,
+        nfes: &mut Vec<Error>,
+        max_bytes: Option<u64>,
     ) -> Result<Self, Error> {
         let manifest_path_buf = path.as_ref().to_path_buf();
 
@@ -277,13 +291,23 @@ impl RegistryManifest {
             });
         }
 
-        let file = std::fs::File::open(path).map_err(|e| InvalidRegistryManifest {
-            path: manifest_path_buf.clone(),
-            error: e.to_string(),
-        })?;
-        let reader = std::io::BufReader::new(file);
+        let raw_yaml = match read_bounded_yaml_file(&manifest_path_buf, max_bytes) {
+            Ok(content) => content,
+            Err(BoundedReadError::Io(e)) => {
+                return Err(InvalidRegistryManifest {
+                    path: manifest_path_buf.clone(),
+                    error: e.to_string(),
+                });
+            }
+            Err(BoundedReadError::TooLarge { max_bytes }) => {
+                return Err(InvalidRegistryManifest {
+                    path: manifest_path_buf.clone(),
+                    error: yaml_size_limit_message("Registry manifest YAML file", max_bytes),
+                });
+            }
+        };
         let raw: RawManifestFields =
-            serde_saphyr::from_reader(reader).map_err(|e| InvalidRegistryManifest {
+            serde_saphyr::from_str(&raw_yaml).map_err(|e| InvalidRegistryManifest {
                 path: manifest_path_buf.clone(),
                 error: e.to_string(),
             })?;
@@ -578,6 +602,39 @@ resolved_registry_uri: "https://example.com/resolved/1.0.0/resolved.yaml"
         )
         .expect("Failed to load RegistryManifest");
         assert!(matches!(manifest, RegistryManifest::Publication(_)));
+    }
+
+    #[test]
+    fn test_oversized_manifest_is_rejected_and_unlimited_disables_bound() {
+        use std::io::Write;
+        let large = tempfile::NamedTempFile::new().expect("temp file");
+        large
+            .as_file()
+            .set_len(DEFAULT_MAX_YAML_FILE_BYTES + 1)
+            .expect("set_len");
+        let err = RegistryManifest::try_from_file(large.path(), &mut vec![])
+            .expect_err("oversized v2 manifest should fail");
+        assert!(matches!(
+            err,
+            InvalidRegistryManifest { ref error, .. }
+                if error.contains("exceeds maximum supported size")
+                    && error.contains("--max-yaml-file-size")
+                    && error.contains("unlimited")
+        ));
+
+        let mut valid = tempfile::NamedTempFile::new().expect("temp file");
+        valid
+            .write_all(
+                b"file_format: \"definition_manifest/2.0\"\nschema_url: \"https://example.com/schemas/1.0.0\"\n",
+            )
+            .expect("write");
+        assert!(matches!(
+            RegistryManifest::try_from_file_with_limit(valid.path(), &mut vec![], Some(8)),
+            Err(InvalidRegistryManifest { .. })
+        ));
+        assert!(
+            RegistryManifest::try_from_file_with_limit(valid.path(), &mut vec![], None).is_ok()
+        );
     }
 }
 

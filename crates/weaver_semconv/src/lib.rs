@@ -27,6 +27,128 @@ pub mod semconv;
 pub mod v1;
 pub mod v2;
 
+/// Default maximum size in bytes accepted when reading a single YAML file into memory (64 MiB).
+pub const DEFAULT_MAX_YAML_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Error returned when reading a YAML file with a byte size limit.
+#[derive(Debug)]
+pub enum BoundedReadError {
+    /// Underlying filesystem or UTF-8 validation failure.
+    Io(std::io::Error),
+    /// Input exceeded `max_bytes`.
+    TooLarge {
+        /// Configured byte limit that was exceeded.
+        max_bytes: u64,
+    },
+}
+
+/// Formats an actionable size-limit message for oversized YAML files.
+#[must_use]
+pub fn yaml_size_limit_message(kind: &str, max_bytes: u64) -> String {
+    format!(
+        "{kind} exceeds maximum supported size of {max_bytes} bytes. \
+         Increase it with `--max-yaml-file-size <SIZE>` or `[registry].max_yaml_file_size` in `.weaver.toml` (use `unlimited` or `0` to disable)"
+    )
+}
+
+/// Builds an actionable size-limit error for oversized YAML files.
+#[must_use]
+pub fn yaml_size_limit_error(kind: &str, max_bytes: u64, path_or_url: &str) -> Error {
+    Error::DeserializationError {
+        path_or_url: path_or_url.to_owned(),
+        error: yaml_size_limit_message(kind, max_bytes),
+    }
+}
+
+/// Reads at most `max_bytes` UTF-8 bytes from `path`, or the entire file when `max_bytes` is `None`.
+pub fn read_bounded_yaml_file(
+    path: &std::path::Path,
+    max_bytes: Option<u64>,
+) -> Result<String, BoundedReadError> {
+    let file = std::fs::File::open(path).map_err(BoundedReadError::Io)?;
+    read_bounded_utf8(file, max_bytes)
+}
+
+fn read_bounded_utf8<R: std::io::Read>(
+    mut reader: R,
+    max_bytes: Option<u64>,
+) -> Result<String, BoundedReadError> {
+    use std::io::Read;
+
+    let mut bytes = Vec::new();
+    if let Some(max_bytes) = max_bytes {
+        let limit = max_bytes.saturating_add(1);
+        let _ = reader
+            .take(limit)
+            .read_to_end(&mut bytes)
+            .map_err(BoundedReadError::Io)?;
+        if bytes.len() as u64 > max_bytes {
+            return Err(BoundedReadError::TooLarge { max_bytes });
+        }
+    } else {
+        let _ = reader
+            .read_to_end(&mut bytes)
+            .map_err(BoundedReadError::Io)?;
+    }
+    String::from_utf8(bytes)
+        .map_err(|e| BoundedReadError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))
+}
+
+#[cfg(test)]
+mod bounded_read_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_exact_limit_and_rejects_one_byte_over_including_multibyte_utf8() {
+        let exact = read_bounded_utf8(&b"hello"[..], Some(5));
+        assert_eq!(exact.ok().as_deref(), Some("hello"));
+
+        let over = read_bounded_utf8(&b"hello!"[..], Some(5));
+        assert!(matches!(
+            over,
+            Err(BoundedReadError::TooLarge { max_bytes: 5 })
+        ));
+
+        // Multi-byte UTF-8 character straddling the byte limit must report TooLarge, not InvalidData.
+        let split_utf8 = read_bounded_utf8("abcd🦀".as_bytes(), Some(5));
+        assert!(matches!(
+            split_utf8,
+            Err(BoundedReadError::TooLarge { max_bytes: 5 })
+        ));
+
+        // Unlimited (`None`) disables the byte bound.
+        let unlimited = read_bounded_utf8(&b"hello world!"[..], None);
+        assert_eq!(unlimited.ok().as_deref(), Some("hello world!"));
+    }
+
+    #[test]
+    fn read_bounded_yaml_file_reports_io_and_size_limit_errors() {
+        let missing = read_bounded_yaml_file(
+            std::path::Path::new("tests/test_data/definitely_does_not_exist.yaml"),
+            Some(DEFAULT_MAX_YAML_FILE_BYTES),
+        );
+        assert!(matches!(missing, Err(BoundedReadError::Io(_))));
+
+        let tmp = tempfile::NamedTempFile::new().expect("temp file");
+        std::fs::write(tmp.path(), "schema_url: https://example.com/1.0.0\n").expect("write");
+        let over = read_bounded_yaml_file(tmp.path(), Some(4));
+        assert!(matches!(
+            over,
+            Err(BoundedReadError::TooLarge { max_bytes: 4 })
+        ));
+
+        let ok = read_bounded_yaml_file(tmp.path(), None).expect("unlimited read");
+        assert!(ok.contains("schema_url"));
+
+        let err = yaml_size_limit_error("YAML file", 4, "manifest.yaml");
+        assert!(matches!(
+            err,
+            Error::DeserializationError { ref error, .. }
+                if error.contains("--max-yaml-file-size") && error.contains("[registry].max_yaml_file_size")
+        ));
+    }
+}
+
 /// Formats an optional provenance string as a trailing `Provenance: ...` line.
 fn format_provenance(provenance: &Option<String>) -> String {
     match provenance {

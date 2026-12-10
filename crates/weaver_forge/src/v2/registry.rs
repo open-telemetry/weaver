@@ -992,7 +992,7 @@ pub(crate) mod tests {
                 attribute::Attribute {
                     key: "test.attr".to_owned(),
                     r#type: AttributeType::PrimitiveOrArray(PrimitiveOrArrayTypeSpec::String),
-                    examples: Some(Examples::String("example_value".to_owned())),
+                    examples: Some(Examples::Strings(vec!["example_value".to_owned()])),
                     common: CommonFields {
                         brief: "Brief description".to_owned(),
                         note: Some("Note description".to_owned()),
@@ -1233,7 +1233,7 @@ pub(crate) mod tests {
         assert_eq!(attr0.provenance.path, Some("some/path.yaml".to_owned()));
         assert_eq!(
             attr0.examples,
-            Some(Examples::String("example_value".to_owned()))
+            Some(Examples::Strings(vec!["example_value".to_owned()]))
         );
 
         let attr1 = &forge_registry.registry.attributes[1];

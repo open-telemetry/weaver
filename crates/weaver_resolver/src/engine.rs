@@ -19,7 +19,7 @@ use weaver_semconv::v2::manifest::Dependency;
 use crate::error::Error;
 use crate::graph;
 use crate::graph::chosen_versions::collect_chosen_versions;
-use crate::graph::loader::{LoadedSemconvRegistry, SourceFormat};
+use crate::graph::loader::{LoadedSemconvRegistry, SourceFormat, DEFAULT_MAX_DEPENDENCY_WARNINGS};
 use crate::{v1, v2};
 
 /// The target output version requested by the caller for schema resolution.
@@ -125,6 +125,12 @@ pub struct WeaverResolverConfig {
 
     /// Target schema version for resolution.
     pub target: ResolutionTarget,
+
+    /// Maximum size in bytes accepted when reading a single YAML file (`None` disables the limit).
+    pub max_yaml_file_size: Option<u64>,
+
+    /// Maximum number of warnings propagated across dependency loading (`None` = unlimited).
+    pub max_dependency_warnings: Option<usize>,
 }
 
 impl Default for WeaverResolverConfig {
@@ -136,6 +142,8 @@ impl Default for WeaverResolverConfig {
             vdir_loader: VirtualDirectoryLoader::default(),
             schema_url_overrides: BTreeMap::new(),
             target: ResolutionTarget::default(),
+            max_yaml_file_size: Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
+            max_dependency_warnings: Some(DEFAULT_MAX_DEPENDENCY_WARNINGS),
         }
     }
 }
@@ -203,6 +211,21 @@ impl WeaverResolverConfig {
     #[must_use]
     pub fn with_target(mut self, target: ResolutionTarget) -> Self {
         self.target = target;
+        self
+    }
+
+    /// Sets the maximum size in bytes accepted when reading a single YAML file (`None` disables the limit).
+    #[must_use]
+    pub fn with_max_yaml_file_size(mut self, max_yaml_file_size: Option<u64>) -> Self {
+        self.max_yaml_file_size = max_yaml_file_size;
+        self
+    }
+
+    /// Sets the maximum number of warnings propagated across dependency loading
+    /// (`None` disables the limit).
+    #[must_use]
+    pub fn with_max_dependency_warnings(mut self, max_dependency_warnings: Option<usize>) -> Self {
+        self.max_dependency_warnings = max_dependency_warnings;
         self
     }
 }
@@ -276,6 +299,8 @@ impl WeaverResolver {
             self.config.follow_symlinks,
             self.config.vdir_loader(),
             &self.config.schema_url_overrides,
+            self.config.max_yaml_file_size,
+            self.config.max_dependency_warnings,
         )
     }
 
@@ -311,7 +336,7 @@ impl WeaverResolver {
     pub(crate) fn resolve_dependency_graph(
         &mut self,
         schema_url: &SchemaUrl,
-        dependencies: Vec<LoadedSemconvRegistry>,
+        dependencies: Vec<Arc<LoadedSemconvRegistry>>,
         keep_nfe: impl Fn(&Error) -> bool,
     ) -> WResult<ResolvedDependencyGraph, Error> {
         let mut resolved_dependencies = Vec::with_capacity(dependencies.len());
@@ -417,7 +442,7 @@ impl WeaverResolver {
     /// Resolves a loaded dependency registry, returning a cached schema when available.
     pub(crate) fn resolve_dependency(
         &mut self,
-        loaded: LoadedSemconvRegistry,
+        loaded: Arc<LoadedSemconvRegistry>,
     ) -> WResult<Arc<WeaverResolvedSchema>, Error> {
         let schema_url = match Self::schema_url_of_result(&loaded) {
             Ok(url) => url,
@@ -438,7 +463,8 @@ impl WeaverResolver {
             self.collect_v2_dependency_warnings(&loaded, &mut dep_warnings);
         }
 
-        let res = self.resolve_loaded_internal(loaded, false);
+        let owned = Arc::try_unwrap(loaded).unwrap_or_else(|arc| (*arc).clone());
+        let res = self.resolve_loaded_internal(owned, false);
         if !dep_warnings.is_empty() {
             res.extend_non_fatal_errors(dep_warnings)
         } else {
@@ -487,8 +513,15 @@ impl WeaverResolver {
             return;
         }
         if let LoadedSemconvRegistry::Unresolved { dependencies, .. } = loaded {
+            let mut visited_nodes = HashSet::new();
+            let mut visited_urls = HashSet::new();
             for dep in dependencies {
-                self.collect_v2_dependency_warnings(dep, out);
+                self.collect_v2_dependency_warnings_recursive(
+                    dep.as_ref(),
+                    &mut visited_nodes,
+                    &mut visited_urls,
+                    out,
+                );
             }
         }
     }
@@ -500,20 +533,30 @@ impl WeaverResolver {
         loaded: &LoadedSemconvRegistry,
         out: &mut Vec<Error>,
     ) {
-        let mut visited = HashSet::new();
-        self.collect_v2_dependency_warnings_recursive(loaded, &mut visited, out);
+        let mut visited_nodes = HashSet::new();
+        let mut visited_urls = HashSet::new();
+        self.collect_v2_dependency_warnings_recursive(
+            loaded,
+            &mut visited_nodes,
+            &mut visited_urls,
+            out,
+        );
     }
 
     /// Traverses `loaded` and its dependencies to record [`Error::V1DependencyUsesV1Path`]
-    /// warnings once per URL.
+    /// warnings once per shared `Arc` node and URL.
     fn collect_v2_dependency_warnings_recursive(
         &mut self,
         loaded: &LoadedSemconvRegistry,
-        visited: &mut HashSet<SchemaUrl>,
+        visited_nodes: &mut HashSet<*const LoadedSemconvRegistry>,
+        visited_urls: &mut HashSet<SchemaUrl>,
         out: &mut Vec<Error>,
     ) {
+        if !visited_nodes.insert(loaded as *const LoadedSemconvRegistry) {
+            return;
+        }
         if let Some(url) = Self::schema_url_of(loaded) {
-            if !visited.insert(url.clone()) {
+            if !visited_urls.insert(url) {
                 return;
             }
         }
@@ -530,7 +573,12 @@ impl WeaverResolver {
                 }
             }
             for dep in dependencies {
-                self.collect_v2_dependency_warnings_recursive(dep, visited, out);
+                self.collect_v2_dependency_warnings_recursive(
+                    dep.as_ref(),
+                    visited_nodes,
+                    visited_urls,
+                    out,
+                );
             }
         }
     }
@@ -731,12 +779,14 @@ impl WeaverResolver {
 
         let mut nfes = vec![];
         let vdir_loader = self.config.vdir_loader();
+        let max_yaml_file_size = self.config.max_yaml_file_size;
         let repo = if let Some(override_path) = self.config.schema_url_overrides.get(schema_url) {
             match graph::loader::open_overridden_repo(
                 schema_url,
                 override_path,
                 vdir_loader,
                 &mut nfes,
+                max_yaml_file_size,
             ) {
                 Ok(r) => r,
                 Err(e) => return WResult::FatalErr(e),
@@ -746,7 +796,12 @@ impl WeaverResolver {
                 schema_url: schema_url.clone(),
                 registry_path: None,
             };
-            match RegistryRepo::try_new_dependency_with_loader(&dep, &mut nfes, vdir_loader) {
+            match RegistryRepo::try_new_dependency_with_loader_and_limit(
+                &dep,
+                &mut nfes,
+                vdir_loader,
+                max_yaml_file_size,
+            ) {
                 Ok(r) => r,
                 Err(e) => return WResult::FatalErr(Error::FailToResolveDefinition(e)),
             }
@@ -1029,7 +1084,7 @@ mod tests {
             .load_repository(dep_repo)
             .into_result_failing_non_fatal()
             .unwrap();
-        match resolver.resolve_dependency(loaded) {
+        match resolver.resolve_dependency(Arc::new(loaded)) {
             WResult::Ok(_) => {}
             WResult::OkWithNFEs(_, nfes) => {
                 for nfe in &nfes {
@@ -1510,6 +1565,7 @@ dependencies: []
                 &archive_override,
                 &tight_archive_loader,
                 &mut vec![],
+                Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
             ),
             Err(Error::FailToResolveDefinition(_))
         ));
@@ -1518,7 +1574,62 @@ dependencies: []
             &archive_override,
             &unlimited_loader,
             &mut vec![],
+            Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
         )
         .is_ok());
+    }
+
+    #[test]
+    fn test_configurable_max_yaml_file_size() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let reg_dir = temp_dir.path().join("registry");
+        std::fs::create_dir_all(&reg_dir).expect("create reg dir");
+        std::fs::write(
+            reg_dir.join("manifest.yaml"),
+            "file_format: definition_manifest/2.0\nschema_url: https://example.com/schemas/1.0.0\ndescription: test\n",
+        )
+        .expect("write manifest");
+        std::fs::write(
+            reg_dir.join("model.yaml"),
+            "file_format: definition/2\nattributes:\n  - key: test.attr\n    type: string\n    stability: stable\n    brief: A test attribute.\n    examples: [\"x\"]\n",
+        )
+        .expect("write model");
+
+        let path = VirtualDirectoryPath::LocalFolder {
+            path: reg_dir.display().to_string(),
+        };
+        let repo = RegistryRepo::try_new(None, &path, &mut vec![]).expect("repo");
+
+        // Tight custom limit rejects the YAML file.
+        let mut tight_resolver = WeaverResolver::new(
+            WeaverResolverConfig::default()
+                .with_target(ResolutionTarget::V2)
+                .with_max_yaml_file_size(Some(16)),
+        );
+        let tight_err = tight_resolver
+            .load_and_resolve_schema(repo.clone(), DefaultSchemaVisitor)
+            .into_result_failing_non_fatal()
+            .expect_err("tight max_yaml_file_size should fail");
+        assert!(
+            tight_err.to_string().contains("--max-yaml-file-size"),
+            "error: {tight_err}"
+        );
+
+        // Default and unlimited (`None`) both resolve cleanly.
+        for limit in [Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES), None] {
+            let mut resolver = WeaverResolver::new(
+                WeaverResolverConfig::default()
+                    .with_target(ResolutionTarget::V2)
+                    .with_max_yaml_file_size(limit),
+            );
+            let (resolved, _) = resolver
+                .load_and_resolve_schema(repo.clone(), DefaultSchemaVisitor)
+                .into_result_with_non_fatal()
+                .expect("default or unlimited max_yaml_file_size should resolve");
+            assert_eq!(
+                resolved.schema_url_str(),
+                "https://example.com/schemas/1.0.0"
+            );
+        }
     }
 }
