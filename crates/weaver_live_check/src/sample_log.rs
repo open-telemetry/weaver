@@ -17,8 +17,8 @@ use crate::{
     sample_attribute::SampleAttribute,
     sample_instrumentation_scope::SampleInstrumentationScope,
     sample_resource::SampleResource,
-    Error, FindingId, LiveCheckResult, LiveCheckRunner, LiveCheckStatistics, Sample, SampleRef,
-    SampleType, VersionedSignal,
+    Error, FindingId, LiveCheckResult, LiveCheckRunner, LiveCheckStatistics, MatchedSignalV2,
+    Sample, SampleRef, SampleType, VersionedSignal,
 };
 
 /// Represents a sample telemetry log parsed from any source
@@ -76,7 +76,7 @@ impl LiveCheckRunner for SampleLog {
         // matcher can change. A v1 group is the exception: its id is not the
         // event name.
         let coverage_name = match semconv_event.as_deref() {
-            Some(VersionedSignal::Event(event)) => event.name.to_string(),
+            Some(VersionedSignal::V2(MatchedSignalV2::Event(event))) => event.name.to_string(),
             _ => self.event_name.clone(),
         };
         // Raised only when no matcher named a signal.

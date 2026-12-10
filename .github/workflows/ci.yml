@@ -372,6 +372,7 @@ jobs:
           cargo run -- --quiet registry json-schema -j materialized-registry-v2 -o /tmp/semconv.materialized.v2.json
           cargo run -- --quiet registry json-schema -j diff-v2 -o /tmp/semconv.diff.v2.json
           cargo run -- --quiet registry json-schema -j policy-finding -o /tmp/policy.finding.json
+          cargo run -- --quiet registry json-schema -j live-check-advice-input-v2 -o /tmp/live-check.advice-input.v2.json
           cargo run -- --quiet registry json-schema -j publication-manifest-v2 -o /tmp/publication-manifest.v2.json
           cargo run -- --quiet registry json-schema -j definition-manifest-v2 -o /tmp/definition-manifest.v2.json
           cargo run -- --quiet registry json-schema -j weaver-config -o /tmp/weaver-config.json
@@ -398,6 +399,8 @@ jobs:
             "cargo run -- --quiet registry json-schema -j resolved-registry-v2 -o ./schemas/semconv.resolved.v2.json"
           check_file schemas/policy.finding.json /tmp/policy.finding.json \
             "cargo run -- --quiet registry json-schema -j policy-finding -o ./schemas/policy.finding.json"
+          check_file schemas/live-check.advice-input.v2.json /tmp/live-check.advice-input.v2.json \
+            "cargo run -- --quiet registry json-schema -j live-check-advice-input-v2 -o ./schemas/live-check.advice-input.v2.json"
           check_file schemas/semconv.materialized.v2.json /tmp/semconv.materialized.v2.json \
             "cargo run -- --quiet registry json-schema -j materialized-registry-v2 -o ./schemas/semconv.materialized.v2.json"
           check_file schemas/semconv.diff.v2.json /tmp/semconv.diff.v2.json \
