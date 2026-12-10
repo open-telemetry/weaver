@@ -10,6 +10,7 @@ allowed_external_types = [
     "serde_json::value::Value",
     "weaver_resolved_schema::*",
     "schemars::JsonSchema",
+    "schemars::schema::Schema",
     "strum::ParseError",
     "opentelemetry::common::KeyValue",
     "weaver_semconv::*",

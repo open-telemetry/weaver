@@ -29,7 +29,6 @@ log.workspace = true
 url.workspace = true
 
 tempfile.workspace = true
-dirs.workspace = true
 gix = { version = "0.85.0", default-features = false, features = [
     "comfort",
     "blocking-http-transport-reqwest",

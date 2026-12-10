@@ -128,6 +128,7 @@ impl Advisor for DeprecatedAdvisor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::MatchedSignalV2;
 
     #[test]
     fn test_renamed_without_note_context_and_message() {
@@ -172,7 +173,7 @@ mod tests {
             "live_check_result": null,
         }))
         .unwrap();
-        let signal = VersionedSignal::Metric(
+        let signal = VersionedSignal::V2(MatchedSignalV2::Metric(
             serde_json::from_value(json!({
                 "name": "old.metric",
                 "instrument": "counter",
@@ -182,7 +183,7 @@ mod tests {
                 "deprecated": {"reason": "obsoleted", "note": "No replacement."},
             }))
             .unwrap(),
-        );
+        ));
         let sample = Sample::Metric(metric.clone());
         let finding = advise_one(&sample, SampleRef::Metric(&metric), signal);
         assert_eq!(
@@ -210,7 +211,7 @@ mod tests {
             "live_check_result": null,
         }))
         .unwrap();
-        let signal = VersionedSignal::Event(
+        let signal = VersionedSignal::V2(MatchedSignalV2::Event(
             serde_json::from_value(json!({
                 "name": "old.event",
                 "brief": "old",
@@ -218,7 +219,7 @@ mod tests {
                 "deprecated": {"reason": "uncategorized", "note": "Gone."},
             }))
             .unwrap(),
-        );
+        ));
         let sample = Sample::Log(log.clone());
         let finding = advise_one(&sample, SampleRef::Log(&log), signal);
         assert_eq!(

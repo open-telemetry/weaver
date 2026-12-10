@@ -20,8 +20,9 @@ use crate::{
     generated::attributes::FindingId,
     live_checker::LiveChecker,
     sample_attribute::SampleAttribute,
-    Error, LiveCheckResult, Sample, SampleRef, SampleType, VersionedAttribute, VersionedRegistry,
-    VersionedSignal, ATTRIBUTE_KEY_ADVICE_CONTEXT_KEY, SCHEMA_URL_ADVICE_CONTEXT_KEY,
+    Error, LiveCheckResult, MatchedSignalV2, Sample, SampleRef, SampleType, VersionedAttribute,
+    VersionedRegistry, VersionedSignal, ATTRIBUTE_KEY_ADVICE_CONTEXT_KEY,
+    SCHEMA_URL_ADVICE_CONTEXT_KEY,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -461,9 +462,9 @@ impl SampleMatch {
             || matches!(
                 self.signal.as_deref(),
                 Some(
-                    VersionedSignal::Span(_)
-                        | VersionedSignal::Metric(_)
-                        | VersionedSignal::Event(_)
+                    VersionedSignal::V2(MatchedSignalV2::Span(_))
+                        | VersionedSignal::V2(MatchedSignalV2::Metric(_))
+                        | VersionedSignal::V2(MatchedSignalV2::Event(_))
                 )
             )
     }
@@ -1325,7 +1326,10 @@ signal = "myapp.checkout"
                 Some("myapp.override")
             );
             let signal = sample_match.signal.expect("a signal");
-            assert!(matches!(signal.as_ref(), VersionedSignal::Span(_)));
+            assert!(matches!(
+                signal.as_ref(),
+                VersionedSignal::V2(MatchedSignalV2::Span(_))
+            ));
         }
 
         #[test]
