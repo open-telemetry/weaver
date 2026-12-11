@@ -936,6 +936,7 @@ mod tests {
     use weaver_common::vdir::VirtualDirectoryPath;
     use weaver_diff::diff_dir;
     use weaver_resolver::{DefaultSchemaVisitor, WeaverResolver, WeaverResolverConfig};
+    use weaver_semconv::file_format::FileFormat;
     use weaver_semconv::registry_repo::RegistryRepo;
     use weaver_semconv::schema_url::SchemaUrl;
 
@@ -2143,7 +2144,7 @@ mod tests {
 
         let dep_url: SchemaUrl = "https://example.com/dep-v1".try_into().unwrap();
         let v1_schema = weaver_resolved_schema::v1::ResolvedTelemetrySchema {
-            file_format: "resolved/1.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
             schema_url: v1_schema_url.to_owned(),
             registry_id: "test".to_owned(),
             registry: weaver_resolved_schema::v1::registry::Registry {
@@ -2160,7 +2161,7 @@ mod tests {
         };
 
         let root_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "https://example.com/root".try_into().unwrap(),
             attribute_catalog: vec![],
             dependencies: {

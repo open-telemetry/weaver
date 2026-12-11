@@ -326,6 +326,7 @@ mod tests {
     use weaver_resolved_schema::v2::provenance::Provenance;
     use weaver_resolved_schema::v2::refinements::Refinements;
     use weaver_resolved_schema::v2::registry::Registry;
+    use weaver_semconv::file_format::FileFormat;
     use weaver_semconv::v2::attribute::{AttributeType, PrimitiveOrArrayTypeSpec};
 
     struct TestLookupContext {
@@ -364,7 +365,7 @@ mod tests {
         let s2_url = SchemaUrl::try_from("https://example.com/schemas/1.1.0").unwrap();
 
         let s1 = weaver_resolved_schema::v2::ResolvedTelemetrySchema {
-            file_format: "resolved/2.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: s1_url.clone(),
             attribute_catalog: vec![attr.clone()],
             registry: Registry {
@@ -385,7 +386,7 @@ mod tests {
         };
 
         let s2 = weaver_resolved_schema::v2::ResolvedTelemetrySchema {
-            file_format: "resolved/2.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: s2_url.clone(),
             attribute_catalog: vec![],
             registry: Registry {

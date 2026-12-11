@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use weaver_common::result::WResult;
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema;
+use weaver_semconv::file_format::FileFormat;
 use weaver_semconv::registry_repo::RegistryRepo;
 use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::semconv::SemConvSpecWithProvenance;
@@ -132,7 +133,7 @@ pub(crate) fn resolve_registry_internal(
         &lookup_ctx,
     )
     .map(move |resolved_registry| ResolvedTelemetrySchema {
-        file_format: "1.0.0".to_owned(),
+        file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
         schema_url: schema_url.as_str().to_owned(),
         registry_id: schema_url.name().to_owned(),
         registry: resolved_registry,
