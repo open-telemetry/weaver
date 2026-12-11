@@ -45,6 +45,6 @@ zip.workspace = true
 axum.workspace = true
 rustls = { workspace = true, features = ["ring"] }
 tokio.workspace = true
-tower-http = { version = "0.6", features = ["fs"] }
+tower-http = { version = "=0.6.10", features = ["fs"] }
 ureq.workspace = true
 walkdir.workspace = true
