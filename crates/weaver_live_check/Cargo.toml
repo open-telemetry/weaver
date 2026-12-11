@@ -35,7 +35,7 @@ globset.workspace = true
 toml.workspace = true
 weaver_test_support = { path = "../weaver_test_support" }
 tempfile.workspace = true
-serial_test = "3.4.0"
+serial_test = "=3.4.0"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 ureq.workspace = true
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
