@@ -574,6 +574,9 @@ Includes: Flexible input ingestion, configurable assessment, and template-based 
 
 * `--admin-port <ADMIN_PORT>` — Port used by the HTTP admin port (endpoints: /health, /stop, /report, /shutdown)
 * `--inactivity-timeout <INACTIVITY_TIMEOUT>` — Max inactivity time in seconds before stopping the listener
+* `--otlp-max-message-size <SIZE>` — Maximum OTLP message size for gRPC (decoding/encoding) and HTTP (request body). Accepts integer bytes, unit suffixes (e.g. `4MiB`, `16MiB`), or `unlimited` / `none` / `0` to disable.
+
+   Warning: disabling this limit lets any reachable client send arbitrarily large messages into memory, especially when bound to non-loopback addresses (e.g. `0.0.0.0`). [default: 4MiB]
 * `--advice-policies <ADVICE_POLICIES>` — Advice policies file, directory or virtual directory. Set this to override the default policies; `builtin://otel.rego` adds them back. Can be specified multiple times
 * `--advice-data <ADVICE_DATA>` — Virtual directory, file, or glob pattern pointing to additional JSON/YAML files to load into OPA rego data (other extensions are ignored). Files are nested in OPA data using their relative path inside the glob base directory (e.g. schemas/user.json is loaded at data.user)
 * `--advice-preprocessor <ADVICE_PREPROCESSOR>` — Advice preprocessor. A jq script to preprocess the registry data before passing to rego
@@ -641,6 +644,9 @@ Generates a schema file by inferring the schema from a OTLP message.
 * `--otlp-http-port <OTLP_HTTP_PORT>` — Port used by the HTTP OTLP listener (binary protobuf). [default: 4318]
 * `--admin-port <ADMIN_PORT>` — Port used by the HTTP admin server (endpoints: /stop). [default: 8080]
 * `--inactivity-timeout <INACTIVITY_TIMEOUT>` — Seconds of inactivity before auto-stop (0 = never). [default: 60]
+* `--otlp-max-message-size <SIZE>` — Maximum OTLP message size for gRPC (decoding/encoding) and HTTP (request body). Accepts integer bytes, unit suffixes (e.g. `4MiB`, `16MiB`), or `unlimited` / `none` / `0` to disable.
+
+   Warning: disabling this limit lets any reachable client send arbitrarily large messages into memory, especially when bound to non-loopback addresses (e.g. `0.0.0.0`). [default: 4MiB]
 
 
 

@@ -34,6 +34,8 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio::time::sleep;
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
+use weaver_common::log_warn;
+use weaver_common::vdir::ByteSizeLimit;
 
 /// How many exports can queue before exporters wait.
 const CHANNEL_CAPACITY: usize = 100;
@@ -315,6 +317,7 @@ pub fn listen_otlp_requests(
     address: &str,
     ports: ListenerPorts,
     inactivity_timeout: Duration,
+    max_message_size: ByteSizeLimit,
 ) -> Result<OtlpListener, Error> {
     let parse = |port: u16| -> Result<SocketAddr, Error> {
         format!("{address}:{port}")
@@ -339,7 +342,7 @@ pub fn listen_otlp_requests(
 
     let (exports, requests) = mpsc::channel(CHANNEL_CAPACITY);
     let state = Arc::new(AppState::new(exports));
-    let receiver = OtlpReceiver::new(state.clone());
+    let receiver = OtlpReceiver::new(state.clone(), max_message_size);
     let router = receiver
         .grpc_router()
         .merge(receiver.http_router())
@@ -356,6 +359,12 @@ pub fn listen_otlp_requests(
     let grpc_addr = grpc.local_addr().map_err(otlp_error)?;
     let http_addr = http.local_addr().map_err(otlp_error)?;
     let admin_addr = admin.local_addr().map_err(otlp_error)?;
+
+    if max_message_size.as_bytes().is_none() {
+        log_warn(format!(
+            "OTLP message size limit is disabled (unlimited) on {address}; unbounded requests may consume large amounts of memory"
+        ));
+    }
 
     // Built here so a failure is an error, not a panic on the thread.
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -545,10 +554,13 @@ mod tests {
     use crate::registry::otlp::grpc_stubs::proto::collector::metrics::v1::metrics_service_client::MetricsServiceClient;
     use crate::registry::otlp::grpc_stubs::proto::collector::trace::v1::trace_service_client::TraceServiceClient;
     use crate::registry::otlp::grpc_stubs::proto::collector::trace::v1::ExportTraceServiceResponse;
+    use crate::registry::otlp::grpc_stubs::proto::common::v1::{any_value, AnyValue};
+    use crate::registry::otlp::grpc_stubs::proto::logs::v1::{LogRecord, ResourceLogs, ScopeLogs};
     use axum::body::Bytes;
     use prost::Message;
     use std::thread;
     use std::time::Instant;
+    use weaver_config::DEFAULT_MAX_OTLP_MESSAGE_BYTES;
 
     const EPHEMERAL: ListenerPorts = ListenerPorts {
         grpc: 0,
@@ -558,7 +570,18 @@ mod tests {
 
     /// Every port `0`: free ports, reported on the listener.
     fn listen_ephemeral(inactivity_timeout: Duration) -> OtlpListener {
-        listen_otlp_requests("127.0.0.1", EPHEMERAL, inactivity_timeout).expect("listen")
+        listen_ephemeral_with_limit(
+            inactivity_timeout,
+            ByteSizeLimit(Some(DEFAULT_MAX_OTLP_MESSAGE_BYTES)),
+        )
+    }
+
+    fn listen_ephemeral_with_limit(
+        inactivity_timeout: Duration,
+        max_message_size: ByteSizeLimit,
+    ) -> OtlpListener {
+        listen_otlp_requests("127.0.0.1", EPHEMERAL, inactivity_timeout, max_message_size)
+            .expect("listen")
     }
 
     fn client_runtime() -> tokio::runtime::Runtime {
@@ -777,9 +800,14 @@ mod tests {
                 admin: 4318,
             },
         ] {
-            let error = listen_otlp_requests("127.0.0.1", ports, Duration::ZERO)
-                .err()
-                .expect("equal ports are refused");
+            let error = listen_otlp_requests(
+                "127.0.0.1",
+                ports,
+                Duration::ZERO,
+                ByteSizeLimit(Some(DEFAULT_MAX_OTLP_MESSAGE_BYTES)),
+            )
+            .err()
+            .expect("equal ports are refused");
             assert!(error.to_string().contains("must differ"), "{error}");
         }
     }
@@ -1024,5 +1052,118 @@ mod tests {
             content_type: "text/plain".to_owned(),
             body: Bytes::from_static(b"too late"),
         });
+    }
+
+    fn make_logs_request(payload_bytes: usize) -> ExportLogsServiceRequest {
+        ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                scope_logs: vec![ScopeLogs {
+                    log_records: vec![LogRecord {
+                        body: Some(AnyValue {
+                            value: Some(any_value::Value::StringValue("x".repeat(payload_bytes))),
+                        }),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        }
+    }
+
+    #[test]
+    fn grpc_message_size_respects_default_custom_and_unlimited() {
+        let default_bytes = DEFAULT_MAX_OTLP_MESSAGE_BYTES as usize;
+
+        // Default limit (4 MiB): >4 MiB is rejected with OutOfRange.
+        let default_listener = listen_ephemeral(Duration::ZERO);
+        let default_endpoint = format!("http://{}", default_listener.grpc_addr);
+        let default_status = client_runtime().block_on(async {
+            let mut client = LogsServiceClient::connect(default_endpoint)
+                .await
+                .expect("connect logs");
+            client
+                .export(make_logs_request(default_bytes + 1024))
+                .await
+                .expect_err("oversized gRPC export must be rejected")
+        });
+        assert_eq!(
+            default_status.code(),
+            tonic::Code::OutOfRange,
+            "{default_status}"
+        );
+        default_listener.handle.finish();
+
+        // Custom limit (64 KiB): 1 KiB succeeds, 65 KiB is rejected with OutOfRange.
+        let custom_listener =
+            listen_ephemeral_with_limit(Duration::ZERO, ByteSizeLimit(Some(64 * 1024)));
+        let custom_endpoint = format!("http://{}", custom_listener.grpc_addr);
+        client_runtime().block_on(async {
+            let mut client = LogsServiceClient::connect(custom_endpoint)
+                .await
+                .expect("connect logs");
+            let _ = client
+                .export(make_logs_request(1024))
+                .await
+                .expect("payload within custom limit should succeed");
+            let err = client
+                .export(make_logs_request(65 * 1024))
+                .await
+                .expect_err("payload above custom limit must be rejected");
+            assert_eq!(err.code(), tonic::Code::OutOfRange, "{err}");
+        });
+        custom_listener.handle.finish();
+
+        // Unlimited (`None`): >4 MiB succeeds.
+        let unlimited_listener = listen_ephemeral_with_limit(Duration::ZERO, ByteSizeLimit(None));
+        let unlimited_endpoint = format!("http://{}", unlimited_listener.grpc_addr);
+        client_runtime().block_on(async {
+            let mut client = LogsServiceClient::connect(unlimited_endpoint)
+                .await
+                .expect("connect logs");
+            let _ = client
+                .export(make_logs_request(default_bytes + 1024))
+                .await
+                .expect("unlimited listener must accept payloads above 4 MiB");
+        });
+        unlimited_listener.handle.finish();
+    }
+
+    #[test]
+    fn http_message_size_respects_default_custom_and_unlimited() {
+        let default_bytes = DEFAULT_MAX_OTLP_MESSAGE_BYTES as usize;
+        let above_default = make_logs_request(default_bytes + 1024).encode_to_vec();
+
+        // Default limit (4 MiB): >4 MiB is rejected with 413 Payload Too Large.
+        let default_listener = listen_ephemeral(Duration::ZERO);
+        let err = post_protobuf(default_listener.http_addr, "/v1/logs", &above_default)
+            .expect_err("oversized HTTP export must be rejected");
+        assert!(matches!(err, ureq::Error::StatusCode(413)), "{err}");
+        default_listener.handle.finish();
+
+        // Custom limit (8 MiB): >4 MiB succeeds with 200 OK.
+        let mut custom_listener =
+            listen_ephemeral_with_limit(Duration::ZERO, ByteSizeLimit(Some(8 * 1024 * 1024)));
+        let custom_resp = post_protobuf(custom_listener.http_addr, "/v1/logs", &above_default)
+            .expect("HTTP export within custom 8 MiB limit should succeed");
+        assert_eq!(custom_resp.status(), 200);
+        assert!(matches!(
+            custom_listener.requests.next(),
+            Some(OtlpRequest::Logs(_))
+        ));
+        custom_listener.handle.finish();
+
+        // Unlimited (`None`): >20 MiB succeeds with 200 OK, confirming DefaultBodyLimit::disable().
+        let above_20mib = make_logs_request(21 * 1024 * 1024).encode_to_vec();
+        let mut unlimited_listener =
+            listen_ephemeral_with_limit(Duration::ZERO, ByteSizeLimit(None));
+        let unlimited_resp = post_protobuf(unlimited_listener.http_addr, "/v1/logs", &above_20mib)
+            .expect("unlimited HTTP listener must accept payloads above 20 MiB");
+        assert_eq!(unlimited_resp.status(), 200);
+        assert!(matches!(
+            unlimited_listener.requests.next(),
+            Some(OtlpRequest::Logs(_))
+        ));
+        unlimited_listener.handle.finish();
     }
 }

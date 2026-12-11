@@ -9,7 +9,10 @@ use std::str::FromStr;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use weaver_checker::FindingLevel;
-use weaver_common::vdir::VirtualDirectoryPath;
+use weaver_common::vdir::{ByteSizeLimit, VirtualDirectoryPath};
+
+/// Default maximum OTLP message size for gRPC and HTTP receivers (4 MiB).
+pub const DEFAULT_MAX_OTLP_MESSAGE_BYTES: u64 = 4 * 1024 * 1024;
 
 /// Severity gate controlling when `registry live-check` exits non-zero.
 ///
@@ -210,6 +213,13 @@ pub struct LiveCheckOtlpConfig {
     pub admin_port: u16,
     /// Max inactivity time in seconds before stopping the listener.
     pub inactivity_timeout: u64,
+    /// Maximum OTLP message size for gRPC (decoding/encoding) and HTTP (request body).
+    /// Accepts integer bytes, byte-size strings (e.g. `"4MiB"`, `"16MiB"`), or
+    /// `"unlimited"` / `"none"` / `0` to disable.
+    ///
+    /// Warning: disabling this limit allows any reachable client to send arbitrarily large
+    /// messages into memory, especially when bound to non-loopback addresses (e.g. `0.0.0.0`).
+    pub max_message_size: ByteSizeLimit,
 }
 
 impl Default for LiveCheckOtlpConfig {
@@ -220,6 +230,7 @@ impl Default for LiveCheckOtlpConfig {
             http_port: 4318,
             admin_port: 4320,
             inactivity_timeout: 10,
+            max_message_size: ByteSizeLimit(Some(DEFAULT_MAX_OTLP_MESSAGE_BYTES)),
         }
     }
 }
@@ -887,5 +898,41 @@ level = "improvement"
         let err = FailOnLevel::from_str("bogus").expect_err("bogus should fail to parse");
         assert!(err.contains("bogus"));
         assert!(err.contains("violation"));
+    }
+
+    #[test]
+    fn test_otlp_max_message_size_default_custom_and_unlimited() {
+        let default_cfg = LiveCheckOtlpConfig::default();
+        assert_eq!(
+            default_cfg.max_message_size.as_bytes(),
+            Some(4 * 1024 * 1024)
+        );
+
+        let custom: WeaverConfig = toml::from_str(
+            r#"
+["live-check".otlp]
+max_message_size = "16MiB"
+"#,
+        )
+        .expect("custom limit should parse");
+        assert_eq!(
+            live_check(&custom).otlp.max_message_size.as_bytes(),
+            Some(16 * 1024 * 1024)
+        );
+
+        for raw in ["\"unlimited\"", "\"none\"", "\"0\"", "0"] {
+            let toml = format!(
+                r#"
+["live-check".otlp]
+max_message_size = {raw}
+"#
+            );
+            let cfg: WeaverConfig = toml::from_str(&toml).expect("unlimited limit should parse");
+            assert_eq!(
+                live_check(&cfg).otlp.max_message_size.as_bytes(),
+                None,
+                "expected None for {raw}"
+            );
+        }
     }
 }
