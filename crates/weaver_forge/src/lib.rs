@@ -883,18 +883,45 @@ impl TemplateEngine {
 }
 
 /// Validates and resolves `relative_path` inside `output_dir`, creating missing
-/// subdirectories along the confined path while rejecting absolute paths, `..`
-/// components, and symlinks resolving outside `output_dir` or at the output leaf.
+/// subdirectories along the confined path while allowing in-bounds `..` segments
+/// and rejecting paths or symlinks that resolve outside `output_dir`.
 pub(crate) fn confine_output_path(
     output_dir: &Path,
     relative_path: &Path,
 ) -> Result<PathBuf, Error> {
+    let stripped = if relative_path.is_absolute() {
+        relative_path
+            .strip_prefix(output_dir)
+            .ok()
+            .or_else(|| {
+                output_dir
+                    .canonicalize()
+                    .ok()
+                    .and_then(|canon_root| relative_path.strip_prefix(&canon_root).ok())
+            })
+            .map(Path::to_path_buf)
+            .ok_or_else(|| OutputPathOutsideOutputDir {
+                path: relative_path.to_path_buf(),
+                output_dir: output_dir.to_path_buf(),
+            })?
+    } else {
+        relative_path.to_path_buf()
+    };
+
     let mut normal_components = Vec::new();
-    for component in relative_path.components() {
+    for component in stripped.components() {
         match component {
             Component::Normal(part) => normal_components.push(part),
             Component::CurDir => {}
-            Component::Prefix(_) | Component::RootDir | Component::ParentDir => {
+            Component::ParentDir => {
+                if normal_components.pop().is_none() {
+                    return Err(OutputPathOutsideOutputDir {
+                        path: relative_path.to_path_buf(),
+                        output_dir: output_dir.to_path_buf(),
+                    });
+                }
+            }
+            Component::Prefix(_) | Component::RootDir => {
                 return Err(OutputPathOutsideOutputDir {
                     path: relative_path.to_path_buf(),
                     output_dir: output_dir.to_path_buf(),
@@ -928,10 +955,19 @@ pub(crate) fn confine_output_path(
     current.push(file_name);
     if let Ok(meta) = fs::symlink_metadata(&current) {
         if meta.file_type().is_symlink() {
-            return Err(OutputPathOutsideOutputDir {
-                path: output_dir.join(relative_path),
-                output_dir: output_dir.to_path_buf(),
-            });
+            let resolved = current
+                .canonicalize()
+                .map_err(|_| OutputPathOutsideOutputDir {
+                    path: output_dir.join(relative_path),
+                    output_dir: output_dir.to_path_buf(),
+                })?;
+            if !resolved.starts_with(&canonical_root) {
+                return Err(OutputPathOutsideOutputDir {
+                    path: output_dir.join(relative_path),
+                    output_dir: output_dir.to_path_buf(),
+                });
+            }
+            return Ok(resolved);
         }
     }
 
@@ -2430,15 +2466,85 @@ mod tests {
         assert!(!outside_dir.join("trav.txt").exists());
 
         // Empty or current-dir paths are rejected.
-        for empty_rel in ["", "."] {
+        for empty_rel in ["", ".", "a/b/../.."] {
             let err = TemplateEngine::save_generated_code(
                 &output_dir,
                 PathBuf::from(empty_rel),
                 "bad".to_owned(),
             )
-            .expect_err("empty path must fail");
+            .expect_err("empty resolved path must fail");
             assert!(matches!(err, OutputPathOutsideOutputDir { .. }));
         }
+
+        // In-bounds relative parent segments resolve inside output_dir without creating cancelled dirs.
+        let sub_parent = TemplateEngine::save_generated_code(
+            &output_dir,
+            PathBuf::from("sub/../file.txt"),
+            "sub_parent".to_owned(),
+        )
+        .expect("sub/../file.txt should succeed");
+        assert_eq!(
+            fs::read_to_string(&sub_parent).expect("read sub_parent"),
+            "sub_parent"
+        );
+        assert_eq!(
+            sub_parent,
+            output_dir.canonicalize().expect("canon").join("file.txt")
+        );
+        assert!(!output_dir.join("sub").exists());
+
+        let nested_parent = TemplateEngine::save_generated_code(
+            &output_dir,
+            PathBuf::from("a/b/../c/file.txt"),
+            "nested_parent".to_owned(),
+        )
+        .expect("a/b/../c/file.txt should succeed");
+        assert_eq!(
+            fs::read_to_string(&nested_parent).expect("read nested_parent"),
+            "nested_parent"
+        );
+
+        let double_parent = TemplateEngine::save_generated_code(
+            &output_dir,
+            PathBuf::from("a/b/../../top.txt"),
+            "double_parent".to_owned(),
+        )
+        .expect("a/b/../../top.txt should succeed");
+        assert_eq!(
+            fs::read_to_string(&double_parent).expect("read double_parent"),
+            "double_parent"
+        );
+
+        let cur_dir_parent = TemplateEngine::save_generated_code(
+            &output_dir,
+            PathBuf::from("./sub/../cur.txt"),
+            "cur_dir_parent".to_owned(),
+        )
+        .expect("./sub/../cur.txt should succeed");
+        assert_eq!(
+            fs::read_to_string(&cur_dir_parent).expect("read cur_dir_parent"),
+            "cur_dir_parent"
+        );
+
+        // Absolute paths inside output_dir succeed, while absolute paths escaping via `..` do not create output_dir.
+        let abs_ok = TemplateEngine::save_generated_code(
+            &output_dir,
+            output_dir.join("sub/../abs_ok.txt"),
+            "abs_ok".to_owned(),
+        )
+        .expect("absolute path inside output_dir should succeed");
+        assert_eq!(fs::read_to_string(&abs_ok).expect("read abs_ok"), "abs_ok");
+
+        let fresh_out = temp.path().join("fresh_out");
+        let fresh_bad_err = TemplateEngine::save_generated_code(
+            &fresh_out,
+            fresh_out.join("../outside/abs_bad.txt"),
+            "bad".to_owned(),
+        )
+        .expect_err("absolute path escaping via .. must fail");
+        assert!(matches!(fresh_bad_err, OutputPathOutsideOutputDir { .. }));
+        assert!(!fresh_out.exists());
+        assert!(!outside_dir.join("abs_bad.txt").exists());
     }
 
     #[cfg(unix)]
@@ -2451,6 +2557,44 @@ mod tests {
         let outside_dir = temp.path().join("outside");
         fs::create_dir_all(&output_dir).expect("create output dir");
         fs::create_dir_all(&outside_dir).expect("create outside dir");
+
+        // Internal directory and leaf symlinks confined within output_dir succeed.
+        let real_dir = output_dir.join("real_dir");
+        fs::create_dir_all(&real_dir).expect("create real dir");
+        symlink(&real_dir, output_dir.join("int_dir_link")).expect("create internal dir symlink");
+        let int_dir_saved = TemplateEngine::save_generated_code(
+            &output_dir,
+            PathBuf::from("int_dir_link/ok.txt"),
+            "internal_dir".to_owned(),
+        )
+        .expect("internal dir symlink should succeed");
+        assert_eq!(
+            fs::read_to_string(&int_dir_saved).expect("read internal dir file"),
+            "internal_dir"
+        );
+        assert_eq!(
+            fs::read_to_string(real_dir.join("ok.txt")).expect("read real_dir file"),
+            "internal_dir"
+        );
+
+        let internal_target = real_dir.join("target.txt");
+        fs::write(&internal_target, "before").expect("write internal target");
+        symlink(&internal_target, output_dir.join("int_leaf_link.txt"))
+            .expect("create internal leaf symlink");
+        let int_leaf_saved = TemplateEngine::save_generated_code(
+            &output_dir,
+            PathBuf::from("int_leaf_link.txt"),
+            "after".to_owned(),
+        )
+        .expect("internal leaf symlink should succeed");
+        assert_eq!(
+            int_leaf_saved,
+            internal_target.canonicalize().expect("canon target")
+        );
+        assert_eq!(
+            fs::read_to_string(&internal_target).expect("read updated internal target"),
+            "after"
+        );
 
         // Symlinked subdirectory pointing outside output_dir must not create dirs or write files.
         symlink(&outside_dir, output_dir.join("dir_link")).expect("create dir symlink");

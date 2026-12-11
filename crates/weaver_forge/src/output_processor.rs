@@ -1175,4 +1175,28 @@ mod tests {
         assert!(matches!(err, Error::OutputPathOutsideOutputDir { .. }));
         assert!(!outside_dir.join("escape.json").exists());
     }
+
+    #[test]
+    fn test_directory_output_allows_in_bounds_parent_prefix() {
+        let temp_dir = TempDir::new().expect("should create temp dir");
+        let out_dir = temp_dir.path().join("out");
+
+        let mut output = OutputProcessor::new(
+            "json",
+            "sub/../ok",
+            None,
+            None,
+            OutputTarget::Directory(out_dir.clone()),
+            Params::default(),
+        )
+        .expect("output processor construction should succeed");
+
+        output
+            .generate(&test_data())
+            .expect("in-bounds parent prefix should succeed");
+        let content = fs::read_to_string(out_dir.join("ok.json")).expect("read output file");
+        let parsed: TestData = serde_json::from_str(&content).expect("parse JSON");
+        assert_eq!(parsed, test_data());
+        assert!(!out_dir.join("sub").exists());
+    }
 }

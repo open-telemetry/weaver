@@ -231,7 +231,7 @@ pub enum Error {
     /// Output path escapes the configured output directory.
     #[error("Output path `{path}` escapes output directory `{output_dir}`")]
     #[diagnostic(help(
-        "Use a relative path without parent directory (`..`) components or external symlinks inside the output directory."
+        "Use a path that resolves within the output directory without escaping via `..` or external symlinks."
     ))]
     OutputPathOutsideOutputDir {
         /// Attempted output file path.
