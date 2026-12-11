@@ -4,7 +4,7 @@
 
 use std::fs::File;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use include_dir::Dir;
@@ -15,7 +15,7 @@ use crate::error::Error;
 use crate::file_loader::{EmbeddedFileLoader, FileLoader};
 use crate::jq::JqInput;
 use crate::v2::registry::ForgeResolvedRegistry;
-use crate::{OutputDirective, TemplateEngine};
+use crate::{confine_output_path, OutputDirective, TemplateEngine};
 
 /// Specifies where output should be written.
 #[derive(Debug, Clone)]
@@ -311,7 +311,8 @@ impl OutputProcessor {
                         OutputTarget::File(p) => *file = Some(open_file(p)?),
                         OutputTarget::Directory(p) => {
                             let name = format!("{}.{}", prefix, format.extension());
-                            *file = Some(open_file(&p.join(name))?);
+                            let confined_path = confine_output_path(p, Path::new(&name))?;
+                            *file = Some(open_confined_file(&confined_path)?);
                         }
                         _ => {} // Stdout/Stderr — no file needed
                     }
@@ -391,13 +392,18 @@ impl OutputProcessor {
 }
 
 /// Create parent directories and open/truncate a file at the given path.
-fn open_file(path: &std::path::Path) -> Result<File, Error> {
+fn open_file(path: &Path) -> Result<File, Error> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| Error::OutputFileError {
             path: path.to_path_buf(),
             error: format!("Failed to create directory: {e}"),
         })?;
     }
+    open_confined_file(path)
+}
+
+/// Open/truncate a file whose parent directory already exists and is confined.
+fn open_confined_file(path: &Path) -> Result<File, Error> {
     File::create(path).map_err(|e| Error::OutputFileError {
         path: path.to_path_buf(),
         error: e.to_string(),
@@ -1144,5 +1150,29 @@ mod tests {
         output
             .generate(&test_data())
             .expect("generate should succeed");
+    }
+
+    #[test]
+    fn test_directory_output_confines_prefix() {
+        let temp_dir = TempDir::new().expect("should create temp dir");
+        let out_dir = temp_dir.path().join("out");
+        let outside_dir = temp_dir.path().join("outside");
+        fs::create_dir_all(&outside_dir).expect("create outside dir");
+
+        let mut output = OutputProcessor::new(
+            "json",
+            "../outside/escape",
+            None,
+            None,
+            OutputTarget::Directory(out_dir),
+            Params::default(),
+        )
+        .expect("output processor construction should succeed");
+
+        let err = output
+            .generate(&test_data())
+            .expect_err("escaping prefix must fail");
+        assert!(matches!(err, Error::OutputPathOutsideOutputDir { .. }));
+        assert!(!outside_dir.join("escape.json").exists());
     }
 }
