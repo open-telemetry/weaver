@@ -1850,7 +1850,7 @@
       ]
     },
     "Stability": {
-      "description": "The level of stability for a definition. Defined in [OTEP-232](https://github.com/open-telemetry/oteps/blob/main/text/0232-maturity-of-otel.md)",
+      "description": "The level of stability for a definition. Defined in [OTEP-232](https://github.com/open-telemetry/opentelemetry-specification/blob/main/oteps/0232-maturity-of-otel.md)",
       "oneOf": [
         {
           "description": "A stable definition.",

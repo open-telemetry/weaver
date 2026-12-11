@@ -62,7 +62,7 @@ pub struct ScopeLogs {
     pub schema_url: ::prost::alloc::string::String,
 }
 /// A log record according to OpenTelemetry Log Data Model:
-/// <https://github.com/open-telemetry/oteps/blob/main/text/logs/0097-log-data-model.md>
+/// <https://github.com/open-telemetry/opentelemetry-specification/blob/main/oteps/logs/0097-log-data-model.md>
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct LogRecord {
