@@ -71,12 +71,15 @@ pub struct RegistryInferArgs {
     #[config(path = "otlp.inactivity_timeout")]
     inactivity_timeout: Option<u64>,
 
-    /// Maximum OTLP/gRPC message size decoded or encoded.
+    /// Maximum OTLP message size for gRPC (decoding/encoding) and HTTP (request body).
     /// Accepts integer bytes, unit suffixes (e.g. `4MiB`, `16MiB`), or
     /// `unlimited` / `none` / `0` to disable.
+    ///
+    /// Warning: disabling this limit lets any reachable client send arbitrarily large
+    /// messages into memory, especially when bound to non-loopback addresses (e.g. `0.0.0.0`).
     #[arg(long, value_name = "SIZE")]
-    #[config(path = "otlp.max_grpc_message_size", default = "4MiB")]
-    otlp_max_grpc_message_size: Option<ByteSizeLimit>,
+    #[config(path = "otlp.max_message_size", default = "4MiB")]
+    otlp_max_message_size: Option<ByteSizeLimit>,
 }
 
 /// Accumulates resource attributes from an OTLP Resource into the accumulator.
@@ -230,7 +233,7 @@ pub(crate) fn command(
         &grpc_address,
         ports,
         Duration::from_secs(inactivity_timeout),
-        config.otlp.max_grpc_message_size,
+        config.otlp.max_message_size,
     )
     .map_err(DiagnosticMessages::from)?;
 
@@ -308,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn cli_otlp_max_grpc_message_size_overrides_config() {
+    fn cli_otlp_max_message_size_overrides_config() {
         use clap::Parser;
         use weaver_config::CliOverrides;
 
@@ -316,7 +319,7 @@ mod tests {
             "weaver",
             "registry",
             "infer",
-            "--otlp-max-grpc-message-size",
+            "--otlp-max-message-size",
             "unlimited",
         ])
         .expect("parse unlimited");
@@ -328,6 +331,6 @@ mod tests {
         };
         let mut cfg = weaver_config::InferConfig::default();
         args.apply_overrides(&mut cfg);
-        assert_eq!(cfg.otlp.max_grpc_message_size.as_bytes(), None);
+        assert_eq!(cfg.otlp.max_message_size.as_bytes(), None);
     }
 }

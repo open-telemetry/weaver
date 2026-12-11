@@ -28,7 +28,7 @@ pub use effective::{
 pub use infer::{InferConfig, InferOtlpConfig};
 pub use live_check::{
     FailOnLevel, FindingFilter, FindingLevelOverride, LiveCheckConfig, LiveCheckCoverageConfig,
-    LiveCheckEmitConfig, LiveCheckOtlpConfig, DEFAULT_MAX_GRPC_MESSAGE_BYTES,
+    LiveCheckEmitConfig, LiveCheckOtlpConfig, DEFAULT_MAX_OTLP_MESSAGE_BYTES,
 };
 pub use overrides::{CliOverrides, CommandConfig, FieldMapping};
 pub use registry::{

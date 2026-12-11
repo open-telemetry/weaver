@@ -51,23 +51,23 @@ use super::OtlpRequest;
 #[derive(Clone)]
 pub struct OtlpReceiver {
     state: Arc<AppState>,
-    max_grpc_message_bytes: Option<usize>,
+    max_message_bytes: Option<usize>,
 }
 
 impl OtlpReceiver {
-    pub fn new(state: Arc<AppState>, max_grpc_message_size: ByteSizeLimit) -> Self {
-        let max_grpc_message_bytes = max_grpc_message_size
+    pub fn new(state: Arc<AppState>, max_message_size: ByteSizeLimit) -> Self {
+        let max_message_bytes = max_message_size
             .as_bytes()
             .map(|bytes| usize::try_from(bytes).unwrap_or(usize::MAX));
         Self {
             state,
-            max_grpc_message_bytes,
+            max_message_bytes,
         }
     }
 
     /// The four OTLP/gRPC services as an axum router, ready to merge or serve.
     pub fn grpc_router(&self) -> Router {
-        let limit = self.max_grpc_message_bytes.unwrap_or(usize::MAX);
+        let limit = self.max_message_bytes.unwrap_or(usize::MAX);
         Routes::new(
             LogsServiceServer::new(self.clone())
                 .max_decoding_message_size(limit)
@@ -93,6 +93,10 @@ impl OtlpReceiver {
 
     /// The OTLP/HTTP endpoints as an axum router. They accept binary protobuf.
     pub fn http_router(&self) -> Router {
+        let body_limit = match self.max_message_bytes {
+            Some(limit) => DefaultBodyLimit::max(limit),
+            None => DefaultBodyLimit::disable(),
+        };
         Router::new()
             .route("/v1/logs", post(export_http::<ExportLogsServiceRequest>))
             .route(
@@ -104,7 +108,7 @@ impl OtlpReceiver {
                 "/v1development/profiles",
                 post(export_http::<ExportProfilesServiceRequest>),
             )
-            .layer(DefaultBodyLimit::max(MAX_HTTP_BODY_BYTES))
+            .layer(body_limit)
             .with_state(self.clone())
     }
 
@@ -174,9 +178,6 @@ impl ProfilesService for OtlpReceiver {
         }))
     }
 }
-
-/// The largest OTLP/HTTP request body accepted.
-const MAX_HTTP_BODY_BYTES: usize = 20 * 1024 * 1024;
 
 /// The content type of a binary protobuf OTLP/HTTP body.
 const PROTOBUF: &str = "application/x-protobuf";

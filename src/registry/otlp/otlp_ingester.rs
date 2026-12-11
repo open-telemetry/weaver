@@ -35,8 +35,8 @@ pub struct OtlpIngester {
     pub admin_port: u16,
     /// Seconds without an export before the listener stops. `0` never stops.
     pub inactivity_timeout: u64,
-    /// Maximum OTLP/gRPC message size decoded or encoded.
-    pub max_grpc_message_size: ByteSizeLimit,
+    /// Maximum OTLP message size for gRPC and HTTP receivers.
+    pub max_message_size: ByteSizeLimit,
 }
 
 /// Iterator for OTLP samples
@@ -301,7 +301,7 @@ impl OtlpIngester {
                 admin: self.admin_port,
             },
             Duration::from_secs(self.inactivity_timeout),
-            self.max_grpc_message_size,
+            self.max_message_size,
         )
         .map_err(|e| Error::IngestError {
             error: format!("Failed to listen to OTLP requests: {e}"),

@@ -216,12 +216,15 @@ pub struct RegistryLiveCheckArgs {
     #[config(path = "otlp.inactivity_timeout")]
     inactivity_timeout: Option<u64>,
 
-    /// Maximum OTLP/gRPC message size decoded or encoded.
+    /// Maximum OTLP message size for gRPC (decoding/encoding) and HTTP (request body).
     /// Accepts integer bytes, unit suffixes (e.g. `4MiB`, `16MiB`), or
     /// `unlimited` / `none` / `0` to disable.
+    ///
+    /// Warning: disabling this limit lets any reachable client send arbitrarily large
+    /// messages into memory, especially when bound to non-loopback addresses (e.g. `0.0.0.0`).
     #[clap(long, value_name = "SIZE")]
-    #[config(path = "otlp.max_grpc_message_size", default = "4MiB")]
-    otlp_max_grpc_message_size: Option<ByteSizeLimit>,
+    #[config(path = "otlp.max_message_size", default = "4MiB")]
+    otlp_max_message_size: Option<ByteSizeLimit>,
 
     /// Advice policies file, directory or virtual directory. Set this to override the default policies; `builtin://otel.rego` adds them back. Can be specified multiple times.
     #[arg(long)]
@@ -473,7 +476,7 @@ pub(crate) fn command(
                 otlp_http_port: config.otlp.http_port,
                 admin_port: config.otlp.admin_port,
                 inactivity_timeout,
-                max_grpc_message_size: config.otlp.max_grpc_message_size,
+                max_message_size: config.otlp.max_message_size,
             };
             let (iter, handle) = otlp.ingest_otlp()?;
             listener = Some(handle);
@@ -691,7 +694,7 @@ mod tests {
     }
 
     #[test]
-    fn cli_otlp_max_grpc_message_size_overrides_config() {
+    fn cli_otlp_max_message_size_overrides_config() {
         use clap::Parser;
         use weaver_config::CliOverrides;
 
@@ -699,7 +702,7 @@ mod tests {
             "weaver",
             "registry",
             "live-check",
-            "--otlp-max-grpc-message-size",
+            "--otlp-max-message-size",
             "unlimited",
         ])
         .expect("parse unlimited");
@@ -711,13 +714,13 @@ mod tests {
         };
         let mut cfg = weaver_config::LiveCheckConfig::default();
         args.apply_overrides(&mut cfg);
-        assert_eq!(cfg.otlp.max_grpc_message_size.as_bytes(), None);
+        assert_eq!(cfg.otlp.max_message_size.as_bytes(), None);
 
         let cli_custom = crate::Cli::try_parse_from([
             "weaver",
             "registry",
             "live-check",
-            "--otlp-max-grpc-message-size",
+            "--otlp-max-message-size",
             "16MiB",
         ])
         .expect("parse custom");
@@ -728,10 +731,7 @@ mod tests {
             panic!("expected live-check args");
         };
         args_custom.apply_overrides(&mut cfg);
-        assert_eq!(
-            cfg.otlp.max_grpc_message_size.as_bytes(),
-            Some(16 * 1024 * 1024)
-        );
+        assert_eq!(cfg.otlp.max_message_size.as_bytes(), Some(16 * 1024 * 1024));
     }
 
     #[test]
