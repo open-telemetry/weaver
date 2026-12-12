@@ -1,0 +1,120 @@
+file_format: resolved/2.0
+schema_url: https://base.example.com/schemas/1.0.0
+attribute_catalog:
+- key: test.id
+  type: string
+  brief: Identity
+  stability: stable
+- key: test.opt
+  type: string
+  brief: Optional
+  stability: stable
+- key: test.req
+  type: string
+  brief: Required
+  stability: stable
+registry:
+  attributes:
+  - 0
+  - 1
+  - 2
+  attribute_groups: []
+  spans:
+  - type: span_base
+    kind: client
+    name:
+      note: Base name
+    attributes:
+    - base: 1
+      requirement_level: recommended
+    - base: 2
+      requirement_level: required
+    requirement_level: recommended
+    brief: Base span
+    stability: stable
+  metrics:
+  - name: metric_base
+    instrument: counter
+    unit: "1"
+    attributes:
+    - base: 1
+      requirement_level: recommended
+    - base: 2
+      requirement_level: required
+    requirement_level: recommended
+    brief: Base metric
+    stability: stable
+  events:
+  - name: event_base
+    attributes:
+    - base: 1
+      requirement_level: recommended
+    - base: 2
+      requirement_level: required
+    requirement_level: recommended
+    brief: Base event
+    stability: stable
+  entities:
+  - type: entity_base
+    identity:
+    - 0
+    description:
+    - base: 1
+      requirement_level: recommended
+    - base: 2
+      requirement_level: required
+    requirement_level: recommended
+    brief: Base entity
+    stability: stable
+refinements:
+  spans:
+  - id: span_base
+    type: span_base
+    kind: client
+    name:
+      note: Base name
+    attributes:
+    - base: 1
+      requirement_level: recommended
+    - base: 2
+      requirement_level: required
+    requirement_level: recommended
+    brief: Base span
+    stability: stable
+  metrics:
+  - id: metric_base
+    name: metric_base
+    instrument: counter
+    unit: "1"
+    attributes:
+    - base: 1
+      requirement_level: recommended
+    - base: 2
+      requirement_level: required
+    requirement_level: recommended
+    brief: Base metric
+    stability: stable
+  events:
+  - id: event_base
+    name: event_base
+    attributes:
+    - base: 1
+      requirement_level: recommended
+    - base: 2
+      requirement_level: required
+    requirement_level: recommended
+    brief: Base event
+    stability: stable
+  entities:
+  - id: entity_base
+    type: entity_base
+    identity:
+    - 0
+    description:
+    - base: 1
+      requirement_level: recommended
+    - base: 2
+      requirement_level: required
+    requirement_level: recommended
+    brief: Base entity
+    stability: stable

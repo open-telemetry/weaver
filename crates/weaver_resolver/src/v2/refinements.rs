@@ -3,6 +3,7 @@
 //! Resolution of V2 signal refinements: metrics, spans, events, and entities.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 use weaver_common::error::handle_errors;
 use weaver_resolved_schema::v2::attribute::Attribute;
 use weaver_resolved_schema::v2::provenance::Provenance as SchemaProvenance;
@@ -34,7 +35,7 @@ use super::signals::{
 };
 use crate::error::Error;
 use crate::graph::chosen_versions::SchemaCacheLookup;
-use crate::graph::exclusion::is_excluded;
+use crate::graph::exclusion::{exclusion, is_excluded};
 
 /// All resolved refinements for a registry.
 #[derive(Debug, Default)]
@@ -353,11 +354,13 @@ fn apply_attribute_overrides<'a, A: RefinedAttrSlot, C: SchemaCacheLookup>(
 }
 
 /// Validates `unref`s, filters inherited attributes, applies group and inline overrides, and sorts by key.
+///
+/// `unref`s must target `parent_attrs`, while required and identifying constraints come from the root signal.
 #[allow(clippy::too_many_arguments)]
 fn resolve_refined_attributes<'a, E, A, C>(
     parent_attrs: Vec<A>,
     entries: &[E],
-    parent_identifying_keys: &HashSet<String>,
+    root: RootConstraints<'_>,
     refinement_id: &SignalId,
     parent_ref: &SignalId,
     used_in: &str,
@@ -388,11 +391,6 @@ where
 
     let parent_attr_keys: HashSet<String> =
         parent_attrs.iter().map(|s| s.attr().key.clone()).collect();
-    let parent_required_keys: HashSet<String> = parent_attrs
-        .iter()
-        .filter(|s| is_required(s.req()))
-        .map(|s| s.attr().key.clone())
-        .collect();
     let local_attr_keys: HashSet<String> = partitioned
         .inline_refs
         .iter()
@@ -402,10 +400,11 @@ where
     let unref_errors = rules::validate_attribute_unrefs(
         refinement_id.as_ref(),
         parent_ref.as_ref(),
+        root.r#ref.as_ref(),
         &partitioned.unrefs,
         &parent_attr_keys,
-        &parent_required_keys,
-        parent_identifying_keys,
+        root.required_keys,
+        root.identifying_keys,
         &local_attr_keys,
         &included_group_attrs,
         Some(provenance),
@@ -474,6 +473,186 @@ struct ParentSnapshot<T> {
     excluded: bool,
 }
 
+/// Constraints of the signal at the top of a refinement chain, which every refinement in the chain is validated against.
+struct RootSignal {
+    r#ref: SignalId,
+    required_keys: HashSet<String>,
+    identifying_keys: HashSet<String>,
+}
+
+impl RootSignal {
+    fn new<S: RefinementKindSpec>(r#ref: SignalId, signal: &S::Resolved) -> Self {
+        Self {
+            r#ref,
+            required_keys: S::required_keys(signal),
+            identifying_keys: S::identifying_keys(signal),
+        }
+    }
+
+    fn from_dep(r#ref: SignalId, payload: &DepSignalPayload) -> Self {
+        let required =
+            |attr: &Attribute, req: &RequirementLevel| is_required(req).then(|| attr.key.clone());
+        let (required_keys, identifying_keys) = match payload {
+            DepSignalPayload::Metric { attributes, .. }
+            | DepSignalPayload::Event { attributes, .. } => (
+                attributes
+                    .iter()
+                    .filter_map(|(a, req, _)| required(a, req))
+                    .collect(),
+                HashSet::new(),
+            ),
+            DepSignalPayload::Span { attributes, .. } => (
+                attributes
+                    .iter()
+                    .filter_map(|(a, req, _, _)| required(a, req))
+                    .collect(),
+                HashSet::new(),
+            ),
+            DepSignalPayload::Entity {
+                identity,
+                description,
+                ..
+            } => (
+                description
+                    .iter()
+                    .filter_map(|(a, req, _)| required(a, req))
+                    .collect(),
+                identity.iter().map(|(a, _)| a.key.clone()).collect(),
+            ),
+        };
+        Self {
+            r#ref,
+            required_keys,
+            identifying_keys,
+        }
+    }
+
+    fn constraints(&self) -> RootConstraints<'_> {
+        RootConstraints {
+            r#ref: &self.r#ref,
+            required_keys: &self.required_keys,
+            identifying_keys: &self.identifying_keys,
+        }
+    }
+}
+
+/// Borrowed view of [`RootSignal`].
+#[derive(Clone, Copy)]
+struct RootConstraints<'a> {
+    r#ref: &'a SignalId,
+    required_keys: &'a HashSet<String>,
+    identifying_keys: &'a HashSet<String>,
+}
+
+/// Keys of attributes in `attrs` with a `required` requirement level.
+fn required_attr_keys<'a, A: RefinedAttrSlot + 'a>(
+    attrs: impl IntoIterator<Item = &'a A>,
+) -> HashSet<String> {
+    attrs
+        .into_iter()
+        .filter(|s| is_required(s.req()))
+        .map(|s| s.attr().key.clone())
+        .collect()
+}
+
+/// Finds the base signal with id `base_id` (metric/event name or span/entity type), which every
+/// refinement of it is validated against, locally first and then in dependencies.
+fn find_root<S: RefinementKindSpec, C: SchemaCacheLookup>(
+    base_index: &BaseSignalIndex<'_>,
+    deps: &V2Dependencies,
+    base_id: &SignalId,
+    cache_lookup: &C,
+) -> Result<Option<RootSignal>, Error> {
+    if let Some(base) = S::find_local_base(base_index, base_id, base_id) {
+        return Ok(Some(RootSignal::new::<S>(base_id.clone(), base)));
+    }
+    Ok(deps
+        .lookup_base_signal(S::KIND, base_id.as_ref(), cache_lookup)?
+        .map(|base| RootSignal::from_dep(base_id.clone(), &base.payload)))
+}
+
+/// Returns an `InvalidRefinement` error if `parent_ref` matches a local refinement of a different kind.
+fn check_wrong_refinement_kind(
+    index: &Index,
+    parent_ref: &SignalId,
+    raw_id: &SignalId,
+    expected_kind: SignalKind,
+) -> Option<Error> {
+    SignalKind::ALL
+        .into_iter()
+        .filter(|kind| *kind != expected_kind)
+        .find(|kind| {
+            let id = kind.normalize_id(parent_ref);
+            match kind {
+                SignalKind::Metric => index.metric_refinements().contains_key(&id),
+                SignalKind::Span => index.span_refinements().contains_key(&id),
+                SignalKind::Event => index.event_refinements().contains_key(&id),
+                SignalKind::Entity => index.entity_refinements().contains_key(&id),
+            }
+        })
+        .map(|kind| Error::InvalidRefinement {
+            refinement_id: raw_id.to_string(),
+            r#ref: parent_ref.to_string(),
+            refinement_type: expected_kind.title().to_owned(),
+            signal_type: kind.title().to_owned(),
+        })
+}
+
+/// Reports refinements that could not be resolved, with one `RefinementCycle` per cycle among them.
+fn stuck_refinement_errors<S: RefinementKindSpec>(
+    stuck: &[(&SignalId, &Indexed<S::Raw>)],
+) -> Vec<Error> {
+    let parents: HashMap<SignalId, SignalId> = stuck
+        .iter()
+        .map(|(id, indexed)| {
+            (
+                S::KIND.normalize_id(id),
+                S::KIND.normalize_id(S::parent_ref(&indexed.item)),
+            )
+        })
+        .collect();
+
+    let mut reported: HashSet<SignalId> = HashSet::new();
+    let mut errors = Vec::new();
+    for (raw_id, indexed) in stuck {
+        let start = S::KIND.normalize_id(raw_id);
+        if reported.contains(&start) {
+            continue;
+        }
+        let mut chain = vec![start.clone()];
+        let in_cycle = loop {
+            let current = chain.last().expect("chain is not empty");
+            let Some(next) = parents.get(current) else {
+                break false;
+            };
+            if let Some(pos) = chain.iter().position(|id| id == next) {
+                break pos == 0;
+            }
+            chain.push(next.clone());
+        };
+        if in_cycle {
+            let cycle = chain
+                .iter()
+                .chain(std::iter::once(&start))
+                .map(|id| &**id)
+                .collect::<Vec<&str>>()
+                .join(" -> ");
+            errors.push(Error::RefinementCycle {
+                cycle,
+                provenance: Some(Box::new(indexed.provenance.clone())),
+            });
+            reported.extend(chain);
+        } else {
+            errors.push(Error::UnresolvedRefinementParent {
+                refinement_id: raw_id.to_string(),
+                r#ref: S::parent_ref(&indexed.item).to_string(),
+                provenance: Some(Box::new(indexed.provenance.clone())),
+            });
+        }
+    }
+    errors
+}
+
 /// Per-signal-kind specification driving `resolve_kind_refinements`.
 trait RefinementKindSpec {
     /// Signal kind for this refinement family.
@@ -497,6 +676,14 @@ trait RefinementKindSpec {
     ) -> Option<&'a Self::Resolved>;
     /// Returns `true` if `resolved` carries `dependency_resolution.exclude: true`.
     fn is_resolved_excluded(resolved: &Self::Resolved) -> bool;
+    /// Returns the metric/event name or span/entity type of the signal `resolved` refines or defines.
+    fn base_id(resolved: &Self::Resolved) -> &SignalId;
+    /// Returns the keys of required attributes on `resolved`.
+    fn required_keys(resolved: &Self::Resolved) -> HashSet<String>;
+    /// Returns the keys of identifying attributes on `resolved`.
+    fn identifying_keys(_resolved: &Self::Resolved) -> HashSet<String> {
+        HashSet::new()
+    }
     /// Extracts a `ParentSnapshot` from a dependency `DepSignal`, returning `None` on kind mismatch.
     fn parent_from_dep<C: SchemaCacheLookup>(
         dep_signal: DepSignal,
@@ -510,6 +697,7 @@ trait RefinementKindSpec {
         refinement_id: &SignalId,
         raw: &Self::Raw,
         parent: Self::Resolved,
+        root: RootConstraints<'_>,
         is_ref_excluded: bool,
         provenance: &SemconvProvenance,
         schema_provenance: SchemaProvenance,
@@ -530,6 +718,7 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
     warnings: &mut Vec<Error>,
 ) -> Result<Vec<(SignalId, S::Resolved)>, Error> {
     let mut resolved_map: BTreeMap<SignalId, S::Resolved> = BTreeMap::new();
+    let mut roots: HashMap<SignalId, Rc<RootSignal>> = HashMap::new();
     let mut unresolved: Vec<(&SignalId, &Indexed<S::Raw>)> = S::indexed_map(index).iter().collect();
     let mut fatal_errors = Vec::new();
 
@@ -550,7 +739,6 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
                 source: None,
                 path: indexed.provenance.path.clone(),
             };
-            let is_ref_excluded = is_excluded(S::annotations(raw));
             let parent_ref = S::parent_ref(raw);
             let stripped_parent_ref = S::KIND.normalize_id(parent_ref);
 
@@ -579,8 +767,9 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
                     continue;
                 }
 
-                if let Some(err) =
-                    base_index.check_wrong_kind(parent_ref, &stripped_parent_ref, raw_id, S::KIND)
+                if let Some(err) = base_index
+                    .check_wrong_kind(parent_ref, &stripped_parent_ref, raw_id, S::KIND)
+                    .or_else(|| check_wrong_refinement_kind(index, parent_ref, raw_id, S::KIND))
                 {
                     fatal_errors.push(err);
                     continue;
@@ -610,7 +799,33 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
                     }
                 }
             };
+            let base_id = S::base_id(&parent.signal);
+            let root = match roots.get(base_id) {
+                Some(root) => Rc::clone(root),
+                None => match find_root::<S, C>(base_index, deps, base_id, cache_lookup) {
+                    Ok(Some(root)) => {
+                        let root = Rc::new(root);
+                        _ = roots.insert(base_id.clone(), Rc::clone(&root));
+                        root
+                    }
+                    Ok(None) => {
+                        fatal_errors.push(Error::UnresolvedRefinementRoot {
+                            refinement_id: raw_id.to_string(),
+                            r#ref: parent_ref.to_string(),
+                            root: base_id.to_string(),
+                            provenance: Some(Box::new(indexed.provenance.clone())),
+                        });
+                        continue;
+                    }
+                    Err(e) => {
+                        fatal_errors.push(e);
+                        continue;
+                    }
+                },
+            };
 
+            // Exclusion is inherited from the parent unless set explicitly.
+            let is_ref_excluded = exclusion(S::annotations(raw)).unwrap_or(parent.excluded);
             if parent.excluded && !is_ref_excluded {
                 fatal_errors.push(Error::ExcludedFromDependencyResolution {
                     id: parent_ref.to_string(),
@@ -626,6 +841,7 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
                 &refinement_id,
                 raw,
                 parent.signal,
+                root.constraints(),
                 is_ref_excluded,
                 &indexed.provenance,
                 schema_provenance,
@@ -644,13 +860,7 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
         }
 
         if !progress && !still_unresolved.is_empty() {
-            for (raw_id, indexed) in still_unresolved {
-                fatal_errors.push(Error::UnresolvedRefinementParent {
-                    refinement_id: raw_id.to_string(),
-                    r#ref: S::parent_ref(&indexed.item).to_string(),
-                    provenance: Some(Box::new(indexed.provenance.clone())),
-                });
-            }
+            fatal_errors.extend(stuck_refinement_errors::<S>(&still_unresolved));
             break;
         }
 
@@ -694,6 +904,14 @@ impl RefinementKindSpec for MetricRefinementSpec {
         is_excluded(&m.common.annotations)
     }
 
+    fn base_id(m: &Self::Resolved) -> &SignalId {
+        &m.name
+    }
+
+    fn required_keys(m: &Self::Resolved) -> HashSet<String> {
+        required_attr_keys(&m.attributes)
+    }
+
     fn parent_from_dep<C: SchemaCacheLookup>(
         dep_signal: DepSignal,
         catalog: &mut Catalog<'_, C>,
@@ -734,6 +952,7 @@ impl RefinementKindSpec for MetricRefinementSpec {
         refinement_id: &SignalId,
         m_ref: &Self::Raw,
         parent: Self::Resolved,
+        root: RootConstraints<'_>,
         is_ref_excluded: bool,
         provenance: &SemconvProvenance,
         schema_provenance: SchemaProvenance,
@@ -742,11 +961,10 @@ impl RefinementKindSpec for MetricRefinementSpec {
         warnings: &mut Vec<Error>,
     ) -> Result<Self::Resolved, Vec<Error>> {
         let used_in = format!("metric.{refinement_id}");
-        let empty_ident = HashSet::new();
         let attributes = resolve_refined_attributes(
             parent.attributes,
             &m_ref.attributes,
-            &empty_ident,
+            root,
             refinement_id,
             &m_ref.r#ref,
             &used_in,
@@ -816,6 +1034,14 @@ impl RefinementKindSpec for SpanRefinementSpec {
         is_excluded(&s.common.annotations)
     }
 
+    fn base_id(s: &Self::Resolved) -> &SignalId {
+        &s.r#type
+    }
+
+    fn required_keys(s: &Self::Resolved) -> HashSet<String> {
+        required_attr_keys(&s.attributes)
+    }
+
     fn parent_from_dep<C: SchemaCacheLookup>(
         dep_signal: DepSignal,
         catalog: &mut Catalog<'_, C>,
@@ -874,6 +1100,7 @@ impl RefinementKindSpec for SpanRefinementSpec {
         refinement_id: &SignalId,
         s_ref: &Self::Raw,
         parent: Self::Resolved,
+        root: RootConstraints<'_>,
         is_ref_excluded: bool,
         provenance: &SemconvProvenance,
         schema_provenance: SchemaProvenance,
@@ -882,11 +1109,10 @@ impl RefinementKindSpec for SpanRefinementSpec {
         warnings: &mut Vec<Error>,
     ) -> Result<Self::Resolved, Vec<Error>> {
         let used_in = format!("span.{refinement_id}");
-        let empty_ident = HashSet::new();
         let attributes = resolve_refined_attributes(
             parent.attributes,
             &s_ref.attributes,
-            &empty_ident,
+            root,
             refinement_id,
             &s_ref.r#ref,
             &used_in,
@@ -974,6 +1200,14 @@ impl RefinementKindSpec for EventRefinementSpec {
         is_excluded(&e.common.annotations)
     }
 
+    fn base_id(e: &Self::Resolved) -> &SignalId {
+        &e.name
+    }
+
+    fn required_keys(e: &Self::Resolved) -> HashSet<String> {
+        required_attr_keys(&e.attributes)
+    }
+
     fn parent_from_dep<C: SchemaCacheLookup>(
         dep_signal: DepSignal,
         catalog: &mut Catalog<'_, C>,
@@ -1010,6 +1244,7 @@ impl RefinementKindSpec for EventRefinementSpec {
         refinement_id: &SignalId,
         e_ref: &Self::Raw,
         parent: Self::Resolved,
+        root: RootConstraints<'_>,
         is_ref_excluded: bool,
         provenance: &SemconvProvenance,
         schema_provenance: SchemaProvenance,
@@ -1018,11 +1253,10 @@ impl RefinementKindSpec for EventRefinementSpec {
         warnings: &mut Vec<Error>,
     ) -> Result<Self::Resolved, Vec<Error>> {
         let used_in = format!("event.{refinement_id}");
-        let empty_ident = HashSet::new();
         let attributes = resolve_refined_attributes(
             parent.attributes,
             &e_ref.attributes,
-            &empty_ident,
+            root,
             refinement_id,
             &e_ref.r#ref,
             &used_in,
@@ -1090,6 +1324,18 @@ impl RefinementKindSpec for EntityRefinementSpec {
         is_excluded(&en.common.annotations)
     }
 
+    fn base_id(en: &Self::Resolved) -> &SignalId {
+        &en.r#type
+    }
+
+    fn required_keys(en: &Self::Resolved) -> HashSet<String> {
+        required_attr_keys(&en.description)
+    }
+
+    fn identifying_keys(en: &Self::Resolved) -> HashSet<String> {
+        en.identity.iter().map(|a| a.key.clone()).collect()
+    }
+
     fn parent_from_dep<C: SchemaCacheLookup>(
         dep_signal: DepSignal,
         catalog: &mut Catalog<'_, C>,
@@ -1131,6 +1377,7 @@ impl RefinementKindSpec for EntityRefinementSpec {
         refinement_id: &SignalId,
         en_ref: &Self::Raw,
         parent: Self::Resolved,
+        root: RootConstraints<'_>,
         is_ref_excluded: bool,
         provenance: &SemconvProvenance,
         schema_provenance: SchemaProvenance,
@@ -1149,12 +1396,10 @@ impl RefinementKindSpec for EntityRefinementSpec {
             })
             .collect();
 
-        let parent_ident_keys: HashSet<String> =
-            parent.identity.iter().map(|a| a.key.clone()).collect();
         let identity_errors = rules::validate_entity_identity_refinements(
             refinement_id.as_ref(),
-            en_ref.r#ref.as_ref(),
-            &parent_ident_keys,
+            root.r#ref.as_ref(),
+            root.identifying_keys,
             &identity_ref_keys,
             &desc_keys,
             Some(provenance),
@@ -1178,7 +1423,7 @@ impl RefinementKindSpec for EntityRefinementSpec {
         let description = resolve_refined_attributes(
             parent.description,
             &en_ref.description,
-            &parent_ident_keys,
+            root,
             refinement_id,
             &en_ref.r#ref,
             &used_in,

@@ -520,6 +520,10 @@ const SKIP_LIST: &[(&str, &str)] = &[
         "V2 manifest missing mandatory dependency schema_url",
     ),
     (
+        "refinement-chain-published",
+        "Published refinement chains, covered by unit tests in refinement_chain_tests",
+    ),
+    (
         "registry-test-6-resources",
         "V1 resource group without identity attributes cannot convert to V2 schema",
     ),

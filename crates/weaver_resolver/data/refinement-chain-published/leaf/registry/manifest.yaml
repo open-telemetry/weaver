@@ -1,0 +1,6 @@
+description: Leaf registry refining the mid refinements.
+schema_url: https://leaf.example.com/schemas/1.0.0
+stability: development
+dependencies:
+  - schema_url: https://mid.example.com/schemas/1.0.0
+    registry_path: data/refinement-chain-published/mid_published

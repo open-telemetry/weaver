@@ -2,9 +2,9 @@
 
 //! Dependency lookup types and traits for the V1 resolution algorithm.
 
-use std::collections::BTreeMap;
 #[cfg(test)]
 use std::collections::HashMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use weaver_resolved_schema::v1::attribute::UnresolvedAttribute;
 use weaver_resolved_schema::v1::registry::Group;
@@ -125,6 +125,31 @@ impl ResolvedDependency {
     /// Looks up a `GroupSummary` by group or signal `id`.
     pub(crate) fn lookup_group_summary(&self, id: &str) -> Option<GroupSummary> {
         self.0.lookup_group_summary(id)
+    }
+
+    /// Returns the id of the signal at the top of the refinement chain of group `id`,
+    /// or `None` when `id` is not a refinement in this dependency.
+    pub(crate) fn refinement_root(&self, id: &str) -> Option<String> {
+        let WeaverResolvedSchema::V1(schema) = self.0.as_ref() else {
+            return None;
+        };
+        let mut current = schema.group(id)?;
+        let mut seen = HashSet::new();
+        while let Some(next) = current
+            .lineage
+            .as_ref()
+            .filter(|l| l.extends_group_type.as_ref() == Some(&current.r#type))
+            .and_then(|l| l.extends_group.as_deref())
+        {
+            if !seen.insert(next) {
+                break;
+            }
+            match schema.group(next) {
+                Some(group) => current = group,
+                None => return Some(next.to_owned()),
+            }
+        }
+        (current.id != id).then(|| current.id.clone())
     }
 
     /// Looks up an entity definition or refinement matching `name`.

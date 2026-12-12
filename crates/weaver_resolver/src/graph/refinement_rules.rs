@@ -7,16 +7,19 @@ use weaver_semconv::provenance::Provenance;
 
 use crate::error::{AttributeRole, Error};
 
-/// Validates attribute `unref` entries against parent and refinement constraints.
+/// Validates attribute `unref` entries against the inherited attribute set and the root signal's constraints.
+///
+/// `parent_*` describe the immediate parent; `root_*` describe the signal at the top of the refinement chain.
 #[allow(clippy::too_many_arguments)]
 #[must_use]
 pub(crate) fn validate_attribute_unrefs<'a>(
     refinement_id: &str,
     parent_ref: &str,
+    root_ref: &str,
     unrefs: impl IntoIterator<Item = &'a str>,
     parent_attr_keys: &HashSet<String>,
-    parent_required_keys: &HashSet<String>,
-    parent_identifying_keys: &HashSet<String>,
+    root_required_keys: &HashSet<String>,
+    root_identifying_keys: &HashSet<String>,
     local_attr_keys: &HashSet<String>,
     included_group_attrs: &HashMap<String, String>,
     provenance: Option<&Provenance>,
@@ -31,10 +34,12 @@ pub(crate) fn validate_attribute_unrefs<'a>(
             "the attribute is also explicitly referenced by this refinement".to_owned()
         } else if let Some(source) = included_group_attrs.get(key) {
             format!("the attribute is also included by ref_group `{source}`")
-        } else if parent_identifying_keys.contains(key) {
-            format!("the attribute identifies entity `{parent_ref}`; refinements must preserve identity")
-        } else if parent_required_keys.contains(key) {
-            format!("the attribute is required by `{parent_ref}`")
+        } else if root_identifying_keys.contains(key) {
+            format!(
+                "the attribute identifies entity `{root_ref}`; refinements must preserve identity"
+            )
+        } else if root_required_keys.contains(key) {
+            format!("the attribute is required by `{root_ref}`")
         } else if !parent_attr_keys.contains(key) {
             format!("the attribute is not inherited from `{parent_ref}`")
         } else {

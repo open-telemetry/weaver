@@ -188,10 +188,33 @@ impl V2Dependency {
 
     /// Looks up a signal by kind and id in `O(1)` time.
     pub fn lookup_signal(&self, kind: SignalKind, id: &str) -> Option<DepSignal> {
+        let index = match kind {
+            SignalKind::Span => &self.span_index,
+            SignalKind::Metric => &self.metric_index,
+            SignalKind::Event => &self.event_index,
+            SignalKind::Entity => &self.entity_index,
+        };
+        Some(self.signal_at(kind, *index.get(id)?))
+    }
+
+    /// Looks up a base signal (not a refinement) by kind and metric/event name or span/entity type.
+    pub fn lookup_base_signal(&self, kind: SignalKind, id: &str) -> Option<DepSignal> {
+        let registry = &self.schema().registry;
+        let index = match kind {
+            SignalKind::Span => registry.spans.iter().position(|s| &*s.r#type == id),
+            SignalKind::Metric => registry.metrics.iter().position(|m| &*m.name == id),
+            SignalKind::Event => registry.events.iter().position(|e| &*e.name == id),
+            SignalKind::Entity => registry.entities.iter().position(|en| &*en.r#type == id),
+        }?;
+        Some(self.signal_at(kind, SignalSlot::Base(index)))
+    }
+
+    /// Builds the [`DepSignal`] of kind `kind` at `slot`.
+    fn signal_at(&self, kind: SignalKind, slot: SignalSlot) -> DepSignal {
         let schema = self.schema();
         match kind {
             SignalKind::Span => {
-                let span = match *self.span_index.get(id)? {
+                let span = match slot {
                     SignalSlot::Refinement(i) => &schema.refinements.spans[i].span,
                     SignalSlot::Base(i) => &schema.registry.spans[i],
                 };
@@ -209,7 +232,7 @@ impl V2Dependency {
                     })
                     .collect();
 
-                Some(DepSignal {
+                DepSignal {
                     payload: DepSignalPayload::Span {
                         r#type: span.r#type.clone(),
                         kind: span.kind,
@@ -225,10 +248,10 @@ impl V2Dependency {
                         span.entity_associations.clone(),
                     ),
                     association_origins: self.association_origins(&span.entity_associations),
-                })
+                }
             }
             SignalKind::Metric => {
-                let metric = match *self.metric_index.get(id)? {
+                let metric = match slot {
                     SignalSlot::Refinement(i) => &schema.refinements.metrics[i].metric,
                     SignalSlot::Base(i) => &schema.registry.metrics[i],
                 };
@@ -239,7 +262,7 @@ impl V2Dependency {
                         .map(|a| (&a.base, &a.requirement_level)),
                 );
 
-                Some(DepSignal {
+                DepSignal {
                     payload: DepSignalPayload::Metric {
                         name: metric.name.clone(),
                         instrument: metric.instrument,
@@ -254,10 +277,10 @@ impl V2Dependency {
                         metric.entity_associations.clone(),
                     ),
                     association_origins: self.association_origins(&metric.entity_associations),
-                })
+                }
             }
             SignalKind::Event => {
-                let event = match *self.event_index.get(id)? {
+                let event = match slot {
                     SignalSlot::Refinement(i) => &schema.refinements.events[i].event,
                     SignalSlot::Base(i) => &schema.registry.events[i],
                 };
@@ -268,7 +291,7 @@ impl V2Dependency {
                         .map(|a| (&a.base, &a.requirement_level)),
                 );
 
-                Some(DepSignal {
+                DepSignal {
                     payload: DepSignalPayload::Event {
                         name: event.name.clone(),
                         requirement_level: event.requirement_level.clone(),
@@ -281,10 +304,10 @@ impl V2Dependency {
                         event.entity_associations.clone(),
                     ),
                     association_origins: self.association_origins(&event.entity_associations),
-                })
+                }
             }
             SignalKind::Entity => {
-                let entity = match *self.entity_index.get(id)? {
+                let entity = match slot {
                     SignalSlot::Refinement(i) => &schema.refinements.entities[i].entity,
                     SignalSlot::Base(i) => &schema.registry.entities[i],
                 };
@@ -300,7 +323,7 @@ impl V2Dependency {
                         .map(|a| (&a.base, &a.requirement_level)),
                 );
 
-                Some(DepSignal {
+                DepSignal {
                     payload: DepSignalPayload::Entity {
                         r#type: entity.r#type.clone(),
                         requirement_level: entity.requirement_level.clone(),
@@ -312,7 +335,7 @@ impl V2Dependency {
                     excluded: is_excluded(&entity.common.annotations),
                     entity_associations: EntityAssociations::Resolved(vec![]),
                     association_origins: BTreeMap::new(),
-                })
+                }
             }
         }
     }

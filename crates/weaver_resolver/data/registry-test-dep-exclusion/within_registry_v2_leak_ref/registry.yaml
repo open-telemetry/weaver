@@ -23,3 +23,6 @@ metric_refinements:
   - id: child.refined
     ref: parent.base
     brief: Public refinement targeting an excluded base.
+    annotations:
+      dependency_resolution:
+        exclude: false

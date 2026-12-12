@@ -1,0 +1,5 @@
+file_format: manifest/2.0
+schema_url: https://base.example.com/schemas/1.0.0
+description: Base registry defining the signals.
+stability: development
+resolved_registry_uri: resolved.yaml

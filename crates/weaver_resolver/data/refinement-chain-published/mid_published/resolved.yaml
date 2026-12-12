@@ -1,0 +1,82 @@
+file_format: resolved/2.0
+schema_url: https://mid.example.com/schemas/1.0.0
+attribute_catalog:
+- key: test.id
+  type: string
+  brief: Identity
+  stability: stable
+  provenance:
+    source: 0
+- key: test.opt
+  type: string
+  brief: Optional
+  stability: stable
+  provenance:
+    source: 0
+- key: test.req
+  type: string
+  brief: Required
+  stability: stable
+  provenance:
+    source: 0
+registry:
+  attributes: []
+  attribute_groups: []
+  spans: []
+  metrics: []
+  events: []
+  entities: []
+refinements:
+  spans:
+  - id: mid
+    type: span_base
+    kind: client
+    name:
+      note: Base name
+    attributes:
+    - base: 1
+      requirement_level: required
+    - base: 2
+      requirement_level: opt_in
+    requirement_level: recommended
+    brief: Mid brief
+    stability: stable
+  metrics:
+  - id: mid
+    name: metric_base
+    instrument: counter
+    unit: "1"
+    attributes:
+    - base: 1
+      requirement_level: required
+    - base: 2
+      requirement_level: opt_in
+    requirement_level: recommended
+    brief: Mid brief
+    stability: stable
+  events:
+  - id: mid
+    name: event_base
+    attributes:
+    - base: 1
+      requirement_level: required
+    - base: 2
+      requirement_level: opt_in
+    requirement_level: recommended
+    brief: Mid brief
+    stability: stable
+  entities:
+  - id: mid
+    type: entity_base
+    identity:
+    - 0
+    description:
+    - base: 1
+      requirement_level: required
+    - base: 2
+      requirement_level: opt_in
+    requirement_level: recommended
+    brief: Mid brief
+    stability: stable
+dependencies:
+- https://base.example.com/schemas/1.0.0
