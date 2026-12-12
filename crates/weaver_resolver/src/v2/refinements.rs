@@ -602,47 +602,57 @@ fn check_wrong_refinement_kind(
 fn stuck_refinement_errors<S: RefinementKindSpec>(
     stuck: &[(&SignalId, &Indexed<S::Raw>)],
 ) -> Vec<Error> {
-    let parents: HashMap<SignalId, SignalId> = stuck
+    let by_id: HashMap<SignalId, (SignalId, &Indexed<S::Raw>)> = stuck
         .iter()
         .map(|(id, indexed)| {
             (
                 S::KIND.normalize_id(id),
-                S::KIND.normalize_id(S::parent_ref(&indexed.item)),
+                (S::KIND.normalize_id(S::parent_ref(&indexed.item)), *indexed),
             )
         })
         .collect();
 
-    let mut reported: HashSet<SignalId> = HashSet::new();
+    let mut visited: HashSet<SignalId> = HashSet::with_capacity(stuck.len());
+    let mut in_cycle: HashSet<SignalId> = HashSet::new();
     let mut errors = Vec::new();
-    for (raw_id, indexed) in stuck {
+
+    for (raw_id, _) in stuck {
         let start = S::KIND.normalize_id(raw_id);
-        if reported.contains(&start) {
+        if visited.contains(&start) {
             continue;
         }
-        let mut chain = vec![start.clone()];
-        let in_cycle = loop {
-            let current = chain.last().expect("chain is not empty");
-            let Some(next) = parents.get(current) else {
-                break false;
-            };
-            if let Some(pos) = chain.iter().position(|id| id == next) {
-                break pos == 0;
+        let mut path: Vec<SignalId> = Vec::new();
+        let mut pos_in_path: HashMap<SignalId, usize> = HashMap::new();
+        let mut current = start;
+        while !visited.contains(&current) {
+            if let Some(&pos) = pos_in_path.get(&current) {
+                let cycle_nodes = &path[pos..];
+                let cycle = cycle_nodes
+                    .iter()
+                    .chain(std::iter::once(&current))
+                    .map(|id| &**id)
+                    .collect::<Vec<&str>>()
+                    .join(" -> ");
+                let provenance = by_id
+                    .get(&current)
+                    .map(|(_, indexed)| Box::new(indexed.provenance.clone()));
+                errors.push(Error::RefinementCycle { cycle, provenance });
+                in_cycle.extend(cycle_nodes.iter().cloned());
+                break;
             }
-            chain.push(next.clone());
-        };
-        if in_cycle {
-            let cycle = chain
-                .iter()
-                .chain(std::iter::once(&start))
-                .map(|id| &**id)
-                .collect::<Vec<&str>>()
-                .join(" -> ");
-            errors.push(Error::RefinementCycle {
-                cycle,
-                provenance: Some(Box::new(indexed.provenance.clone())),
-            });
-            reported.extend(chain);
-        } else {
+            _ = pos_in_path.insert(current.clone(), path.len());
+            path.push(current.clone());
+            let Some((next, _)) = by_id.get(&current) else {
+                break;
+            };
+            current = next.clone();
+        }
+        visited.extend(path);
+    }
+
+    for (raw_id, indexed) in stuck {
+        let id = S::KIND.normalize_id(raw_id);
+        if !in_cycle.contains(&id) {
             errors.push(Error::UnresolvedRefinementParent {
                 refinement_id: raw_id.to_string(),
                 r#ref: S::parent_ref(&indexed.item).to_string(),
