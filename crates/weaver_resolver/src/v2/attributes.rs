@@ -92,13 +92,18 @@ impl<'a, C: SchemaCacheLookup> Catalog<'a, C> {
     ///
     /// Exclusion is not checked: an internal group may reference an excluded attribute, and the
     /// leak is reported when a public consumer uses the group.
+    ///
+    /// An attribute inherited from a dependency attribute group is checked against the
+    /// dependency version this registry selected, as [`Self::resolve_group_item`] does.
     pub fn check_group_item(
         &self,
         item: &GroupAttributeItem,
         consumer_id: &str,
         provenance: Option<&SemconvProvenance>,
     ) -> Result<(), Error> {
-        if item.dep_base.is_some() {
+        if let Some((dep_attr, dep_origin)) = &item.dep_base {
+            let mut attr = dep_attr.clone();
+            _ = upgrade_attribute_content(&mut attr, dep_origin, self.deps, self.cache_lookup)?;
             return Ok(());
         }
         let key = &item.aref.r#ref;

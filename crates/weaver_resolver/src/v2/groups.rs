@@ -629,8 +629,16 @@ pub(crate) fn expand<'a, C: SchemaCacheLookup>(
             // Internal groups are not emitted, and their attributes are only resolved when a
             // signal or public group uses them. Check their refs here so a missing attribute is
             // reported even when nothing uses the group.
+            //
+            // Only the group's own entries are checked, so a bad ref in a nested internal group
+            // is reported on the group that defines it. Attributes inherited from a dependency
+            // group are not defined by any local group, so they are checked here too.
             if let Some(group) = expanded.get(&ExpandKey::Group(id.clone())) {
-                for item in &group.items {
+                for item in group
+                    .items
+                    .iter()
+                    .filter(|i| i.origin_group == *id || i.dep_base.is_some())
+                {
                     catalog.check_group_item(item, id.as_ref(), Some(&indexed_group.provenance))?;
                 }
             }
@@ -833,6 +841,27 @@ attribute_groups:
         assert!(
             matches!(err, Error::UnresolvedAttributeRef { ref group_id, ref attribute_ref, .. } if group_id == "g.internal" && attribute_ref == "does.not.exist"),
             "Expected UnresolvedAttributeRef for an unused internal group, got: {err:?}"
+        );
+    }
+
+    #[test]
+    fn test_internal_group_unresolved_ref_reported_on_defining_group() {
+        let yaml = r#"
+file_format: "definition/2"
+attribute_groups:
+  - id: g.a
+    visibility: internal
+    attributes:
+      - ref_group: g.b
+  - id: g.b
+    visibility: internal
+    attributes:
+      - ref: does.not.exist
+"#;
+        let err = expand_yaml(yaml).unwrap_err();
+        assert!(
+            matches!(err, Error::UnresolvedAttributeRef { ref group_id, .. } if group_id == "g.b"),
+            "got: {err:?}"
         );
     }
 

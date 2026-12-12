@@ -4935,3 +4935,81 @@ attribute_groups:
         }
     }
 }
+
+/// An unused internal group that inherits an attribute from a dependency group is checked
+/// against the dependency version the registry selected, as a used group would be.
+#[test]
+fn test_v2_unused_internal_group_inherited_attribute_removed_in_selected_version() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let c1_dir = dir.path().join("c_1_1").join("registry");
+    let c2_dir = dir.path().join("c_1_2").join("registry");
+    let a_dir = dir.path().join("a").join("registry");
+    let root_dir = dir.path().join("root").join("registry");
+    for d in [&c1_dir, &c2_dir, &a_dir, &root_dir] {
+        std::fs::create_dir_all(d).expect("create dir");
+    }
+
+    std::fs::write(
+        c1_dir.join("manifest.yaml"),
+        "file_format: definition_manifest/2.0\nschema_url: https://example.com/c/1.1.0\n",
+    )
+    .expect("write c1 manifest");
+    std::fs::write(
+        c2_dir.join("manifest.yaml"),
+        "file_format: definition_manifest/2.0\nschema_url: https://example.com/c/1.2.0\n",
+    )
+    .expect("write c2 manifest");
+    std::fs::write(
+        c1_dir.join("schema.yaml"),
+        "file_format: definition/2\nattributes:\n  - key: c.item\n    type: string\n    brief: item\n    stability: stable\n",
+    )
+    .expect("write c1 schema");
+    std::fs::write(
+        c2_dir.join("schema.yaml"),
+        "file_format: definition/2\nattributes:\n  - key: c.item\n    type: string\n    brief: item\n    stability: stable\n    annotations:\n      dependency_resolution:\n        exclude: true\n",
+    )
+    .expect("write c2 schema");
+    std::fs::write(
+        a_dir.join("schema.yaml"),
+        "file_format: definition/2\nattribute_groups:\n  - id: a.group\n    visibility: public\n    brief: group\n    stability: stable\n    attributes:\n      - ref: c.item\n",
+    )
+    .expect("write a schema");
+    std::fs::write(
+        root_dir.join("schema.yaml"),
+        "file_format: definition/2\nattribute_groups:\n  - id: root.internal\n    visibility: internal\n    attributes:\n      - ref_group: a.group\n",
+    )
+    .expect("write root schema");
+    std::fs::write(
+        a_dir.join("manifest.yaml"),
+        format!(
+            "file_format: definition_manifest/2.0\nschema_url: https://example.com/a/0.1.0\ndependencies:\n  - schema_url: https://example.com/c/1.1.0\n    registry_path: {}\n",
+            c1_dir.display()
+        ),
+    )
+    .expect("write a manifest");
+    std::fs::write(
+        root_dir.join("manifest.yaml"),
+        format!(
+            "file_format: definition_manifest/2.0\nschema_url: https://example.com/root/0.1.0\ndependencies:\n  - schema_url: https://example.com/a/0.1.0\n    registry_path: {}\n  - schema_url: https://example.com/c/1.2.0\n    registry_path: {}\n",
+            a_dir.display(),
+            c2_dir.display()
+        ),
+    )
+    .expect("write root manifest");
+
+    match resolve_fixture(
+        root_dir.parent().unwrap().to_str().unwrap(),
+        ResolutionTarget::V2,
+    ) {
+        Err(Error::AttributeNotFoundInUpgradedSchema {
+            attribute_name,
+            original_url,
+            upgraded_url,
+        }) => {
+            assert_eq!(attribute_name, "c.item");
+            assert_eq!(original_url, "https://example.com/c/1.1.0");
+            assert_eq!(upgraded_url, "https://example.com/c/1.2.0");
+        }
+        other => panic!("expected AttributeNotFoundInUpgradedSchema, got {other:?}"),
+    }
+}
