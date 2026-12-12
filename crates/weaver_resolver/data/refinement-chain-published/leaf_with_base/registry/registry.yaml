@@ -1,0 +1,21 @@
+file_format: definition/2
+span_refinements:
+  - id: span.leaf
+    ref: mid
+    attributes:
+      - unref: test.opt
+metric_refinements:
+  - id: metric.leaf
+    ref: mid
+    attributes:
+      - unref: test.opt
+event_refinements:
+  - id: event.leaf
+    ref: mid
+    attributes:
+      - unref: test.opt
+entity_refinements:
+  - id: entity.leaf
+    ref: mid
+    description:
+      - unref: test.opt

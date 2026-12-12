@@ -1,0 +1,7 @@
+file_format: manifest/2.0
+schema_url: https://mid.example.com/schemas/1.0.0
+description: Mid registry refining the base signals.
+dependencies:
+- schema_url: https://base.example.com/schemas/1.0.0
+stability: development
+resolved_registry_uri: resolved.yaml

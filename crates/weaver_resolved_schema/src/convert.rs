@@ -208,11 +208,34 @@ fn group_common_fields(g: &V1Group) -> CommonFields {
     }
 }
 
-fn is_refinement_of(group: &V1Group) -> bool {
+/// Whether `group` is a V2 refinement, i.e. extends a group of its own type.
+#[must_use]
+pub fn is_refinement_of(group: &V1Group) -> bool {
     group
         .lineage
         .as_ref()
         .is_some_and(|l| l.extends_group_type.as_ref() == Some(&group.r#type))
+}
+
+/// Follows `extends_group` through refinements to the signal at the top of the chain.
+///
+/// Returns the id of that signal and its group, when the group is in `groups`.
+fn refinement_root<'a>(
+    groups: &'a [V1Group],
+    extends_group: &'a str,
+) -> (&'a str, Option<&'a V1Group>) {
+    let mut current = extends_group;
+    let mut seen = HashSet::new();
+    loop {
+        let group = groups.iter().find(|g| g.id == current);
+        let next = group
+            .filter(|g| is_refinement_of(g))
+            .and_then(|g| g.lineage.as_ref()?.extends_group.as_deref());
+        match next {
+            Some(next) if seen.insert(current) => current = next,
+            _ => return (current, group),
+        }
+    }
 }
 
 fn entity_type_of(group: &V1Group) -> SignalId {
@@ -472,14 +495,14 @@ pub fn convert_v1_to_v2(
                     group_id: g.id.clone(),
                 });
             };
-            match r.groups.iter().find(|base| &base.id == extends_group) {
-                Some(base) if base.r#type != GroupType::Entity => {
+            match refinement_root(&r.groups, extends_group) {
+                (_, Some(base)) if base.r#type != GroupType::Entity => {
                     return Err(crate::error::Error::RefinementBaseNotFound {
                         group_id: g.id.clone(),
                     });
                 }
-                Some(base) => entity_type_of(base),
-                None => fix_group_id("entity.", extends_group),
+                (_, Some(base)) => entity_type_of(base),
+                (root_id, None) => fix_group_id("entity.", root_id),
             }
         } else {
             entity_type_of(g)
@@ -602,7 +625,7 @@ pub fn convert_v1_to_v2(
                             group_id: g.id.clone(),
                         });
                     };
-                    let span_type = fix_span_group_id(extends_group);
+                    let span_type = fix_span_group_id(refinement_root(&r.groups, extends_group).0);
                     let provenance = get_provenance(g);
                     let links = convert_span_links(g, &span_types, false, &c, &v2_catalog)?;
                     span_refinements.push(V2SpanRefinement {

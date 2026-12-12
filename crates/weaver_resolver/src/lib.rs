@@ -11,6 +11,8 @@ pub(crate) mod v2;
 #[cfg(test)]
 mod refinement_association_tests;
 #[cfg(test)]
+mod refinement_chain_tests;
+#[cfg(test)]
 mod unref_tests;
 #[cfg(test)]
 mod upgrade_tests;
@@ -1297,8 +1299,8 @@ attributes:
 
     #[test]
     fn test_within_registry_leak_v2_refinement() {
-        // V2: a public metric_refinement targets an excluded base metric in
-        // the same registry. Exercises the `extends` exclusion path on V2.
+        // V2: a metric_refinement opts out of the exclusion of its base metric
+        // in the same registry. Exercises the `extends` exclusion path on V2.
         for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
             let res = resolve_at_with_config(
                 "data/registry-test-dep-exclusion/within_registry_v2_leak_ref",

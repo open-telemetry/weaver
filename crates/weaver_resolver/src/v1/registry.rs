@@ -856,7 +856,19 @@ fn resolve_refinement_parent<C: SchemaCacheLookup>(
         }
         Err(e) => return Err(e),
     };
-    if let Some(err) = excluded_parent_error(group, extends, &parent) {
+    // V2 refinements inherit exclusion from their parent unless merged annotations clear it.
+    let inherits_exclusion = group.is_v2
+        && parent.annotations.as_ref().is_some_and(|parent_ann| {
+            let merged = match &group.group.annotations {
+                Some(child_ann) => merge_annotations(parent_ann.clone(), child_ann),
+                None => parent_ann.clone(),
+            };
+            is_excluded(&merged)
+        });
+    if let Some(err) = (!inherits_exclusion)
+        .then(|| excluded_parent_error(group, extends, &parent))
+        .flatten()
+    {
         errors.push(err);
         return Ok(None);
     }
@@ -940,6 +952,13 @@ fn resolve_extends_references<C: SchemaCacheLookup>(
 ) -> Result<(), Error> {
     let mut fatal_errors: Vec<Error> = vec![];
     let defined_roles = AttributeRoles::new(&ureg.groups, &ureg.dependencies);
+    // Captured upfront since resolution clears `extends`.
+    let v2_refinement_parents: HashMap<String, String> = ureg
+        .groups
+        .iter()
+        .filter(|g| g.is_v2)
+        .filter_map(|g| Some((g.group.id.clone(), g.group.extends.clone()?)))
+        .collect();
     loop {
         let mut errors = vec![];
         let mut resolved_group_count = 0;
@@ -1043,12 +1062,66 @@ fn resolve_extends_references<C: SchemaCacheLookup>(
                 None => None,
             };
 
+            // For V2 refinements of refinements: the signal at the top of the chain.
+            let root_ref = parent
+                .as_ref()
+                .filter(|_| unresolved_group.is_v2)
+                .map(|(parent_ref, _, _)| {
+                    let local_root = refinement_root(&v2_refinement_parents, parent_ref);
+                    if group_index.contains_key(local_root) {
+                        local_root.to_owned()
+                    } else {
+                        dependencies
+                            .iter()
+                            .find_map(|d| d.refinement_root(local_root))
+                            .unwrap_or_else(|| local_root.to_owned())
+                    }
+                })
+                .filter(|root_ref| {
+                    parent
+                        .as_ref()
+                        .is_some_and(|(parent_ref, _, _)| parent_ref != root_ref)
+                });
+            if let (Some(root_ref), Some(lineage)) =
+                (&root_ref, unresolved_group.group.lineage.as_mut())
+            {
+                lineage.extends(root_ref, unresolved_group.group.r#type.clone());
+            }
+
             if !unresolved_group.attribute_unrefs.is_empty() {
                 if let Some((parent_ref, parent_attrs, _)) = &mut parent {
+                    let root_summary = root_ref.as_ref().and_then(|root_ref| {
+                        lookup_group_with_dependencies(
+                            dependencies,
+                            &group_index,
+                            root_ref,
+                            &unresolved_group.group.id,
+                            cache_lookup,
+                        )
+                        .ok()
+                        .flatten()
+                        .map(|summary| (root_ref, summary))
+                    });
+                    let root = match (&root_ref, &root_summary) {
+                        (_, Some((root_ref, summary))) => {
+                            (root_ref.as_str(), summary.attributes.as_slice())
+                        }
+                        (Some(root_ref), None) => {
+                            fatal_errors.push(Error::UnresolvedRefinementRoot {
+                                refinement_id: unresolved_group.group.id.clone(),
+                                r#ref: parent_ref.clone(),
+                                root: root_ref.clone(),
+                                provenance: unresolved_group.provenance.clone().map(Box::new),
+                            });
+                            continue;
+                        }
+                        (None, None) => (parent_ref.as_str(), parent_attrs.as_slice()),
+                    };
                     fatal_errors.extend(attribute_unref_errors(
                         unresolved_group,
                         parent_ref,
                         parent_attrs,
+                        root,
                         &included,
                         &defined_roles,
                     ));
@@ -1172,23 +1245,40 @@ impl<'a> AttributeRoles<'a> {
     }
 }
 
+/// Follows V2 refinement `extends` from `id` to the signal at the top of the chain.
+fn refinement_root<'a>(parents: &'a HashMap<String, String>, id: &'a str) -> &'a str {
+    let mut current = id;
+    let mut seen = HashSet::new();
+    while let Some(next) = parents.get(current) {
+        if !seen.insert(current) {
+            break;
+        }
+        current = next;
+    }
+    current
+}
+
 /// Validates `group.attribute_unrefs` against inherited, local, and included attributes,
 /// returning `Error::InvalidAttributeUnref` diagnostics.
+///
+/// Required and identifying constraints come from `root`, the signal at the top of the refinement chain.
 fn attribute_unref_errors(
     group: &UnresolvedGroup,
     parent_ref: &str,
     parent_attrs: &[UnresolvedAttribute],
+    root: (&str, &[UnresolvedAttribute]),
     included: &[(String, &[UnresolvedAttribute])],
     defined_roles: &AttributeRoles<'_>,
 ) -> Vec<Error> {
+    let (root_ref, root_attrs) = root;
     let parent_attr_keys: HashSet<String> = parent_attrs.iter().map(|a| a.spec.id()).collect();
-    let parent_required_keys: HashSet<String> = parent_attrs
+    let root_required_keys: HashSet<String> = root_attrs
         .iter()
         .filter(|a| a.spec.is_required())
         .map(|a| a.spec.id())
         .collect();
-    let parent_identifying_keys: HashSet<String> = if group.group.r#type == GroupType::Entity {
-        parent_attrs
+    let root_identifying_keys: HashSet<String> = if group.group.r#type == GroupType::Entity {
+        root_attrs
             .iter()
             .filter(|a| defined_roles.of(&a.spec) == Some(AttributeRole::Identifying))
             .map(|a| a.spec.id())
@@ -1209,10 +1299,11 @@ fn attribute_unref_errors(
     validate_attribute_unrefs(
         &group.group.id,
         parent_ref,
+        root_ref,
         group.attribute_unrefs.iter().map(String::as_str),
         &parent_attr_keys,
-        &parent_required_keys,
-        &parent_identifying_keys,
+        &root_required_keys,
+        &root_identifying_keys,
         &local_attr_keys,
         &included_group_attrs,
         group.provenance.as_ref(),

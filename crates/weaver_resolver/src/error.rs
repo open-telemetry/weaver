@@ -190,6 +190,22 @@ pub enum Error {
         provenance: Option<Box<Provenance>>,
     },
 
+    /// The root signal of a refinement chain is not found.
+    #[error("Refinement `{refinement_id}` refers to `{ref}`, a refinement of `{root}`, but `{root}` is not found.{provenance}", provenance = format_provenance(.provenance))]
+    #[diagnostic(help(
+        "Refinements are validated against the signal at the top of the chain. Declare the registry that defines `{root}` as a dependency of this registry."
+    ))]
+    UnresolvedRefinementRoot {
+        /// The id of the refinement with the issue.
+        refinement_id: String,
+        /// The parent reference of the refinement.
+        r#ref: String,
+        /// The id of the signal at the top of the refinement chain.
+        root: String,
+        /// The provenance of the reference (URL or path).
+        provenance: Option<Box<Provenance>>,
+    },
+
     /// An unresolved `include` reference.
     #[error("The following `include` reference is not resolved for the group '{group_id}'.\n`include` reference: {include_ref}{provenance}", provenance = format_provenance(.provenance))]
     UnresolvedIncludeRef {
@@ -239,6 +255,19 @@ pub enum Error {
         /// Description of the cycle.
         cycle: String,
         /// Optional provenance of the referencing group where the cycle was detected.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provenance: Option<Box<Provenance>>,
+    },
+
+    /// A cycle was detected in refinement `ref`s.
+    #[error("Cycle detected in refinement references: {cycle}{provenance}", provenance = format_provenance(.provenance))]
+    #[diagnostic(help(
+        "Break the cycle by pointing one of the refinements in the chain at a signal instead."
+    ))]
+    RefinementCycle {
+        /// Description of the cycle.
+        cycle: String,
+        /// Optional provenance of a refinement in the cycle.
         #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<Box<Provenance>>,
     },

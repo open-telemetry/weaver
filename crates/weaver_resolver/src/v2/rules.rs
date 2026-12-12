@@ -86,16 +86,17 @@ pub(crate) fn inherit_annotations(
     merge_annotations(parent_annotations.clone(), refinement_annotations)
 }
 
-/// Validates attribute `unref` entries against parent and refinement constraints.
+/// Validates attribute `unref` entries against the inherited attribute set and the root signal's constraints.
 #[allow(clippy::too_many_arguments)]
 #[must_use]
 pub(crate) fn validate_attribute_unrefs(
     refinement_id: &str,
     parent_ref: &str,
+    root_ref: &str,
     unrefs: &[AttributeUnref],
     parent_attr_keys: &HashSet<String>,
-    parent_required_keys: &HashSet<String>,
-    parent_identifying_keys: &HashSet<String>,
+    root_required_keys: &HashSet<String>,
+    root_identifying_keys: &HashSet<String>,
     local_attr_keys: &HashSet<String>,
     included_group_attrs: &HashMap<String, String>,
     provenance: Option<&Provenance>,
@@ -103,10 +104,11 @@ pub(crate) fn validate_attribute_unrefs(
     refinement_rules::validate_attribute_unrefs(
         refinement_id,
         parent_ref,
+        root_ref,
         unrefs.iter().map(|u| u.unref.as_str()),
         parent_attr_keys,
-        parent_required_keys,
-        parent_identifying_keys,
+        root_required_keys,
+        root_identifying_keys,
         local_attr_keys,
         included_group_attrs,
         provenance,
@@ -519,6 +521,7 @@ mod tests {
         let errs = validate_attribute_unrefs(
             "my.refinement",
             "my.base",
+            "my.base",
             &unrefs,
             &parent_attrs,
             &parent_req,
@@ -539,6 +542,7 @@ mod tests {
         ];
         let errs = validate_attribute_unrefs(
             "my.refinement",
+            "my.base",
             "my.base",
             &unrefs,
             &parent_attrs,
@@ -562,6 +566,7 @@ mod tests {
         let errs = validate_attribute_unrefs(
             "my.refinement",
             "my.base",
+            "my.base",
             &unrefs,
             &parent_attrs,
             &parent_req,
@@ -584,6 +589,7 @@ mod tests {
         let errs = validate_attribute_unrefs(
             "my.refinement",
             "my.base",
+            "my.base",
             &unrefs,
             &parent_attrs,
             &parent_req,
@@ -605,6 +611,7 @@ mod tests {
         }];
         let errs = validate_attribute_unrefs(
             "my.refinement",
+            "my.base",
             "my.base",
             &unrefs,
             &parent_attrs,
@@ -629,6 +636,7 @@ mod tests {
         let errs = validate_attribute_unrefs(
             "my.refinement",
             "my.base",
+            "my.base",
             &unrefs,
             &parent_attrs,
             &parent_req,
@@ -650,6 +658,7 @@ mod tests {
         }];
         let errs = validate_attribute_unrefs(
             "my.refinement",
+            "my.base",
             "my.base",
             &unrefs,
             &parent_attrs,

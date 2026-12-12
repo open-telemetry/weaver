@@ -232,6 +232,14 @@ impl DependencyAdapter {
         }
     }
 
+    /// Looks up a base signal (not a refinement) by kind and metric/event name or span/entity type.
+    pub fn lookup_base_signal(&self, kind: SignalKind, id: &str) -> Option<DepSignal> {
+        match self {
+            DependencyAdapter::V2(d) => d.lookup_base_signal(kind, id),
+            DependencyAdapter::V1(d) => d.lookup_base_signal(kind, id),
+        }
+    }
+
     /// Looks up a signal by id across all kinds, returning its kind if found.
     pub fn lookup_signal_any_kind(&self, id: &str) -> Option<(SignalKind, DepSignal)> {
         for kind in SignalKind::ALL {
@@ -360,6 +368,54 @@ impl V2Dependencies {
             .borrow_mut()
             .insert(url.clone(), Arc::clone(&adapter));
         adapter
+    }
+
+    /// Looks up a non-excluded base signal (not a refinement) by metric/event name or span/entity type,
+    /// in direct dependencies first, resolving conflicts and version upgrades, then in transitive ones.
+    pub fn lookup_base_signal<C: SchemaCacheLookup>(
+        &self,
+        kind: SignalKind,
+        id: &str,
+        cache_lookup: &C,
+    ) -> Result<Option<DepSignal>, Error> {
+        let direct: Vec<DepSignal> = self
+            .deps
+            .iter()
+            .filter_map(|d| d.lookup_base_signal(kind, id))
+            .filter(|s| !s.excluded)
+            .collect();
+        if let Some(mut winning) = pick_winning_by_origin(direct, id, |s| &s.origin)? {
+            if let Some((chosen_url, upgraded)) = upgrade_if_superseded(
+                &winning.origin,
+                cache_lookup,
+                |chosen_url, chosen_schema| {
+                    Ok(self
+                        .adapter_for(chosen_url, chosen_schema)
+                        .lookup_base_signal(kind, id)
+                        .filter(|s| !s.excluded))
+                },
+                |orig, chosen| Error::GroupNotFoundInUpgradedSchema {
+                    group_id: id.to_owned(),
+                    original_url: orig.to_string(),
+                    upgraded_url: chosen.to_string(),
+                },
+            )? {
+                winning = upgraded;
+                winning.origin = chosen_url;
+            }
+            return Ok(Some(winning));
+        }
+        let transitive: Vec<DepSignal> = self
+            .urls
+            .iter()
+            .filter_map(|url| {
+                let schema = cache_lookup.lookup_schema(url)?;
+                self.adapter_for(url, &schema)
+                    .lookup_base_signal(kind, id)
+                    .filter(|s| !s.excluded)
+            })
+            .collect();
+        pick_winning_by_origin(transitive, id, |s| &s.origin)
     }
 
     /// Looks up a non-excluded attribute definition across dependencies, resolving conflicts and version upgrades.
