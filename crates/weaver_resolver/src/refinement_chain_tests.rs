@@ -292,6 +292,18 @@ fn refinement_cycle_is_an_error() {
         e,
         Error::UnresolvedRefinementParent { refinement_id, .. } if refinement_id == "c"
     )));
+
+    let self_cycle =
+        format!("{BASE}\nmetric_refinements:\n  - id: metric.self_ref\n    ref: self_ref\n");
+    let loaded = LoadedSemconvRegistry::create_from_string(&self_cycle).expect("valid registry");
+    let error = match resolve_with(loaded, ResolutionTarget::V2).expect_err("self-cycle") {
+        Error::CompoundError(mut errors) if errors.len() == 1 => errors.remove(0),
+        other => other,
+    };
+    assert!(
+        matches!(&error, Error::RefinementCycle { cycle, .. } if cycle == "self_ref -> self_ref"),
+        "{error:?}"
+    );
 }
 
 #[test]

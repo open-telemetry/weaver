@@ -797,6 +797,13 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
                         };
                         dep_parent
                     }
+                    Err(Error::UnresolvedRefinementParent { .. }) if is_self => {
+                        fatal_errors.push(Error::RefinementCycle {
+                            cycle: format!("{refinement_id} -> {refinement_id}"),
+                            provenance: Some(Box::new(indexed.provenance.clone())),
+                        });
+                        continue;
+                    }
                     Err(e) => {
                         fatal_errors.push(e);
                         continue;
