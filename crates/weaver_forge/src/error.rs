@@ -228,6 +228,18 @@ pub enum Error {
         error: String,
     },
 
+    /// Output path escapes the configured output directory.
+    #[error("Output path `{path}` escapes output directory `{output_dir}`")]
+    #[diagnostic(help(
+        "Use a path that resolves within the output directory without escaping via `..` or external symlinks."
+    ))]
+    OutputPathOutsideOutputDir {
+        /// Attempted output file path.
+        path: PathBuf,
+        /// Configured output directory.
+        output_dir: PathBuf,
+    },
+
     /// Attribute reference not found in the catalog.
     #[error("Attribute reference {attr_ref} (group: {group_id}) not found in the catalog")]
     AttributeNotFound {
