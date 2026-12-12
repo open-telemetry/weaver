@@ -384,38 +384,43 @@ impl V2Dependencies {
             .filter_map(|d| d.lookup_base_signal(kind, id))
             .filter(|s| !s.excluded)
             .collect();
-        if let Some(mut winning) = pick_winning_by_origin(direct, id, |s| &s.origin)? {
-            if let Some((chosen_url, upgraded)) = upgrade_if_superseded(
-                &winning.origin,
-                cache_lookup,
-                |chosen_url, chosen_schema| {
-                    Ok(self
-                        .adapter_for(chosen_url, chosen_schema)
+        let mut winning = if let Some(w) = pick_winning_by_origin(direct, id, |s| &s.origin)? {
+            w
+        } else {
+            let transitive: Vec<DepSignal> = self
+                .urls
+                .iter()
+                .filter_map(|url| {
+                    let schema = cache_lookup.lookup_schema(url)?;
+                    self.adapter_for(url, &schema)
                         .lookup_base_signal(kind, id)
-                        .filter(|s| !s.excluded))
-                },
-                |orig, chosen| Error::GroupNotFoundInUpgradedSchema {
-                    group_id: id.to_owned(),
-                    original_url: orig.to_string(),
-                    upgraded_url: chosen.to_string(),
-                },
-            )? {
-                winning = upgraded;
-                winning.origin = chosen_url;
-            }
-            return Ok(Some(winning));
-        }
-        let transitive: Vec<DepSignal> = self
-            .urls
-            .iter()
-            .filter_map(|url| {
-                let schema = cache_lookup.lookup_schema(url)?;
-                self.adapter_for(url, &schema)
+                        .filter(|s| !s.excluded)
+                })
+                .collect();
+            let Some(w) = pick_winning_by_origin(transitive, id, |s| &s.origin)? else {
+                return Ok(None);
+            };
+            w
+        };
+        if let Some((chosen_url, upgraded)) = upgrade_if_superseded(
+            &winning.origin,
+            cache_lookup,
+            |chosen_url, chosen_schema| {
+                Ok(self
+                    .adapter_for(chosen_url, chosen_schema)
                     .lookup_base_signal(kind, id)
-                    .filter(|s| !s.excluded)
-            })
-            .collect();
-        pick_winning_by_origin(transitive, id, |s| &s.origin)
+                    .filter(|s| !s.excluded))
+            },
+            |orig, chosen| Error::GroupNotFoundInUpgradedSchema {
+                group_id: id.to_owned(),
+                original_url: orig.to_string(),
+                upgraded_url: chosen.to_string(),
+            },
+        )? {
+            winning = upgraded;
+            winning.origin = chosen_url;
+        }
+        Ok(Some(winning))
     }
 
     /// Looks up a non-excluded attribute definition across dependencies, resolving conflicts and version upgrades.
