@@ -4,7 +4,7 @@
 
 use crate::graph::chosen_versions::SchemaCacheLookup;
 use crate::graph::entity_lookup::{resolve_entity, EntityResolution};
-use crate::graph::exclusion::{exclusion, is_excluded};
+use crate::graph::exclusion::is_excluded;
 use crate::graph::merge::merge_annotations;
 use crate::graph::refinement_rules::{
     validate_attribute_unrefs, validate_entity_identity_refinements,
@@ -856,13 +856,15 @@ fn resolve_refinement_parent<C: SchemaCacheLookup>(
         }
         Err(e) => return Err(e),
     };
-    // V2 refinements inherit exclusion from their parent unless set explicitly.
+    // V2 refinements inherit exclusion from their parent unless merged annotations clear it.
     let inherits_exclusion = group.is_v2
-        && group
-            .group
-            .annotations
-            .as_ref()
-            .is_none_or(|a| exclusion(a).is_none());
+        && parent.annotations.as_ref().is_some_and(|parent_ann| {
+            let merged = match &group.group.annotations {
+                Some(child_ann) => merge_annotations(parent_ann.clone(), child_ann),
+                None => parent_ann.clone(),
+            };
+            is_excluded(&merged)
+        });
     if let Some(err) = (!inherits_exclusion)
         .then(|| excluded_parent_error(group, extends, &parent))
         .flatten()
@@ -1066,10 +1068,14 @@ fn resolve_extends_references<C: SchemaCacheLookup>(
                 .filter(|_| unresolved_group.is_v2)
                 .map(|(parent_ref, _, _)| {
                     let local_root = refinement_root(&v2_refinement_parents, parent_ref);
-                    dependencies
-                        .iter()
-                        .find_map(|d| d.refinement_root(local_root))
-                        .unwrap_or_else(|| local_root.to_owned())
+                    if group_index.contains_key(local_root) {
+                        local_root.to_owned()
+                    } else {
+                        dependencies
+                            .iter()
+                            .find_map(|d| d.refinement_root(local_root))
+                            .unwrap_or_else(|| local_root.to_owned())
+                    }
                 })
                 .filter(|root_ref| {
                     parent

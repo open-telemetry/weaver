@@ -405,12 +405,17 @@ impl V2Dependencies {
             }
             return Ok(Some(winning));
         }
-        Ok(self.urls.iter().find_map(|url| {
-            let schema = cache_lookup.lookup_schema(url)?;
-            self.adapter_for(url, &schema)
-                .lookup_base_signal(kind, id)
-                .filter(|s| !s.excluded)
-        }))
+        let transitive: Vec<DepSignal> = self
+            .urls
+            .iter()
+            .filter_map(|url| {
+                let schema = cache_lookup.lookup_schema(url)?;
+                self.adapter_for(url, &schema)
+                    .lookup_base_signal(kind, id)
+                    .filter(|s| !s.excluded)
+            })
+            .collect();
+        pick_winning_by_origin(transitive, id, |s| &s.origin)
     }
 
     /// Looks up a non-excluded attribute definition across dependencies, resolving conflicts and version upgrades.

@@ -4,7 +4,7 @@
 
 #[cfg(test)]
 use std::cell::Cell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use weaver_resolved_schema::convert::{is_refinement_of, v2_namespace_id};
 use weaver_resolved_schema::v1::attribute::Attribute as V1Attribute;
@@ -342,6 +342,33 @@ impl V1Dependency {
         Ok(None)
     }
 
+    /// Follows `extends_group` lineage on a V1 refinement to the base group id (and group, if local).
+    fn refinement_root_group<'a>(
+        &'a self,
+        group: &'a Group,
+    ) -> Option<(&'a str, Option<&'a Group>)> {
+        if !is_refinement_of(group) {
+            return None;
+        }
+        let mut current = group.lineage.as_ref()?.extends_group.as_deref()?;
+        let mut seen = HashSet::new();
+        loop {
+            let base = self
+                .schema()
+                .registry
+                .groups
+                .iter()
+                .find(|g| g.id == current);
+            let next = base
+                .filter(|g| is_refinement_of(g))
+                .and_then(|g| g.lineage.as_ref()?.extends_group.as_deref());
+            match next {
+                Some(next) if seen.insert(current) => current = next,
+                _ => return Some((current, base)),
+            }
+        }
+    }
+
     /// Looks up a signal by kind and id.
     pub fn lookup_signal(&self, kind: SignalKind, id: &str) -> Option<DepSignal> {
         self.find_signal(kind, id, false)
@@ -387,7 +414,11 @@ impl V1Dependency {
                 }
             }
             SignalKind::Span => {
-                let (r#type, span_kind, name) = Self::span_header(group, Some(id));
+                let span_type = self
+                    .refinement_root_group(group)
+                    .map(|(root_id, _)| root_id.strip_prefix("span.").unwrap_or(root_id))
+                    .unwrap_or(id);
+                let (r#type, span_kind, name) = Self::span_header(group, Some(span_type));
                 DepSignalPayload::Span {
                     r#type,
                     kind: span_kind,
@@ -419,8 +450,18 @@ impl V1Dependency {
                         description.push((a.attr, a.req, a.origin));
                     }
                 }
+                let entity_type = match self.refinement_root_group(group) {
+                    Some((root_id, Some(base))) => Self::entity_type(
+                        base,
+                        Some(root_id.strip_prefix("entity.").unwrap_or(root_id)),
+                    ),
+                    Some((root_id, None)) => {
+                        SignalId::from(root_id.strip_prefix("entity.").unwrap_or(root_id))
+                    }
+                    None => Self::entity_type(group, Some(id)),
+                };
                 DepSignalPayload::Entity {
-                    r#type: Self::entity_type(group, Some(id)),
+                    r#type: entity_type,
                     requirement_level,
                     identity,
                     description,

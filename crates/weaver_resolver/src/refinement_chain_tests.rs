@@ -558,3 +558,170 @@ fn leaf_cannot_change_identity_of_base_entity_from_dependency() {
         "{error:?}"
     );
 }
+
+#[test]
+fn leaf_cannot_clear_inherited_exclusion_with_null() {
+    let mid = "\nmetric_refinements:\n  - id: metric.mid\n    ref: metric_base\n    annotations:\n      dependency_resolution:\n        exclude: true\n  - id: metric.leaf\n    ref: mid\n";
+    for clear in [
+        "    annotations:\n      dependency_resolution: null\n",
+        "    annotations:\n      dependency_resolution:\n        exclude: null\n",
+    ] {
+        for result in resolve_all_targets(&format!("{BASE}{mid}{clear}")) {
+            let error = match result.expect_err("clearing exclusion with null must fail") {
+                Error::CompoundError(mut errors) if errors.len() == 1 => errors.remove(0),
+                other => other,
+            };
+            assert!(
+                matches!(&error, Error::ExcludedFromDependencyResolution { .. }),
+                "{error:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn ambiguous_transitive_base_signal_is_an_error() {
+    let base_a = registry(BASE, "https://example.com/base_a/1.0.0", vec![]);
+    let base_b = registry(BASE, "https://example.com/base_b/1.0.0", vec![]);
+    let mid_a = registry(
+        &format!("file_format: definition/2\n{}", relaxing_mids()),
+        "https://example.com/mid_a/1.0.0",
+        vec![base_a],
+    );
+    let mid_b = registry(
+        "file_format: definition/2\n",
+        "https://example.com/mid_b/1.0.0",
+        vec![base_b],
+    );
+    let yaml =
+        "file_format: definition/2\nmetric_refinements:\n  - id: metric.leaf\n    ref: mid\n";
+    let mut loaded = LoadedSemconvRegistry::create_from_string(yaml).expect("valid registry");
+    let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut loaded else {
+        unreachable!()
+    };
+    dependencies.push(mid_a);
+    dependencies.push(mid_b);
+    let error = match resolve_with(loaded, ResolutionTarget::V2).expect_err("ambiguous base") {
+        Error::CompoundError(mut errors) if errors.len() == 1 => errors.remove(0),
+        other => other,
+    };
+    assert!(
+        matches!(&error, Error::AmbiguousReference { r#ref, .. } if r#ref == "metric_base"),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn v2_leaf_refining_v1_dependency_refinements_resolves_to_base_signal() {
+    let parent = registry(
+        &format!("{BASE}{}", relaxing_mids()),
+        "https://example.com/v1_parent/1.0.0",
+        vec![],
+    );
+    let resolved_v1 = WeaverResolver::new(WeaverResolverConfig {
+        target: ResolutionTarget::V1,
+        ..Default::default()
+    })
+    .resolve_loaded(Arc::unwrap_or_clone(parent))
+    .into_result_failing_non_fatal()
+    .expect("parent resolves as V1");
+    let WeaverResolvedSchema::V1(v1_schema) = Arc::unwrap_or_clone(resolved_v1) else {
+        unreachable!()
+    };
+    let dep = Arc::new(LoadedSemconvRegistry::Resolved {
+        schema: v1_schema,
+        direct_dependencies: vec![],
+    });
+    assert_validated_against_base(dep, ResolutionTarget::V2);
+}
+
+#[test]
+fn local_base_signal_takes_precedence_over_dependency_refinement_with_same_id() {
+    let dep_yaml = r#"
+file_format: definition/2
+attributes:
+  - {key: test.opt, type: string, brief: Optional, stability: stable}
+metrics:
+  - name: unrelated_metric
+    requirement_level: recommended
+    instrument: counter
+    unit: '1'
+    brief: Unrelated
+    stability: stable
+    attributes:
+      - ref: test.opt
+        requirement_level: required
+metric_refinements:
+  - id: metric.local_base
+    ref: unrelated_metric
+"#;
+    let dep = registry(dep_yaml, "https://example.com/dep/1.0.0", vec![]);
+    let local_yaml = r#"
+file_format: definition/2
+attributes:
+  - {key: test.req, type: string, brief: Required, stability: stable}
+  - {key: test.opt, type: string, brief: Optional, stability: stable}
+metrics:
+  - name: local_base
+    requirement_level: recommended
+    instrument: counter
+    unit: '1'
+    brief: Local base
+    stability: stable
+    attributes:
+      - ref: test.req
+        requirement_level: required
+      - ref: test.opt
+metric_refinements:
+  - id: metric.mid
+    ref: local_base
+    attributes:
+      - ref: test.opt
+        requirement_level: required
+  - id: metric.leaf
+    ref: mid
+    attributes:
+      - unref: test.opt
+"#;
+    for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
+        let mut loaded =
+            LoadedSemconvRegistry::create_from_string(local_yaml).expect("valid registry");
+        let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut loaded else {
+            unreachable!()
+        };
+        dependencies.push(dep.clone());
+        let schema = resolve_with(loaded, target).expect("local base takes precedence");
+        let (base, _, keys) = refinement(&schema, "metric", "leaf");
+        assert_eq!(base, "local_base", "{target:?}");
+        assert_eq!(keys, ["test.req"], "{target:?}");
+    }
+}
+
+#[test]
+fn leaf_is_validated_against_upgraded_base_dependency() {
+    let base_v1_0 = registry(BASE, "https://example.com/base/1.0.0", vec![]);
+    // Compatible upgrade 1.1.0 makes `test.opt` required on `metric_base`.
+    let base_v1_1_yaml = BASE.replace(
+        "      - ref: test.opt\nevents:",
+        "      - ref: test.opt\n        requirement_level: required\nevents:",
+    );
+    let base_v1_1 = registry(&base_v1_1_yaml, "https://example.com/base/1.1.0", vec![]);
+    let mid = registry(
+        &format!("file_format: definition/2\n{}", relaxing_mids()),
+        "https://example.com/mid/1.0.0",
+        vec![base_v1_0.clone()],
+    );
+    let yaml = "file_format: definition/2\nmetric_refinements:\n  - id: metric.leaf\n    ref: mid\n    attributes:\n      - unref: test.opt\n";
+    let mut loaded = LoadedSemconvRegistry::create_from_string(yaml).expect("valid registry");
+    let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut loaded else {
+        unreachable!()
+    };
+    // Direct dep on 1.0.0 is superseded by 1.1.0 in the dependency graph.
+    dependencies.push(mid);
+    dependencies.push(base_v1_0);
+    dependencies.push(base_v1_1);
+    let error = resolve_with(loaded, ResolutionTarget::V2)
+        .expect_err("test.opt is required in upgraded base 1.1.0");
+    let reason = unref_reason(&error);
+    assert!(reason.contains("required by `metric_base`"), "{reason}");
+}

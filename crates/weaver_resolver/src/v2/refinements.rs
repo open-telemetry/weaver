@@ -35,7 +35,7 @@ use super::signals::{
 };
 use crate::error::Error;
 use crate::graph::chosen_versions::SchemaCacheLookup;
-use crate::graph::exclusion::{exclusion, is_excluded};
+use crate::graph::exclusion::is_excluded;
 
 /// All resolved refinements for a registry.
 #[derive(Debug, Default)]
@@ -674,8 +674,12 @@ trait RefinementKindSpec {
         parent_ref: &SignalId,
         stripped_ref: &SignalId,
     ) -> Option<&'a Self::Resolved>;
+    /// Returns the annotations map on `resolved`.
+    fn resolved_annotations(resolved: &Self::Resolved) -> &BTreeMap<String, YamlValue>;
     /// Returns `true` if `resolved` carries `dependency_resolution.exclude: true`.
-    fn is_resolved_excluded(resolved: &Self::Resolved) -> bool;
+    fn is_resolved_excluded(resolved: &Self::Resolved) -> bool {
+        is_excluded(Self::resolved_annotations(resolved))
+    }
     /// Returns the metric/event name or span/entity type of the signal `resolved` refines or defines.
     fn base_id(resolved: &Self::Resolved) -> &SignalId;
     /// Returns the keys of required attributes on `resolved`.
@@ -824,8 +828,11 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
                 },
             };
 
-            // Exclusion is inherited from the parent unless set explicitly.
-            let is_ref_excluded = exclusion(S::annotations(raw)).unwrap_or(parent.excluded);
+            // Exclusion is inherited from the parent unless the merged annotations clear it.
+            let is_ref_excluded = is_excluded(&rules::inherit_annotations(
+                S::resolved_annotations(&parent.signal),
+                S::annotations(raw),
+            ));
             if parent.excluded && !is_ref_excluded {
                 fatal_errors.push(Error::ExcludedFromDependencyResolution {
                     id: parent_ref.to_string(),
@@ -900,8 +907,8 @@ impl RefinementKindSpec for MetricRefinementSpec {
             .map(|i| &base_index.signals.metrics[i])
     }
 
-    fn is_resolved_excluded(m: &Self::Resolved) -> bool {
-        is_excluded(&m.common.annotations)
+    fn resolved_annotations(m: &Self::Resolved) -> &BTreeMap<String, YamlValue> {
+        &m.common.annotations
     }
 
     fn base_id(m: &Self::Resolved) -> &SignalId {
@@ -1030,8 +1037,8 @@ impl RefinementKindSpec for SpanRefinementSpec {
             .map(|i| &base_index.signals.spans[i])
     }
 
-    fn is_resolved_excluded(s: &Self::Resolved) -> bool {
-        is_excluded(&s.common.annotations)
+    fn resolved_annotations(s: &Self::Resolved) -> &BTreeMap<String, YamlValue> {
+        &s.common.annotations
     }
 
     fn base_id(s: &Self::Resolved) -> &SignalId {
@@ -1196,8 +1203,8 @@ impl RefinementKindSpec for EventRefinementSpec {
             .map(|i| &base_index.signals.events[i])
     }
 
-    fn is_resolved_excluded(e: &Self::Resolved) -> bool {
-        is_excluded(&e.common.annotations)
+    fn resolved_annotations(e: &Self::Resolved) -> &BTreeMap<String, YamlValue> {
+        &e.common.annotations
     }
 
     fn base_id(e: &Self::Resolved) -> &SignalId {
@@ -1320,8 +1327,8 @@ impl RefinementKindSpec for EntityRefinementSpec {
             .map(|i| &base_index.signals.entities[i])
     }
 
-    fn is_resolved_excluded(en: &Self::Resolved) -> bool {
-        is_excluded(&en.common.annotations)
+    fn resolved_annotations(en: &Self::Resolved) -> &BTreeMap<String, YamlValue> {
+        &en.common.annotations
     }
 
     fn base_id(en: &Self::Resolved) -> &SignalId {
