@@ -131,6 +131,7 @@ weaver_macros = { path = "crates/weaver_macros" }
 weaver_infer = { path = "crates/weaver_infer" }
 weaver_search = { path = "crates/weaver_search" }
 weaver_mcp = { path = "crates/weaver_mcp" }
+flate2 = "1.1.4"
 weaver_version = { path = "crates/weaver_version" }
 
 clap = { version = "4.6.1", features = ["derive"] }
