@@ -413,6 +413,23 @@ pub enum Error {
         provenance: Option<Box<Provenance>>,
     },
 
+    /// An association in a V1 dependency referencing an entity converted to an attribute group was dropped.
+    #[error("Group `{group_id}` in dependency references entity `{entity_type}`, which was converted to an attribute group because it has no identifying attributes; dropping the association.{provenance}", provenance = format_provenance(.provenance))]
+    #[diagnostic(
+        severity(Warning),
+        help(
+            "Upgrade the dependency or add at least one identifying attribute to `{entity_type}`."
+        )
+    )]
+    EntityAssociationDropped {
+        /// The id of the group whose association was dropped.
+        group_id: String,
+        /// The entity type that was converted to an attribute group.
+        entity_type: String,
+        /// Provenance.
+        provenance: Option<Box<Provenance>>,
+    },
+
     /// A duplicate attribute id error.
     #[error("The attribute id `{attribute_id}` is declared multiple times in the following groups:\n{group_ids:?}")]
     DuplicateAttributeId {

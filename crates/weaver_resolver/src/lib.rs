@@ -3583,4 +3583,25 @@ groups:
         assert!(resolved.as_v2().unwrap().registry.entities.is_empty());
         assert!(is_converted_warning(&nfes), "unexpected warnings: {nfes:?}");
     }
+
+    /// An unmodified V1 dependency whose own signal associates with a converted
+    /// entity still resolves for V2, dropping that association.
+    #[test]
+    fn test_entity_without_identity_in_dependency_with_own_association() {
+        let v2 = resolve_without_identity_fixture("consumer_clean", ResolutionTarget::V2)
+            .into_result_with_non_fatal()
+            .expect("consumer of unmodified dependency must resolve under V2")
+            .0;
+        let registry = &v2.as_v2().unwrap().registry;
+        let metric = registry
+            .metrics
+            .iter()
+            .find(|m| &*m.name == "legacy.active")
+            .expect("metric legacy.active should be imported");
+        assert!(
+            metric.entity_associations.is_empty(),
+            "expected dropped entity association, got {:?}",
+            metric.entity_associations
+        );
+    }
 }

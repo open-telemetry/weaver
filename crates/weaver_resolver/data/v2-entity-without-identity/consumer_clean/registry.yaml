@@ -1,0 +1,10 @@
+file_format: definition/2
+imports:
+  metrics:
+    - legacy.active
+attributes:
+  - key: minimal.foo
+    type: string
+    brief: A minimal attribute.
+    stability: development
+    examples: ["bar"]

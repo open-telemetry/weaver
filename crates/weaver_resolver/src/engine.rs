@@ -640,6 +640,7 @@ impl WeaverResolver {
                 if self.config.target == ResolutionTarget::V2 {
                     all_nfes.extend(v1::entity_identity::convert_entities_without_identity(
                         &mut resolved,
+                        is_root,
                     ));
                 }
 
@@ -659,7 +660,7 @@ impl WeaverResolver {
                 direct_dependencies,
             } => {
                 let nfes = if self.config.target == ResolutionTarget::V2 {
-                    v1::entity_identity::convert_entities_without_identity(&mut schema)
+                    v1::entity_identity::convert_entities_without_identity(&mut schema, is_root)
                 } else {
                     Vec::new()
                 };

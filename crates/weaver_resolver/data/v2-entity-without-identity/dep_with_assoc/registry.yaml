@@ -1,0 +1,21 @@
+groups:
+  - id: entity.legacy
+    type: entity
+    name: legacy
+    brief: Legacy entity without identity.
+    stability: development
+    attributes:
+      - id: legacy.name
+        type: string
+        brief: Legacy name.
+        stability: development
+        examples: [x]
+  - id: metric.legacy.active
+    type: metric
+    metric_name: legacy.active
+    instrument: updowncounter
+    unit: "{run}"
+    brief: Active legacy runs.
+    stability: development
+    entity_associations:
+      - legacy
