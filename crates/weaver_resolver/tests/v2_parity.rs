@@ -2526,7 +2526,7 @@ metric_refinements:
 }
 
 #[test]
-fn test_parity_deprecated_signal_ref_group() {
+fn test_parity_signal_ref_group_is_fatal() {
     let dir = tempfile::tempdir().expect("tempdir");
     let reg_dir = dir.path().join("registry");
     std::fs::create_dir_all(&reg_dir).expect("create_dir");
@@ -2574,54 +2574,94 @@ events:
         path: reg_dir.display().to_string(),
     };
 
-    let run_resolver = |target: ResolutionTarget| -> (V2Schema, Vec<Error>) {
+    for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
         let mut repo_nfes = Vec::new();
         let repo = RegistryRepo::try_new(None, &location, &mut repo_nfes).expect("repo");
         let mut resolver = WeaverResolver::new(WeaverResolverConfig::default().with_target(target));
-        let result = resolver.load_and_resolve_schema(repo, DefaultSchemaVisitor);
-
-        match result {
-            WResult::OkWithNFEs(r, nfes) => {
-                let failing_res =
-                    WResult::OkWithNFEs((), nfes.clone()).into_result_failing_non_fatal();
-                assert!(
-                    failing_res.is_err(),
-                    "Target {target:?} should fail under --future due to DeprecatedSignalRefGroup"
-                );
-                (into_v2(&r), nfes)
-            }
-            WResult::Ok(r) => (into_v2(&r), Vec::new()),
-            WResult::FatalErr(e) => panic!("Target {target:?} failed unexpectedly: {e}"),
-        }
-    };
-
-    let (legacy_v2, legacy_nfes) = run_resolver(ResolutionTarget::V1);
-    let (native_v2, native_nfes) = run_resolver(ResolutionTarget::V2);
-
-    assert_v2_schema_eq(&native_v2, &legacy_v2);
-
-    let assert_has_warning = |nfes: &[Error], engine: &str| {
-        let found = nfes.iter().any(|e| match e {
-            Error::DeprecatedSignalRefGroup {
-                used_in,
-                ref_group,
-                signal_type,
-                ..
-            } => {
-                used_in == "event.gen_ai.client.inference.operation.details"
-                    && ref_group == "span.gen_ai.client.inference"
-                    && signal_type == "span"
-            }
-            _ => false,
-        });
+        let err = match resolver.load_and_resolve_schema(repo, DefaultSchemaVisitor) {
+            WResult::FatalErr(e) => e,
+            _ => panic!("Target {target:?} should fail when ref_group references a signal"),
+        };
         assert!(
-            found,
-            "Engine {engine} missing expected DeprecatedSignalRefGroup warning, got: {nfes:?}"
+            matches!(
+                unwrap_compound_error(&err),
+                Error::SignalRefGroup { used_in, ref_group, signal_type, .. }
+                    if used_in == "event.gen_ai.client.inference.operation.details"
+                        && ref_group == "span.gen_ai.client.inference"
+                        && signal_type == "span"
+            ),
+            "Target {target:?} expected SignalRefGroup, got: {err:?}"
         );
-    };
+    }
+}
 
-    assert_has_warning(&legacy_nfes, "Legacy");
-    assert_has_warning(&native_nfes, "Native");
+#[test]
+fn test_parity_signal_ref_group_in_refinement_and_group_is_fatal() {
+    let base = r#"file_format: definition/2
+attributes:
+  - key: a.one
+    type: string
+    brief: one
+    stability: stable
+spans:
+  - type: s
+    kind: client
+    brief: s
+    stability: stable
+    name:
+      note: s
+    attributes:
+      - ref: a.one
+metrics:
+  - name: m
+    brief: m
+    stability: stable
+    instrument: counter
+    unit: "1"
+    attributes:
+      - ref: a.one
+"#;
+    let cases = [
+        (
+            "metric_refinements:\n  - id: m.refined\n    ref: m\n    attributes:\n      - ref_group: span.s\n",
+            "span.s",
+            "span",
+        ),
+        (
+            "attribute_groups:\n  - id: g\n    visibility: internal\n    attributes:\n      - ref_group: metric.m\n",
+            "metric.m",
+            "metric",
+        ),
+    ];
+
+    for (tail, expected_ref_group, expected_signal_type) in cases {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let reg_dir = dir.path().join("registry");
+        std::fs::create_dir_all(&reg_dir).expect("create_dir");
+        std::fs::write(reg_dir.join("schema.yaml"), format!("{base}{tail}")).expect("write schema");
+        let location = VirtualDirectoryPath::LocalFolder {
+            path: reg_dir.display().to_string(),
+        };
+
+        for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
+            let mut repo_nfes = Vec::new();
+            let repo = RegistryRepo::try_new(None, &location, &mut repo_nfes).expect("repo");
+            let mut resolver =
+                WeaverResolver::new(WeaverResolverConfig::default().with_target(target));
+            let err = match resolver.load_and_resolve_schema(repo, DefaultSchemaVisitor) {
+                WResult::FatalErr(e) => e,
+                _ => panic!("Target {target:?} should fail for `{expected_ref_group}`"),
+            };
+            assert!(
+                matches!(
+                    unwrap_compound_error(&err),
+                    Error::SignalRefGroup { ref_group, signal_type, .. }
+                        if ref_group == expected_ref_group && signal_type == expected_signal_type
+                ),
+                "Target {target:?} expected SignalRefGroup for `{expected_ref_group}`, got: {err:?}"
+            );
+        }
+    }
 }
 
 #[test]

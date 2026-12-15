@@ -143,7 +143,7 @@ pub(crate) fn resolve_registry_with_dependencies<C: SchemaCacheLookup>(
         return WResult::FatalErr(e);
     }
 
-    if let Err(e) = resolve_extends_references(&mut ureg, cache_lookup, &mut errors) {
+    if let Err(e) = resolve_extends_references(&mut ureg, cache_lookup) {
         return WResult::FatalErr(e);
     }
 
@@ -766,12 +766,10 @@ fn collect_included_group_attrs<'a>(
     group: &UnresolvedGroup,
     group_index: &'a HashMap<String, GroupSummary>,
     errors: &mut Vec<Error>,
-    warnings: &mut Vec<Error>,
 ) -> Option<Vec<(String, &'a [UnresolvedAttribute])>> {
     let mut seen_attr_ids = HashSet::new();
     let mut included = Vec::new();
     let mut all_resolved = true;
-    let mut pending_warnings = Vec::new();
 
     for include_group in group.include_groups.iter() {
         let Some(summary) = group_index.get(include_group) else {
@@ -795,12 +793,14 @@ fn collect_included_group_attrs<'a>(
                 GroupType::Event => "event",
                 _ => "signal",
             };
-            pending_warnings.push(Error::DeprecatedSignalRefGroup {
+            errors.push(Error::SignalRefGroup {
                 used_in: group.group.id.clone(),
                 ref_group: include_group.clone(),
                 signal_type: signal_type.to_owned(),
                 provenance: group.provenance.clone().map(Box::new),
             });
+            all_resolved = false;
+            continue;
         }
         for attr in &summary.attributes {
             if !seen_attr_ids.insert(attr.spec.id()) {
@@ -815,7 +815,6 @@ fn collect_included_group_attrs<'a>(
     }
 
     if all_resolved {
-        warnings.extend(pending_warnings);
         Some(included)
     } else {
         None
@@ -934,7 +933,6 @@ fn inherit_v2_refinement_fields(
 fn resolve_extends_references<C: SchemaCacheLookup>(
     ureg: &mut UnresolvedRegistry,
     cache_lookup: &C,
-    warnings: &mut Vec<Error>,
 ) -> Result<(), Error> {
     let mut fatal_errors: Vec<Error> = vec![];
     let defined_roles = AttributeRoles::new(&ureg.groups, &ureg.dependencies);
@@ -982,15 +980,11 @@ fn resolve_extends_references<C: SchemaCacheLookup>(
             }
 
             // Attribute priority, low to high: parent (`extends`), included (`ref_group`), own (`ref`)
-            let included = match collect_included_group_attrs(
-                unresolved_group,
-                &group_index,
-                &mut errors,
-                warnings,
-            ) {
-                Some(included) => included,
-                None => continue,
-            };
+            let included =
+                match collect_included_group_attrs(unresolved_group, &group_index, &mut errors) {
+                    Some(included) => included,
+                    None => continue,
+                };
             let mut parent = match unresolved_group.group.extends.clone() {
                 Some(parent_ref) => match resolve_refinement_parent(
                     unresolved_group,

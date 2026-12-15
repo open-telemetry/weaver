@@ -126,7 +126,7 @@ impl ExpandedGroups {
         self.groups.get(key).map_or(&[], |eg| &eg.items)
     }
 
-    /// Resolves a `ref_group` identifier, preferring an `attribute_group` over a deprecated `<kind>.<id>` signal.
+    /// Resolves a `ref_group` identifier, preferring an `attribute_group` over a `<kind>.<id>` signal (signals are later rejected with `SignalRefGroup`).
     #[must_use]
     pub fn resolve_ref_group(&self, ref_id: &SignalId) -> Option<&ExpandedGroup> {
         ExpandKey::ref_group_candidates(ref_id)
@@ -322,7 +322,7 @@ fn dep_group_to_expanded(dep_ag: DepImportedAttributeGroup, ref_id: &SignalId) -
     }
 }
 
-/// Merges an already-expanded `ref_group` into `items_map`, checking deprecation, exclusion taint,
+/// Merges an already-expanded `ref_group` into `items_map`, rejecting signal targets, exclusion taint,
 /// and duplicate attributes across sibling or diamond `ref_group` inclusions.
 #[allow(clippy::too_many_arguments)]
 fn merge_included_group(
@@ -335,10 +335,9 @@ fn merge_included_group(
     is_span_consumer: bool,
     provenance: Option<&SemconvProvenance>,
     items_map: &mut BTreeMap<String, GroupAttributeItem>,
-    warnings: &mut Vec<Error>,
 ) -> Result<(), Error> {
     if let Some(sig_type) = included.signal_type {
-        warnings.push(Error::DeprecatedSignalRefGroup {
+        return Err(Error::SignalRefGroup {
             used_in: consumer_id.to_owned(),
             ref_group: ref_id.to_string(),
             signal_type: sig_type.to_owned(),
@@ -392,17 +391,11 @@ struct GroupExpander<'a, C: SchemaCacheLookup> {
     expanded: BTreeMap<ExpandKey, ExpandedGroup>,
     visiting_set: HashSet<ExpandKey>,
     visiting_stack: Vec<ExpandKey>,
-    warnings: &'a mut Vec<Error>,
 }
 
 impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
     /// Creates a new expander over `index` and its dependencies.
-    fn new(
-        index: &'a Index,
-        deps: &'a V2Dependencies,
-        cache_lookup: &'a C,
-        warnings: &'a mut Vec<Error>,
-    ) -> Self {
+    fn new(index: &'a Index, deps: &'a V2Dependencies, cache_lookup: &'a C) -> Self {
         Self {
             index,
             deps,
@@ -410,7 +403,6 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
             expanded: BTreeMap::new(),
             visiting_set: HashSet::new(),
             visiting_stack: Vec::new(),
-            warnings,
         }
     }
 
@@ -586,7 +578,6 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
                     E::IS_SPAN_CONSUMER,
                     Some(provenance),
                     items_map,
-                    self.warnings,
                 )?;
             }
         }
@@ -605,9 +596,8 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
 pub(crate) fn expand<'a, C: SchemaCacheLookup>(
     index: &Index,
     catalog: &mut Catalog<'a, C>,
-    warnings: &mut Vec<Error>,
 ) -> Result<ExpandedGroups, Error> {
-    let mut expander = GroupExpander::new(index, catalog.deps(), catalog.cache_lookup(), warnings);
+    let mut expander = GroupExpander::new(index, catalog.deps(), catalog.cache_lookup());
 
     for id in index.attribute_groups().keys() {
         expander.expand_target(&ExpandKey::Group(id.clone()))?;
@@ -690,7 +680,6 @@ pub(crate) fn collect_refinement_group_items<C: SchemaCacheLookup>(
     is_consumer_excluded: bool,
     is_span_consumer: bool,
     provenance: Option<&SemconvProvenance>,
-    warnings: &mut Vec<Error>,
 ) -> Result<BTreeMap<String, GroupAttributeItem>, Error> {
     let mut items_map: BTreeMap<String, GroupAttributeItem> = BTreeMap::new();
     for group_id in ref_groups {
@@ -718,7 +707,6 @@ pub(crate) fn collect_refinement_group_items<C: SchemaCacheLookup>(
             is_span_consumer,
             provenance,
             &mut items_map,
-            warnings,
         )?;
     }
     Ok(items_map)
@@ -752,8 +740,7 @@ mod tests {
             &crate::graph::chosen_versions::NullSchemaCacheLookup,
         );
         catalog.define_local(&index).unwrap();
-        let mut warnings = Vec::new();
-        expand(&index, &mut catalog, &mut warnings)
+        expand(&index, &mut catalog)
     }
 
     #[test]
