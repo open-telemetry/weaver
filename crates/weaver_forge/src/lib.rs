@@ -1134,6 +1134,7 @@ mod tests {
             },
             dependencies: BTreeMap::new(),
             dependency_graph: BTreeMap::new(),
+            manifest: None,
         };
 
         (engine, registry)
@@ -1702,6 +1703,7 @@ mod tests {
                 ],
             },
             refinements: empty_refinements(),
+            manifest: None,
         };
 
         ForgeResolvedRegistry {
@@ -1753,6 +1755,7 @@ mod tests {
             refinements: empty_refinements(),
             dependencies: BTreeMap::from([(dependency_url, dependency)]),
             dependency_graph: BTreeMap::new(),
+            manifest: None,
         }
     }
 

@@ -28,6 +28,7 @@ use weaver_resolved_schema::v2::{
 };
 use weaver_resolver::{Error as ResolverError, SchemaResolver, WeaverResolvedSchema};
 use weaver_semconv::schema_url::SchemaUrl;
+use weaver_semconv::v2::manifest::RegistryManifest;
 
 /// A resolved semantic convention registry used in the context of the template and policy
 /// engines.
@@ -53,6 +54,9 @@ pub struct ForgeResolvedRegistry {
     /// with no entry has unknown dependencies, not none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub dependency_graph: BTreeMap<SchemaUrl, Vec<DependencyEdge>>,
+    /// The manifest of this registry, if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest: Option<RegistryManifest>,
 }
 
 /// A directed edge in [`ForgeResolvedRegistry::dependency_graph`].
@@ -118,6 +122,9 @@ pub struct ForgeDependency {
     pub registry: Registry,
     /// The set of refinements defined in this registry.
     pub refinements: Refinements,
+    /// The manifest of this dependency, if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest: Option<RegistryManifest>,
 }
 
 /// Finds the entity matching `name` across `registry.entities` and `refinements.entities`,
@@ -426,11 +433,13 @@ impl ForgeResolvedRegistry {
                 Ok(parts) => parts,
                 Err(e) => return WResult::FatalErr(e),
             };
+            let dep_manifest = resolver.manifest(&dep_url).cloned();
             let _ = dependencies.insert(
                 dep_url,
                 ForgeDependency {
                     registry: dep_registry,
                     refinements: dep_refinements,
+                    manifest: dep_manifest,
                 },
             );
         }
@@ -455,12 +464,14 @@ impl ForgeResolvedRegistry {
             })
             .collect();
 
+        let manifest = resolver.manifest(&schema_url).cloned();
         let forge_registry = Self {
             schema_url,
             registry,
             refinements,
             dependencies,
             dependency_graph,
+            manifest,
         };
 
         WResult::with_non_fatal_errors(forge_registry, non_fatal_errors)
@@ -2115,6 +2126,34 @@ pub(crate) mod tests {
         assert_eq!(edges(&forge, LEAF), Some(vec![]));
     }
 
+    #[test]
+    fn manifests_are_exposed_on_root_and_dependencies() {
+        let mut resolver =
+            weaver_resolver::WeaverResolver::new(weaver_resolver::WeaverResolverConfig::default());
+        let forge = dependency_tree_forge(&mut resolver, "data/dependency_tree/root");
+
+        let root_manifest = forge.manifest.as_ref().expect("root manifest");
+        assert_eq!(root_manifest.schema_url().as_str(), ROOT);
+
+        for dep_url_str in [MIDDLE, SUB, LEAF] {
+            let dep_url: SchemaUrl = dep_url_str.try_into().unwrap();
+            let dep = forge.dependencies.get(&dep_url).expect("dependency");
+            let dep_manifest = dep.manifest.as_ref().expect("dependency manifest");
+            assert_eq!(dep_manifest.schema_url().as_str(), dep_url_str);
+        }
+
+        let json = serde_json::to_value(&forge).expect("serialize ForgeResolvedRegistry");
+        assert_eq!(json["manifest"]["schema_url"], ROOT);
+        assert_eq!(
+            json["manifest"]["description"],
+            "Depends on middle only. Leaf must not appear as a dependency of root."
+        );
+        assert_eq!(
+            json["dependencies"][MIDDLE]["manifest"]["description"],
+            "Depends on sub, and is depended on by root."
+        );
+    }
+
     /// `leaf` sits at the bottom of a diamond, under both `sub` and `branch`.
     #[test]
     fn a_registry_reached_by_two_paths_is_materialized_once() {
@@ -2495,6 +2534,7 @@ pub(crate) mod tests {
             },
             dependencies: BTreeMap::new(),
             dependency_graph: BTreeMap::new(),
+            manifest: None,
         };
 
         let json_val = serde_json::to_value(&empty_forge).expect("serialization should succeed");
@@ -2717,6 +2757,7 @@ pub(crate) mod tests {
         ForgeDependency {
             registry,
             refinements,
+            manifest: None,
         }
     }
 
@@ -2748,6 +2789,7 @@ pub(crate) mod tests {
                     vec![DependencyEdge::new(base_url.clone())],
                 ),
             ]),
+            manifest: None,
         };
         (middle_url, base_url, main)
     }
@@ -2997,6 +3039,7 @@ pub(crate) mod tests {
                     vec![DependencyEdge::new(absent_transitive_url.clone())],
                 ),
             ]),
+            manifest: None,
         };
 
         let entity_ref = EntityRef {

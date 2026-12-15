@@ -1835,6 +1835,7 @@ signal = "myapp.checkout"
             ForgeDependency {
                 registry: registry.registry,
                 refinements: registry.refinements,
+                manifest: None,
             }
         }
 
