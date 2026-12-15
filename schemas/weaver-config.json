@@ -870,7 +870,7 @@
           "minimum": 0
         },
         "max_message_size": {
-          "description": "Maximum OTLP message size for gRPC (decoding/encoding) and HTTP (request body).\nAccepts integer bytes, byte-size strings (e.g. `\"4MiB\"`, `\"16MiB\"`), or\n`\"unlimited\"` / `\"none\"` / `0` to disable.\n\nWarning: disabling this limit allows any reachable client to send arbitrarily large\nmessages into memory, especially when bound to non-loopback addresses (e.g. `0.0.0.0`).",
+          "description": "Maximum OTLP message size for gRPC (decoding/encoding) and HTTP (request body),\ndefaulting to `4MiB`. Accepts integer bytes, byte-size strings (e.g. `\"4MiB\"`,\n`\"16MiB\"`), or `\"unlimited\"` / `\"none\"` / `0` to disable.\n\nConfigured via `[infer.otlp].max_message_size` in `.weaver.toml`.\nWarning: disabling this limit allows any reachable client to send arbitrarily large\nmessages into memory, especially when bound to non-loopback addresses (e.g. `0.0.0.0`).",
           "$ref": "#/$defs/ByteSizeLimit",
           "default": 4194304
         }
@@ -975,7 +975,7 @@
           "minimum": 0
         },
         "max_message_size": {
-          "description": "Maximum OTLP message size for gRPC (decoding/encoding) and HTTP (request body).\nAccepts integer bytes, byte-size strings (e.g. `\"4MiB\"`, `\"16MiB\"`), or\n`\"unlimited\"` / `\"none\"` / `0` to disable.\n\nWarning: disabling this limit allows any reachable client to send arbitrarily large\nmessages into memory, especially when bound to non-loopback addresses (e.g. `0.0.0.0`).",
+          "description": "Maximum OTLP message size for gRPC (decoding/encoding) and HTTP (request body),\ndefaulting to `4MiB`. Accepts integer bytes, byte-size strings (e.g. `\"4MiB\"`,\n`\"16MiB\"`), or `\"unlimited\"` / `\"none\"` / `0` to disable.\n\nConfigured via `[live-check.otlp].max_message_size` in `.weaver.toml`.\nWarning: disabling this limit allows any reachable client to send arbitrarily large\nmessages into memory, especially when bound to non-loopback addresses (e.g. `0.0.0.0`).",
           "$ref": "#/$defs/ByteSizeLimit",
           "default": 4194304
         }

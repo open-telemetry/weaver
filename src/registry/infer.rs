@@ -24,7 +24,7 @@ use crate::registry::load_config;
 use crate::{DiagnosticArgs, ExitDirectives};
 use weaver_common::diagnostic::DiagnosticMessages;
 use weaver_common::log_success;
-use weaver_common::vdir::{ByteSizeLimit, VirtualDirectoryLoader};
+use weaver_common::vdir::VirtualDirectoryLoader;
 use weaver_config::{WeaverCommand, WeaverConfig};
 use weaver_macros::weaver_command;
 
@@ -32,6 +32,7 @@ use weaver_macros::weaver_command;
 #[weaver_command(
     section = "infer",
     config_type = "::weaver_config::InferConfig",
+    extra_config_only = "otlp_max_message_size",
     no_policy
 )]
 #[derive(Debug, Args, WeaverCommand)]
@@ -70,16 +71,6 @@ pub struct RegistryInferArgs {
     #[arg(long)]
     #[config(path = "otlp.inactivity_timeout")]
     inactivity_timeout: Option<u64>,
-
-    /// Maximum OTLP message size for gRPC (decoding/encoding) and HTTP (request body).
-    /// Accepts integer bytes, unit suffixes (e.g. `4MiB`, `16MiB`), or
-    /// `unlimited` / `none` / `0` to disable.
-    ///
-    /// Warning: disabling this limit lets any reachable client send arbitrarily large
-    /// messages into memory, especially when bound to non-loopback addresses (e.g. `0.0.0.0`).
-    #[arg(long, value_name = "SIZE")]
-    #[config(path = "otlp.max_message_size", default = "4MiB")]
-    otlp_max_message_size: Option<ByteSizeLimit>,
 }
 
 /// Accumulates resource attributes from an OTLP Resource into the accumulator.
@@ -311,26 +302,56 @@ mod tests {
     }
 
     #[test]
-    fn cli_otlp_max_message_size_overrides_config() {
+    fn config_otlp_max_message_size_loads_from_weaver_toml() {
         use clap::Parser;
-        use weaver_config::CliOverrides;
+        use weaver_config::live_check::DEFAULT_MAX_OTLP_MESSAGE_BYTES;
 
-        let cli = crate::Cli::try_parse_from([
+        assert!(crate::Cli::try_parse_from([
             "weaver",
             "registry",
             "infer",
             "--otlp-max-message-size",
-            "unlimited",
+            "8MiB",
         ])
-        .expect("parse unlimited");
+        .is_err());
+
+        let cli =
+            crate::Cli::try_parse_from(["weaver", "registry", "infer"]).expect("parse bare infer");
         let Some(crate::Commands::Registry(reg)) = cli.command else {
             panic!("expected registry command");
         };
         let crate::registry::RegistrySubCommand::Infer(args) = reg.command else {
             panic!("expected infer args");
         };
-        let mut cfg = weaver_config::InferConfig::default();
-        args.apply_overrides(&mut cfg);
-        assert_eq!(cfg.otlp.max_message_size.as_bytes(), None);
+
+        let default_cmd = crate::registry::load_config(&args, None).expect("load default config");
+        assert_eq!(
+            default_cmd.config.otlp.max_message_size.as_bytes(),
+            Some(DEFAULT_MAX_OTLP_MESSAGE_BYTES)
+        );
+
+        let temp_cfg = tempfile::NamedTempFile::new().expect("temp config file");
+        std::fs::write(
+            temp_cfg.path(),
+            "[infer.otlp]\nmax_message_size = \"8MiB\"\n",
+        )
+        .expect("write custom config");
+        let custom_wc = weaver_config::load(temp_cfg.path()).expect("load custom config");
+        let custom_cmd =
+            crate::registry::load_config(&args, Some(&custom_wc)).expect("load custom effective");
+        assert_eq!(
+            custom_cmd.config.otlp.max_message_size.as_bytes(),
+            Some(8 * 1024 * 1024)
+        );
+
+        std::fs::write(
+            temp_cfg.path(),
+            "[infer.otlp]\nmax_message_size = \"unlimited\"\n",
+        )
+        .expect("write unlimited config");
+        let unlimited_wc = weaver_config::load(temp_cfg.path()).expect("load unlimited config");
+        let unlimited_cmd = crate::registry::load_config(&args, Some(&unlimited_wc))
+            .expect("load unlimited effective");
+        assert_eq!(unlimited_cmd.config.otlp.max_message_size.as_bytes(), None);
     }
 }

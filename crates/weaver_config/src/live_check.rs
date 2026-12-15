@@ -213,10 +213,11 @@ pub struct LiveCheckOtlpConfig {
     pub admin_port: u16,
     /// Max inactivity time in seconds before stopping the listener.
     pub inactivity_timeout: u64,
-    /// Maximum OTLP message size for gRPC (decoding/encoding) and HTTP (request body).
-    /// Accepts integer bytes, byte-size strings (e.g. `"4MiB"`, `"16MiB"`), or
-    /// `"unlimited"` / `"none"` / `0` to disable.
+    /// Maximum OTLP message size for gRPC (decoding/encoding) and HTTP (request body),
+    /// defaulting to `4MiB`. Accepts integer bytes, byte-size strings (e.g. `"4MiB"`,
+    /// `"16MiB"`), or `"unlimited"` / `"none"` / `0` to disable.
     ///
+    /// Configured via `[live-check.otlp].max_message_size` in `.weaver.toml`.
     /// Warning: disabling this limit allows any reachable client to send arbitrarily large
     /// messages into memory, especially when bound to non-loopback addresses (e.g. `0.0.0.0`).
     pub max_message_size: ByteSizeLimit,

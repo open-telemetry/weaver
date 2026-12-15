@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use log::info;
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
-use weaver_common::vdir::{ByteSizeLimit, VirtualDirectoryLoader, VirtualDirectoryPath};
+use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_common::{log_info, log_success, log_warn};
 use weaver_config::{FailOnLevel, WeaverConfig};
 use weaver_emit::DEFAULT_OTLP_ENDPOINT;
@@ -88,7 +88,7 @@ impl From<String> for InputFormat {
 #[weaver_command(
     section = "live-check",
     config_type = "::weaver_config::LiveCheckConfig",
-    extra_config_only = "finding_filters,finding_level_overrides,matchers,coverage_include,coverage_exclude"
+    extra_config_only = "finding_filters,finding_level_overrides,matchers,coverage_include,coverage_exclude,otlp_max_message_size"
 )]
 #[derive(Debug, Args, WeaverCommand)]
 pub struct RegistryLiveCheckArgs {
@@ -215,16 +215,6 @@ pub struct RegistryLiveCheckArgs {
     #[clap(long)]
     #[config(path = "otlp.inactivity_timeout")]
     inactivity_timeout: Option<u64>,
-
-    /// Maximum OTLP message size for gRPC (decoding/encoding) and HTTP (request body).
-    /// Accepts integer bytes, unit suffixes (e.g. `4MiB`, `16MiB`), or
-    /// `unlimited` / `none` / `0` to disable.
-    ///
-    /// Warning: disabling this limit lets any reachable client send arbitrarily large
-    /// messages into memory, especially when bound to non-loopback addresses (e.g. `0.0.0.0`).
-    #[clap(long, value_name = "SIZE")]
-    #[config(path = "otlp.max_message_size", default = "4MiB")]
-    otlp_max_message_size: Option<ByteSizeLimit>,
 
     /// Advice policies file, directory or virtual directory. Set this to override the default policies; `builtin://otel.rego` adds them back. Can be specified multiple times.
     #[arg(long)]
@@ -694,44 +684,57 @@ mod tests {
     }
 
     #[test]
-    fn cli_otlp_max_message_size_overrides_config() {
+    fn config_otlp_max_message_size_loads_from_weaver_toml() {
         use clap::Parser;
-        use weaver_config::CliOverrides;
+        use weaver_config::live_check::DEFAULT_MAX_OTLP_MESSAGE_BYTES;
 
-        let cli = crate::Cli::try_parse_from([
-            "weaver",
-            "registry",
-            "live-check",
-            "--otlp-max-message-size",
-            "unlimited",
-        ])
-        .expect("parse unlimited");
-        let Some(crate::Commands::Registry(reg)) = cli.command else {
-            panic!("expected registry command");
-        };
-        let crate::registry::RegistrySubCommand::LiveCheck(args) = reg.command else {
-            panic!("expected live-check args");
-        };
-        let mut cfg = weaver_config::LiveCheckConfig::default();
-        args.apply_overrides(&mut cfg);
-        assert_eq!(cfg.otlp.max_message_size.as_bytes(), None);
-
-        let cli_custom = crate::Cli::try_parse_from([
+        assert!(crate::Cli::try_parse_from([
             "weaver",
             "registry",
             "live-check",
             "--otlp-max-message-size",
             "16MiB",
         ])
-        .expect("parse custom");
-        let Some(crate::Commands::Registry(reg_custom)) = cli_custom.command else {
+        .is_err());
+
+        let cli = crate::Cli::try_parse_from(["weaver", "registry", "live-check"])
+            .expect("parse bare live-check");
+        let Some(crate::Commands::Registry(reg)) = cli.command else {
             panic!("expected registry command");
         };
-        let crate::registry::RegistrySubCommand::LiveCheck(args_custom) = reg_custom.command else {
+        let crate::registry::RegistrySubCommand::LiveCheck(args) = reg.command else {
             panic!("expected live-check args");
         };
-        args_custom.apply_overrides(&mut cfg);
-        assert_eq!(cfg.otlp.max_message_size.as_bytes(), Some(16 * 1024 * 1024));
+
+        let default_cmd = crate::registry::load_config(&args, None).expect("load default config");
+        assert_eq!(
+            default_cmd.config.otlp.max_message_size.as_bytes(),
+            Some(DEFAULT_MAX_OTLP_MESSAGE_BYTES)
+        );
+
+        let temp_cfg = tempfile::NamedTempFile::new().expect("temp config file");
+        std::fs::write(
+            temp_cfg.path(),
+            "[live-check.otlp]\nmax_message_size = \"16MiB\"\n",
+        )
+        .expect("write custom config");
+        let custom_wc = weaver_config::load(temp_cfg.path()).expect("load custom config");
+        let custom_cmd =
+            crate::registry::load_config(&args, Some(&custom_wc)).expect("load custom effective");
+        assert_eq!(
+            custom_cmd.config.otlp.max_message_size.as_bytes(),
+            Some(16 * 1024 * 1024)
+        );
+
+        std::fs::write(
+            temp_cfg.path(),
+            "[live-check.otlp]\nmax_message_size = \"unlimited\"\n",
+        )
+        .expect("write unlimited config");
+        let unlimited_wc = weaver_config::load(temp_cfg.path()).expect("load unlimited config");
+        let unlimited_cmd = crate::registry::load_config(&args, Some(&unlimited_wc))
+            .expect("load unlimited effective");
+        assert_eq!(unlimited_cmd.config.otlp.max_message_size.as_bytes(), None);
     }
 
     #[test]

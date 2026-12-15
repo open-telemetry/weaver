@@ -44,10 +44,11 @@ pub struct InferOtlpConfig {
     pub admin_port: u16,
     /// Seconds of inactivity before auto-stop (0 = never).
     pub inactivity_timeout: u64,
-    /// Maximum OTLP message size for gRPC (decoding/encoding) and HTTP (request body).
-    /// Accepts integer bytes, byte-size strings (e.g. `"4MiB"`, `"16MiB"`), or
-    /// `"unlimited"` / `"none"` / `0` to disable.
+    /// Maximum OTLP message size for gRPC (decoding/encoding) and HTTP (request body),
+    /// defaulting to `4MiB`. Accepts integer bytes, byte-size strings (e.g. `"4MiB"`,
+    /// `"16MiB"`), or `"unlimited"` / `"none"` / `0` to disable.
     ///
+    /// Configured via `[infer.otlp].max_message_size` in `.weaver.toml`.
     /// Warning: disabling this limit allows any reachable client to send arbitrarily large
     /// messages into memory, especially when bound to non-loopback addresses (e.g. `0.0.0.0`).
     pub max_message_size: ByteSizeLimit,
