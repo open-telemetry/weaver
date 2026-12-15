@@ -86,9 +86,9 @@ pub(crate) enum ExpandKey {
 impl ExpandKey {
     /// Returns candidate keys for a `ref_group` identifier, preferring an `attribute_group` over a
     /// deprecated `<kind>.<id>` signal reference.
-    fn ref_group_candidates(ref_id: &SignalId) -> [Option<Self>; 2] {
+    fn signal_ref_key(ref_id: &SignalId) -> Option<Self> {
         let id_str: &str = ref_id.as_ref();
-        let signal_key = if let Some(type_id) = id_str.strip_prefix("span.") {
+        if let Some(type_id) = id_str.strip_prefix("span.") {
             Some(Self::Span(SignalId::from(type_id)))
         } else if let Some(name) = id_str.strip_prefix("metric.") {
             Some(Self::Metric(SignalId::from(name)))
@@ -96,8 +96,7 @@ impl ExpandKey {
             id_str
                 .strip_prefix("event.")
                 .map(|name| Self::Event(SignalId::from(name)))
-        };
-        [Some(Self::Group(ref_id.clone())), signal_key]
+        }
     }
 }
 
@@ -126,13 +125,16 @@ impl ExpandedGroups {
         self.groups.get(key).map_or(&[], |eg| &eg.items)
     }
 
-    /// Resolves a `ref_group` identifier, preferring an `attribute_group` over a `<kind>.<id>` signal (signals are later rejected with `SignalRefGroup`).
+    /// Returns the expanded local attribute group `ref_id`.
     #[must_use]
-    pub fn resolve_ref_group(&self, ref_id: &SignalId) -> Option<&ExpandedGroup> {
-        ExpandKey::ref_group_candidates(ref_id)
-            .into_iter()
-            .flatten()
-            .find_map(|key| self.groups.get(&key))
+    pub fn attribute_group(&self, ref_id: &SignalId) -> Option<&ExpandedGroup> {
+        self.groups.get(&ExpandKey::Group(ref_id.clone()))
+    }
+
+    /// Returns the expanded local signal a `<kind>.<id>` `ref_group` points at.
+    #[must_use]
+    pub fn signal_for_ref_group(&self, ref_id: &SignalId) -> Option<&ExpandedGroup> {
+        ExpandKey::signal_ref_key(ref_id).and_then(|key| self.groups.get(&key))
     }
 
     /// Returns all resolved public attribute groups sorted by ID.
@@ -207,17 +209,6 @@ fn lookup_target_by_key<'a>(key: &ExpandKey, index: &'a Index) -> Option<TargetK
         ExpandKey::Metric(id) => index.metrics().get(id).map(TargetKind::Metric),
         ExpandKey::Event(id) => index.events().get(id).map(TargetKind::Event),
     }
-}
-
-/// Resolves a `ref_group` string in `index` to its typed `ExpandKey` and `TargetKind`.
-fn lookup_ref_group<'a>(
-    ref_id: &SignalId,
-    index: &'a Index,
-) -> Option<(ExpandKey, TargetKind<'a>)> {
-    ExpandKey::ref_group_candidates(ref_id)
-        .into_iter()
-        .flatten()
-        .find_map(|key| lookup_target_by_key(&key, index).map(|target| (key, target)))
 }
 
 /// Adapts authored attribute-or-group entries across span and non-span containers.
@@ -542,26 +533,32 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
     ) -> Result<(), Error> {
         for entry in raw_attributes {
             if let Some(ref_id) = entry.group_ref() {
-                let target_key = if let Some((local_key, _)) = lookup_ref_group(&ref_id, self.index)
+                // Attribute groups (local, then dependency) win over a local signal with the same id.
+                let group_key = ExpandKey::Group(ref_id.clone());
+                let target_key = if lookup_target_by_key(&group_key, self.index).is_some() {
+                    self.expand_target(&group_key)?;
+                    group_key
+                } else if self.expanded.contains_key(&group_key) {
+                    group_key
+                } else if let Some(dep_ag) = self
+                    .deps
+                    .lookup_attribute_group(ref_id.as_ref(), self.cache_lookup)?
                 {
-                    self.expand_target(&local_key)?;
-                    local_key
+                    _ = self
+                        .expanded
+                        .insert(group_key.clone(), dep_group_to_expanded(dep_ag, &ref_id));
+                    group_key
+                } else if let Some(signal_key) = ExpandKey::signal_ref_key(&ref_id)
+                    .filter(|key| lookup_target_by_key(key, self.index).is_some())
+                {
+                    self.expand_target(&signal_key)?;
+                    signal_key
                 } else {
-                    let dep_key = ExpandKey::Group(ref_id.clone());
-                    if !self.expanded.contains_key(&dep_key) {
-                        let dep_ag = self
-                            .deps
-                            .lookup_attribute_group(ref_id.as_ref(), self.cache_lookup)?
-                            .ok_or_else(|| Error::UnresolvedRefGroup {
-                                used_in: consumer_id.to_string(),
-                                ref_group: ref_id.to_string(),
-                                provenance: Some(Box::new(provenance.clone())),
-                            })?;
-                        _ = self
-                            .expanded
-                            .insert(dep_key.clone(), dep_group_to_expanded(dep_ag, &ref_id));
-                    }
-                    dep_key
+                    return Err(Error::UnresolvedRefGroup {
+                        used_in: consumer_id.to_string(),
+                        ref_group: ref_id.to_string(),
+                        provenance: Some(Box::new(provenance.clone())),
+                    });
                 };
 
                 let included = self
@@ -684,11 +681,14 @@ pub(crate) fn collect_refinement_group_items<C: SchemaCacheLookup>(
     let mut items_map: BTreeMap<String, GroupAttributeItem> = BTreeMap::new();
     for group_id in ref_groups {
         let dep_expanded;
-        let eg = if let Some(local_eg) = expanded_groups.resolve_ref_group(group_id) {
+        // Attribute groups (local, then dependency) win over a local signal with the same id.
+        let eg = if let Some(local_eg) = expanded_groups.attribute_group(group_id) {
             local_eg
         } else if let Some(dep_ag) = catalog.lookup_dep_attribute_group(group_id.as_ref())? {
             dep_expanded = dep_group_to_expanded(dep_ag, group_id);
             &dep_expanded
+        } else if let Some(local_signal) = expanded_groups.signal_for_ref_group(group_id) {
+            local_signal
         } else {
             return Err(Error::UnresolvedRefGroup {
                 used_in: consumer_id.to_owned(),

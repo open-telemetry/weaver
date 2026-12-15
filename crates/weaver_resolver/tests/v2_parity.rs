@@ -2730,6 +2730,120 @@ spans:
 }
 
 #[test]
+fn test_v2_ref_group_prefers_dependency_attribute_group_over_local_span() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let producer_dir = dir.path().join("producer");
+    let consumer_dir = dir.path().join("consumer");
+    for d in [&producer_dir, &consumer_dir] {
+        std::fs::create_dir_all(d).expect("mkdir");
+    }
+    std::fs::write(
+        producer_dir.join("manifest.yaml"),
+        "file_format: definition_manifest/2.0\nschema_url: https://example.com/producer/1.0.0\n",
+    )
+    .expect("write producer manifest");
+    std::fs::write(
+        producer_dir.join("registry.yaml"),
+        r#"file_format: definition/2
+attributes:
+  - key: dep.attr
+    type: string
+    brief: dep
+    stability: development
+attribute_groups:
+  - id: span.s
+    visibility: public
+    brief: Collides with the consumer span `s`.
+    stability: development
+    attributes:
+      - ref: dep.attr
+"#,
+    )
+    .expect("write producer registry");
+
+    let producer_path = producer_dir.to_string_lossy().replace('\\', "/");
+    std::fs::write(
+        consumer_dir.join("manifest.yaml"),
+        format!(
+            "file_format: definition_manifest/2.0\nschema_url: https://example.com/consumer/1.0.0\ndependencies:\n  - schema_url: https://example.com/producer/1.0.0\n    registry_path: {producer_path}\n"
+        ),
+    )
+    .expect("write consumer manifest");
+    std::fs::write(
+        consumer_dir.join("registry.yaml"),
+        r#"file_format: definition/2
+imports:
+  attribute_groups: [span.s]
+attributes:
+  - key: local.attr
+    type: string
+    brief: local
+    stability: development
+spans:
+  - type: s
+    kind: internal
+    name:
+      note: s
+    brief: s
+    stability: development
+    attributes:
+      - ref: local.attr
+events:
+  - name: e
+    brief: e
+    stability: development
+    attributes:
+      - ref_group: span.s
+span_refinements:
+  - id: s.refined
+    ref: s
+    attributes:
+      - ref_group: span.s
+"#,
+    )
+    .expect("write consumer registry");
+
+    let repo = RegistryRepo::try_new(
+        None,
+        &VirtualDirectoryPath::LocalFolder {
+            path: consumer_dir.display().to_string(),
+        },
+        &mut vec![],
+    )
+    .expect("consumer repo");
+    let config = WeaverResolverConfig::default().with_target(ResolutionTarget::V2);
+    let schema =
+        match WeaverResolver::new(config).load_and_resolve_schema(repo, DefaultSchemaVisitor) {
+            WResult::Ok(s) | WResult::OkWithNFEs(s, _) => into_v2(&s),
+            WResult::FatalErr(e) => panic!("consumer resolve failed: {e}"),
+        };
+    let json = serde_json::to_value(&schema).expect("serialize");
+    let catalog = json["attribute_catalog"].as_array().expect("catalog");
+    let keys = |signal: &serde_json::Value| -> Vec<&str> {
+        let mut keys: Vec<&str> = signal["attributes"]
+            .as_array()
+            .expect("attributes")
+            .iter()
+            .map(|a| {
+                catalog[a["base"].as_u64().expect("base") as usize]["key"]
+                    .as_str()
+                    .expect("key")
+            })
+            .collect();
+        keys.sort_unstable();
+        keys
+    };
+    assert_eq!(keys(&json["registry"]["events"][0]), ["dep.attr"]);
+    let refined = json["refinements"]["spans"]
+        .as_array()
+        .expect("span refinements")
+        .iter()
+        .find(|s| s["id"] == "s.refined")
+        .expect("s.refined");
+    assert_eq!(keys(refined), ["dep.attr", "local.attr"]);
+}
+
+#[test]
 fn test_parity_duplicate_inline_attribute_ref_is_fatal() {
     let dir = tempfile::tempdir().expect("tempdir");
     let reg_dir = dir.path().join("registry");
