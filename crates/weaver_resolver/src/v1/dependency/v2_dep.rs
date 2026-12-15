@@ -345,6 +345,7 @@ pub(crate) fn example_v2_schema() -> V2Schema {
                 requirement_level: None,
                 common: Default::default(),
                 provenance: Default::default(),
+                status: None,
             }],
             entities: vec![Entity {
                 r#type: "entity.c".to_owned().into(),

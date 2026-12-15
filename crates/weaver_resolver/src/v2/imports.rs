@@ -753,6 +753,7 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
                         r#type: s.r#type,
                         kind: s.kind,
                         name: s.name,
+                        status: s.status,
                         attributes: s
                             .attributes
                             .into_iter()

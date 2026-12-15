@@ -578,6 +578,7 @@ pub fn convert_v1_to_v2(
                         r#type: fix_span_group_id(&g.id),
                         kind: span_kind,
                         name: span_name,
+                        status: None,
                         entity_associations: convert_entity_associations(
                             &g.entity_associations,
                             &entity_refs,
@@ -611,6 +612,7 @@ pub fn convert_v1_to_v2(
                             r#type: span_type,
                             kind: span_kind,
                             name: span_name,
+                            status: None,
                             entity_associations: convert_entity_associations(
                                 &g.entity_associations,
                                 &entity_refs,

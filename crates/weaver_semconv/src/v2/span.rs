@@ -325,6 +325,17 @@ pub struct SpanName {
     pub note: Option<String>,
 }
 
+/// Specification of the span status.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+#[serde(rename_all = "snake_case")]
+pub struct SpanStatus {
+    /// Description of how a span status should be set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
 impl SpanName {
     /// Evaluates the span name against an attribute lookup function.
     /// Iterates through `templates` in order, returning the first match.
@@ -494,6 +505,9 @@ pub struct Span {
     pub kind: SpanKindSpec,
     /// The name pattern for the span.
     pub name: SpanName,
+    /// Guidance on how the span status should be set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<SpanStatus>,
     /// List of attributes that belong to the semantic convention.
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -530,6 +544,11 @@ pub struct SpanRefinement {
     /// base span's `name`; otherwise, the base span's `name` is inherited.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<SpanName>,
+    /// Overrides the span status guidance from the referenced base span.
+    /// If set, the `status` structure from the refinement replaces the
+    /// base span's `status`; otherwise, the base span's `status` is inherited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<SpanStatus>,
     /// Attribute and group references, overrides, or inherited attribute removals.
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -944,5 +963,37 @@ parts:
         assert!(invalid_type
             .to_string()
             .contains("a span name template string or object"));
+    }
+
+    #[test]
+    fn test_span_and_refinement_status_serde() {
+        let span_yaml = r#"
+type: mcp.client
+kind: client
+name:
+  note: MCP client span
+status:
+  note: Set ERROR when JSONRPCError is returned.
+brief: MCP client span.
+stability: development
+"#;
+        let span: Span = serde_saphyr::from_str(span_yaml).expect("parse span with status");
+        assert_eq!(
+            span.status.as_ref().and_then(|s| s.note.as_deref()),
+            Some("Set ERROR when JSONRPCError is returned.")
+        );
+
+        let refinement_yaml = r#"
+id: mcp.client.custom
+ref: mcp.client
+status:
+  note: Custom status guidance.
+"#;
+        let refinement: SpanRefinement =
+            serde_saphyr::from_str(refinement_yaml).expect("parse span refinement with status");
+        assert_eq!(
+            refinement.status.as_ref().and_then(|s| s.note.as_deref()),
+            Some("Custom status guidance.")
+        );
     }
 }
