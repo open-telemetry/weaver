@@ -2565,7 +2565,7 @@ events:
     brief: Details of client inference operation.
     stability: stable
     attributes:
-      - ref_group: span.gen_ai.client.inference
+      - ref_group: gen_ai.client.inference
       - ref: event.detail
 "#;
     std::fs::write(reg_dir.join("schema.yaml"), yaml).expect("write schema");
@@ -2582,16 +2582,18 @@ events:
             WResult::FatalErr(e) => e,
             _ => panic!("Target {target:?} should fail when ref_group references a signal"),
         };
-        assert!(
-            matches!(
-                unwrap_compound_error(&err),
-                Error::SignalRefGroup { used_in, ref_group, signal_type, .. }
-                    if used_in == "event.gen_ai.client.inference.operation.details"
-                        && ref_group == "span.gen_ai.client.inference"
-                        && signal_type == "span"
-            ),
-            "Target {target:?} expected SignalRefGroup, got: {err:?}"
-        );
+        if target == ResolutionTarget::V2 {
+            assert!(
+                matches!(
+                    unwrap_compound_error(&err),
+                    Error::SignalRefGroup { used_in, ref_group, signal_type, .. }
+                        if used_in == "event.gen_ai.client.inference.operation.details"
+                            && ref_group == "gen_ai.client.inference"
+                            && signal_type == "span"
+                ),
+                "expected SignalRefGroup, got: {err:?}"
+            );
+        }
     }
 }
 
@@ -2621,16 +2623,22 @@ metrics:
     attributes:
       - ref: a.one
 "#;
+    // Native resolution matches signals by id only, so a `<signal>.` prefix is just an unknown id.
     let cases = [
         (
-            "metric_refinements:\n  - id: m.refined\n    ref: m\n    attributes:\n      - ref_group: span.s\n",
-            "span.s",
-            "span",
+            "metric_refinements:\n  - id: m.refined\n    ref: m\n    attributes:\n      - ref_group: s\n",
+            "s",
+            Some("span"),
         ),
         (
-            "attribute_groups:\n  - id: g\n    visibility: internal\n    attributes:\n      - ref_group: metric.m\n",
-            "metric.m",
-            "metric",
+            "attribute_groups:\n  - id: g\n    visibility: internal\n    attributes:\n      - ref_group: m\n",
+            "m",
+            Some("metric"),
+        ),
+        (
+            "attribute_groups:\n  - id: g\n    visibility: internal\n    attributes:\n      - ref_group: span.s\n",
+            "span.s",
+            None,
         ),
     ];
 
@@ -2652,13 +2660,26 @@ metrics:
                 WResult::FatalErr(e) => e,
                 _ => panic!("Target {target:?} should fail for `{expected_ref_group}`"),
             };
+            if target != ResolutionTarget::V2 {
+                continue;
+            }
+            let matched = match (unwrap_compound_error(&err), expected_signal_type) {
+                (
+                    Error::SignalRefGroup {
+                        ref_group,
+                        signal_type,
+                        ..
+                    },
+                    Some(expected),
+                ) => ref_group == expected_ref_group && signal_type == expected,
+                (Error::UnresolvedRefGroup { ref_group, .. }, None) => {
+                    ref_group == expected_ref_group
+                }
+                _ => false,
+            };
             assert!(
-                matches!(
-                    unwrap_compound_error(&err),
-                    Error::SignalRefGroup { ref_group, signal_type, .. }
-                        if ref_group == expected_ref_group && signal_type == expected_signal_type
-                ),
-                "Target {target:?} expected SignalRefGroup for `{expected_ref_group}`, got: {err:?}"
+                matched,
+                "unexpected error for `{expected_ref_group}`: {err:?}"
             );
         }
     }
@@ -2751,7 +2772,7 @@ attributes:
     brief: dep
     stability: development
 attribute_groups:
-  - id: span.s
+  - id: s
     visibility: public
     brief: Collides with the consumer span `s`.
     stability: development
@@ -2773,7 +2794,7 @@ attribute_groups:
         consumer_dir.join("registry.yaml"),
         r#"file_format: definition/2
 imports:
-  attribute_groups: [span.s]
+  attribute_groups: [s]
 attributes:
   - key: local.attr
     type: string
@@ -2793,12 +2814,12 @@ events:
     brief: e
     stability: development
     attributes:
-      - ref_group: span.s
+      - ref_group: s
 span_refinements:
   - id: s.refined
     ref: s
     attributes:
-      - ref_group: span.s
+      - ref_group: s
 "#,
     )
     .expect("write consumer registry");

@@ -84,19 +84,13 @@ pub(crate) enum ExpandKey {
 }
 
 impl ExpandKey {
-    /// Returns candidate keys for a `ref_group` identifier, preferring an `attribute_group` over a
-    /// deprecated `<kind>.<id>` signal reference.
-    fn signal_ref_key(ref_id: &SignalId) -> Option<Self> {
-        let id_str: &str = ref_id.as_ref();
-        if let Some(type_id) = id_str.strip_prefix("span.") {
-            Some(Self::Span(SignalId::from(type_id)))
-        } else if let Some(name) = id_str.strip_prefix("metric.") {
-            Some(Self::Metric(SignalId::from(name)))
-        } else {
-            id_str
-                .strip_prefix("event.")
-                .map(|name| Self::Event(SignalId::from(name)))
-        }
+    /// Returns the keys of local signals (span type, metric or event name) whose id equals `id`.
+    fn signal_keys(id: &SignalId) -> [Self; 3] {
+        [
+            Self::Span(id.clone()),
+            Self::Metric(id.clone()),
+            Self::Event(id.clone()),
+        ]
     }
 }
 
@@ -131,10 +125,12 @@ impl ExpandedGroups {
         self.groups.get(&ExpandKey::Group(ref_id.clone()))
     }
 
-    /// Returns the expanded local signal a `<kind>.<id>` `ref_group` points at.
+    /// Returns the type of a local signal whose id equals `ref_id`.
     #[must_use]
-    pub fn signal_for_ref_group(&self, ref_id: &SignalId) -> Option<&ExpandedGroup> {
-        ExpandKey::signal_ref_key(ref_id).and_then(|key| self.groups.get(&key))
+    pub fn signal_type_of(&self, ref_id: &SignalId) -> Option<&'static str> {
+        ExpandKey::signal_keys(ref_id)
+            .iter()
+            .find_map(|key| self.groups.get(key).and_then(|g| g.signal_type))
     }
 
     /// Returns all resolved public attribute groups sorted by ID.
@@ -313,7 +309,31 @@ fn dep_group_to_expanded(dep_ag: DepImportedAttributeGroup, ref_id: &SignalId) -
     }
 }
 
-/// Merges an already-expanded `ref_group` into `items_map`, rejecting signal targets, exclusion taint,
+/// Builds the error for a `ref_group` that matches no attribute group, naming the local signal
+/// with the same id when there is one.
+fn ref_group_error(
+    used_in: &str,
+    ref_group: &SignalId,
+    signal_type: Option<&'static str>,
+    provenance: Option<&SemconvProvenance>,
+) -> Error {
+    let provenance = provenance.map(|p| Box::new(p.clone()));
+    match signal_type {
+        Some(signal_type) => Error::SignalRefGroup {
+            used_in: used_in.to_owned(),
+            ref_group: ref_group.to_string(),
+            signal_type: signal_type.to_owned(),
+            provenance,
+        },
+        None => Error::UnresolvedRefGroup {
+            used_in: used_in.to_owned(),
+            ref_group: ref_group.to_string(),
+            provenance,
+        },
+    }
+}
+
+/// Merges an already-expanded `ref_group` into `items_map`, checking exclusion taint
 /// and duplicate attributes across sibling or diamond `ref_group` inclusions.
 #[allow(clippy::too_many_arguments)]
 fn merge_included_group(
@@ -327,15 +347,6 @@ fn merge_included_group(
     provenance: Option<&SemconvProvenance>,
     items_map: &mut BTreeMap<String, GroupAttributeItem>,
 ) -> Result<(), Error> {
-    if let Some(sig_type) = included.signal_type {
-        return Err(Error::SignalRefGroup {
-            used_in: consumer_id.to_owned(),
-            ref_group: ref_id.to_string(),
-            signal_type: sig_type.to_owned(),
-            provenance: provenance.map(|p| Box::new(p.clone())),
-        });
-    }
-
     if let Some((ex_id, ex_type)) = included.exclusion_taint(ref_id) {
         if is_consumer_public && !is_consumer_excluded {
             return Err(Error::ExcludedFromDependencyResolution {
@@ -533,7 +544,6 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
     ) -> Result<(), Error> {
         for entry in raw_attributes {
             if let Some(ref_id) = entry.group_ref() {
-                // Attribute groups (local, then dependency) win over a local signal with the same id.
                 let group_key = ExpandKey::Group(ref_id.clone());
                 let target_key = if lookup_target_by_key(&group_key, self.index).is_some() {
                     self.expand_target(&group_key)?;
@@ -548,17 +558,17 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
                         .expanded
                         .insert(group_key.clone(), dep_group_to_expanded(dep_ag, &ref_id));
                     group_key
-                } else if let Some(signal_key) = ExpandKey::signal_ref_key(&ref_id)
-                    .filter(|key| lookup_target_by_key(key, self.index).is_some())
-                {
-                    self.expand_target(&signal_key)?;
-                    signal_key
                 } else {
-                    return Err(Error::UnresolvedRefGroup {
-                        used_in: consumer_id.to_string(),
-                        ref_group: ref_id.to_string(),
-                        provenance: Some(Box::new(provenance.clone())),
-                    });
+                    let signal_type = ExpandKey::signal_keys(&ref_id)
+                        .iter()
+                        .find_map(|key| lookup_target_by_key(key, self.index))
+                        .and_then(|target| target.signal_type());
+                    return Err(ref_group_error(
+                        consumer_id.as_ref(),
+                        &ref_id,
+                        signal_type,
+                        Some(provenance),
+                    ));
                 };
 
                 let included = self
@@ -681,20 +691,18 @@ pub(crate) fn collect_refinement_group_items<C: SchemaCacheLookup>(
     let mut items_map: BTreeMap<String, GroupAttributeItem> = BTreeMap::new();
     for group_id in ref_groups {
         let dep_expanded;
-        // Attribute groups (local, then dependency) win over a local signal with the same id.
         let eg = if let Some(local_eg) = expanded_groups.attribute_group(group_id) {
             local_eg
         } else if let Some(dep_ag) = catalog.lookup_dep_attribute_group(group_id.as_ref())? {
             dep_expanded = dep_group_to_expanded(dep_ag, group_id);
             &dep_expanded
-        } else if let Some(local_signal) = expanded_groups.signal_for_ref_group(group_id) {
-            local_signal
         } else {
-            return Err(Error::UnresolvedRefGroup {
-                used_in: consumer_id.to_owned(),
-                ref_group: group_id.to_string(),
-                provenance: provenance.map(|p| Box::new(p.clone())),
-            });
+            return Err(ref_group_error(
+                consumer_id,
+                group_id,
+                expanded_groups.signal_type_of(group_id),
+                provenance,
+            ));
         };
 
         merge_included_group(
