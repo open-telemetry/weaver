@@ -2665,6 +2665,71 @@ metrics:
 }
 
 #[test]
+fn test_parity_ref_group_prefers_attribute_group_over_colliding_span() {
+    let group_yaml = r#"file_format: definition/2
+attributes:
+  - key: a.one
+    type: string
+    brief: one
+    stability: stable
+  - key: a.two
+    type: string
+    brief: two
+    stability: stable
+attribute_groups:
+  - id: span.s
+    visibility: internal
+    attributes:
+      - ref: a.two
+events:
+  - name: e
+    brief: e
+    stability: stable
+    attributes:
+      - ref_group: span.s
+"#;
+    let span_yaml = r#"file_format: definition/2
+spans:
+  - type: s
+    kind: client
+    brief: s
+    stability: stable
+    name:
+      note: s
+    attributes:
+      - ref: a.one
+"#;
+
+    for (group_file, span_file) in [("a.yaml", "b.yaml"), ("b.yaml", "a.yaml")] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let reg_dir = dir.path().join("registry");
+        std::fs::create_dir_all(&reg_dir).expect("create_dir");
+        std::fs::write(reg_dir.join(group_file), group_yaml).expect("write group");
+        std::fs::write(reg_dir.join(span_file), span_yaml).expect("write span");
+        let location = VirtualDirectoryPath::LocalFolder {
+            path: reg_dir.display().to_string(),
+        };
+
+        let run_resolver = |target: ResolutionTarget| -> V2Schema {
+            let mut repo_nfes = Vec::new();
+            let repo = RegistryRepo::try_new(None, &location, &mut repo_nfes).expect("repo");
+            let mut resolver =
+                WeaverResolver::new(WeaverResolverConfig::default().with_target(target));
+            match resolver.load_and_resolve_schema(repo, DefaultSchemaVisitor) {
+                WResult::Ok(r) | WResult::OkWithNFEs(r, _) => into_v2(&r),
+                WResult::FatalErr(e) => {
+                    panic!("Target {target:?} failed with group in `{group_file}`: {e}")
+                }
+            }
+        };
+
+        let legacy_v2 = run_resolver(ResolutionTarget::V1);
+        let native_v2 = run_resolver(ResolutionTarget::V2);
+        assert_v2_schema_eq(&native_v2, &legacy_v2);
+    }
+}
+
+#[test]
 fn test_parity_duplicate_inline_attribute_ref_is_fatal() {
     let dir = tempfile::tempdir().expect("tempdir");
     let reg_dir = dir.path().join("registry");
