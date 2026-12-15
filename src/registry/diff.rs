@@ -106,15 +106,15 @@ pub(crate) fn command(
     let format = &cmd_config.config.format;
     let templates = cmd_config.config.templates;
     let target = OutputTarget::from_optional_dir(cmd_config.config.output.as_ref());
-    let mut output = OutputProcessor::new_with_jq_overrides(
+    let mut output = OutputProcessor::new(
         format,
         "diff",
         Some(&DEFAULT_DIFF_TEMPLATES),
         Some(templates),
         target,
         Params::default(),
-        jq_overrides,
-    )?;
+    )?
+    .with_jq_overrides(jq_overrides);
 
     match diff {
         crate::weaver::DiffResult::V1(d) => output.generate(d.as_template_context()),
@@ -157,9 +157,6 @@ mod tests {
             config: None,
             vdir_max_size: None,
             vdir_max_archive_files: None,
-            template_jq_max_results: None,
-            template_jq_max_output_bytes: None,
-            template_jq_max_errors: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Diff(RegistryDiffArgs {
                     registry: RegistryArgs {

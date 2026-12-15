@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 use weaver_checker::{Engine, InputValue, PolicyFinding};
+use weaver_common::jq::JqLimits;
 use weaver_forge::jq;
 use weaver_forge::v1::registry::ResolvedGroup;
 use weaver_forge::v2::attribute::Attribute as AttributeV2;
@@ -85,6 +86,23 @@ impl RegoAdvisor {
         jq_preprocessor: &Option<PathBuf>,
         advice_data: &Option<String>,
     ) -> Result<Self, Error> {
+        Self::new_with_jq_limits(
+            live_checker,
+            policies,
+            jq_preprocessor,
+            advice_data,
+            JqLimits::default(),
+        )
+    }
+
+    /// Creates a RegoAdvisor with explicit [`JqLimits`] applied to the `jq` preprocessor.
+    pub fn new_with_jq_limits(
+        live_checker: &LiveChecker,
+        policies: &[AdvicePolicySource],
+        jq_preprocessor: &Option<PathBuf>,
+        advice_data: &Option<String>,
+        jq_limits: JqLimits,
+    ) -> Result<Self, Error> {
         let mut engine = Engine::new();
         let mut add_builtin = |path: &str, rego: &str| {
             engine
@@ -129,12 +147,13 @@ impl RegoAdvisor {
             DEFAULT_LIVE_CHECK_JQ.to_owned()
         };
 
-        let jq_result = jq::execute_jq(
+        let jq_result = jq::execute_jq_with_limits(
             &to_value(live_checker).map_err(|e| Error::AdviceError {
                 error: e.to_string(),
             })?,
             &jq_filter,
             &BTreeMap::new(),
+            jq_limits,
         )
         .map_err(|e| Error::AdviceError {
             error: e.to_string(),
@@ -514,5 +533,52 @@ deny contains finding if {
             .advise(SampleRef::Attribute(&attr), &signal, None, None, None)
             .expect("unlimited timeout should allow slow advice policy to finish");
         assert!(findings.is_empty());
+    }
+
+    #[test]
+    fn jq_limits_bound_custom_preprocessor() {
+        use std::sync::Arc;
+        use weaver_forge::v1::registry::ResolvedRegistry;
+
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let jq_path = temp_dir.path().join("preprocessor.jq");
+        std::fs::write(&jq_path, "range(5)").expect("write jq preprocessor");
+
+        let registry = crate::VersionedRegistry::V1(Box::new(ResolvedRegistry {
+            registry_url: "https://example.com/1.0.0".to_owned(),
+            groups: vec![],
+        }));
+        let live_checker = LiveChecker::new(Arc::new(registry), vec![]);
+
+        let tight_limits = JqLimits {
+            max_results: Some(2),
+            ..JqLimits::default()
+        };
+        let result = RegoAdvisor::new_with_jq_limits(
+            &live_checker,
+            &[],
+            &Some(jq_path.clone()),
+            &None,
+            tight_limits,
+        );
+        let err = match result {
+            Ok(_) => panic!("tight jq limit should reject 5 preprocessor results"),
+            Err(err) => err,
+        };
+        assert!(
+            matches!(&err, Error::AdviceError { error } if error.contains("maximum allowed result count of 2")),
+            "unexpected error: {err:?}"
+        );
+
+        let object_jq_path = temp_dir.path().join("object.jq");
+        std::fs::write(&object_jq_path, "{}").expect("write object jq preprocessor");
+        assert!(RegoAdvisor::new_with_jq_limits(
+            &live_checker,
+            &[],
+            &Some(object_jq_path),
+            &None,
+            tight_limits,
+        )
+        .is_ok());
     }
 }

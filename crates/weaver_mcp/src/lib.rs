@@ -27,6 +27,7 @@ use std::path::PathBuf;
 use rmcp::transport::stdio;
 use rmcp::ServiceExt;
 use weaver_forge::v2::registry::ForgeResolvedRegistry;
+use weaver_forge::JqLimits;
 use weaver_live_check::advice::AdvicePolicySource;
 
 /// Configuration for the MCP server.
@@ -43,6 +44,9 @@ pub struct McpConfig {
     /// Path to a jq preprocessor script for Rego policies.
     /// The script transforms registry data before passing to Rego.
     pub advice_preprocessor: Option<PathBuf>,
+
+    /// Execution bounds enforced when running the `jq` advice preprocessor.
+    pub jq_limits: JqLimits,
 }
 
 /// Error type for MCP operations.
@@ -130,14 +134,20 @@ mod tests {
         assert!(config.advice_policies.is_empty());
         assert!(config.advice_data.is_none());
         assert!(config.advice_preprocessor.is_none());
+        assert_eq!(config.jq_limits, JqLimits::default());
     }
 
     #[test]
     fn test_mcp_config_with_paths() {
+        let custom_limits = JqLimits {
+            max_results: Some(42),
+            ..JqLimits::default()
+        };
         let config = McpConfig {
             advice_policies: vec![PathBuf::from("/path/to/policies").into()],
             advice_data: Some("/path/to/data".to_owned()),
             advice_preprocessor: Some(PathBuf::from("/path/to/preprocessor.jq")),
+            jq_limits: custom_limits,
         };
         assert_eq!(
             config.advice_policies,
@@ -148,5 +158,6 @@ mod tests {
             config.advice_preprocessor,
             Some(PathBuf::from("/path/to/preprocessor.jq"))
         );
+        assert_eq!(config.jq_limits, custom_limits);
     }
 }

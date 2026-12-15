@@ -15,7 +15,7 @@ use crate::error::Error;
 use crate::file_loader::{EmbeddedFileLoader, FileLoader};
 use crate::jq::JqInput;
 use crate::v2::registry::ForgeResolvedRegistry;
-use crate::{JqLimits, JqOverrides, OutputDirective, TemplateEngine};
+use crate::{JqOverrides, OutputDirective, TemplateEngine};
 
 /// Specifies where output should be written.
 #[derive(Debug, Clone)]
@@ -158,28 +158,6 @@ impl OutputProcessor {
         output: OutputTarget,
         params: Params,
     ) -> Result<Self, Error> {
-        Self::new_with_jq_overrides(
-            format,
-            prefix,
-            embedded_templates,
-            templates_path,
-            output,
-            params,
-            JqOverrides::default(),
-        )
-    }
-
-    /// Create an OutputProcessor with explicit project-level [`JqOverrides`] applied on top
-    /// of any loaded template `weaver.yaml` configuration.
-    pub fn new_with_jq_overrides(
-        format: &str,
-        prefix: &str,
-        embedded_templates: Option<&'static Dir<'static>>,
-        templates_path: Option<PathBuf>,
-        output: OutputTarget,
-        params: Params,
-        jq_overrides: JqOverrides,
-    ) -> Result<Self, Error> {
         // Check for mute output target
         if matches!(output, OutputTarget::Mute) {
             return Ok(Self {
@@ -198,14 +176,7 @@ impl OutputProcessor {
         } else if has_templates
             && Self::has_template_dir(format, embedded_templates, templates_path.as_ref())
         {
-            Self::load_template_kind(
-                format,
-                embedded_templates,
-                templates_path,
-                output,
-                params,
-                jq_overrides,
-            )?
+            Self::load_template_kind(format, embedded_templates, templates_path, output, params)?
         } else if let Some(builtin) = BuiltinFormat::from_name(&format_lower) {
             OutputKind::Builtin {
                 format: builtin,
@@ -216,14 +187,7 @@ impl OutputProcessor {
         } else {
             // Not a builtin and no template directory found — attempt template
             // load anyway to produce a descriptive error message.
-            Self::load_template_kind(
-                format,
-                embedded_templates,
-                templates_path,
-                output,
-                params,
-                jq_overrides,
-            )?
+            Self::load_template_kind(format, embedded_templates, templates_path, output, params)?
         };
 
         Ok(Self { kind })
@@ -256,7 +220,6 @@ impl OutputProcessor {
         templates_path: Option<PathBuf>,
         output: OutputTarget,
         params: Params,
-        jq_overrides: JqOverrides,
     ) -> Result<OutputKind, Error> {
         let embedded = embedded_templates.ok_or_else(|| Error::InvalidTemplateDir {
             template_dir: PathBuf::from(format),
@@ -265,22 +228,11 @@ impl OutputProcessor {
         let templates = templates_path.unwrap_or_default();
         let loader = EmbeddedFileLoader::try_new(embedded, templates, format)?;
         let config = WeaverConfig::try_from_loader(&loader)?;
-        let mut jq_limits = JqLimits::default();
-        jq_limits.apply_overrides(jq_overrides);
-        let engine = TemplateEngine::try_new(config, loader, params)?.with_jq_limits(jq_limits);
+        let engine = TemplateEngine::try_new(config, loader, params)?;
         Ok(OutputKind::Template(Box::new(TemplateOutput {
             engine,
             target: output,
         })))
-    }
-
-    /// Configures explicit [`JqLimits`] on template-backed output processors.
-    #[must_use]
-    pub fn with_jq_limits(mut self, jq_limits: JqLimits) -> Self {
-        if let OutputKind::Template(t) = &mut self.kind {
-            t.engine.jq_limits = jq_limits;
-        }
-        self
     }
 
     /// Applies project-level [`JqOverrides`] on top of existing limits on template-backed output processors.
@@ -1204,7 +1156,7 @@ mod tests {
     }
 
     #[test]
-    fn test_output_processor_with_jq_limits_and_overrides() {
+    fn test_output_processor_with_jq_overrides() {
         let dir = tempfile::tempdir().expect("temp dir");
         let target_dir = dir.path().join("bounded");
         fs::create_dir_all(&target_dir).expect("create template dir");
@@ -1223,18 +1175,18 @@ templates:
         let loader =
             crate::file_loader::FileSystemFileLoader::try_new(dir.path().to_path_buf(), "bounded")
                 .unwrap();
-        let out_limits = OutputProcessor::from_template_config(
+        let out_tight = OutputProcessor::from_template_config(
             config.clone(),
             loader,
             Params::default(),
             OutputTarget::Stderr,
         )
         .unwrap()
-        .with_jq_limits(JqLimits {
-            max_results: Some(2),
-            ..JqLimits::default()
+        .with_jq_overrides(JqOverrides {
+            max_results: Some("2".parse().unwrap()),
+            ..Default::default()
         });
-        if let OutputKind::Template(t) = &out_limits.kind {
+        if let OutputKind::Template(t) = &out_tight.kind {
             assert_eq!(t.engine.jq_limits.max_results, Some(2));
         } else {
             panic!("expected template output kind");
@@ -1260,7 +1212,7 @@ templates:
             panic!("expected template output kind");
         }
 
-        // Non-template variants leave `with_jq_limits` / `with_jq_overrides` as no-ops.
+        // Non-template variants leave `with_jq_overrides` as a no-op.
         let mute = OutputProcessor::new(
             "mute",
             "test",
@@ -1270,7 +1222,6 @@ templates:
             Params::default(),
         )
         .unwrap()
-        .with_jq_limits(JqLimits::unlimited())
         .with_jq_overrides(JqOverrides::default());
         assert!(matches!(mute.kind, OutputKind::Mute));
     }

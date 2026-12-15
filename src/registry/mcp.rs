@@ -17,6 +17,7 @@ use crate::registry::{load_config, resolve_advice_policies, RegistryArgs};
 use crate::weaver::{Error, Resolved, WeaverEngine};
 use crate::{DiagnosticArgs, ExitDirectives};
 use weaver_common::diagnostic::DiagnosticMessages;
+use weaver_common::jq::{JqLimits, JqOverrides};
 use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_config::{
     EffectivePolicyConfig, EffectiveRegistryConfig, EffectiveResolveConfig, WeaverCommand,
@@ -101,6 +102,7 @@ pub(crate) fn command(
     args: &RegistryMcpArgs,
     cfg: Option<&WeaverConfig>,
     vdir_loader: &VirtualDirectoryLoader,
+    jq_overrides: JqOverrides,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let mut cmd_config = load_config(args, cfg)?;
     info!("Loading semantic convention registry for MCP server");
@@ -133,6 +135,9 @@ pub(crate) fn command(
         .open_opt(cmd_config.config.advice_data.as_ref())
         .map_err(DiagnosticMessages::from_error)?;
 
+    let mut jq_limits = JqLimits::default();
+    jq_limits.apply_overrides(jq_overrides);
+
     let mcp_config = ServerConfig {
         advice_policies,
         advice_data: advice_data_dir
@@ -141,6 +146,7 @@ pub(crate) fn command(
             .transpose()
             .map_err(DiagnosticMessages::from_error)?,
         advice_preprocessor: cmd_config.config.advice_preprocessor,
+        jq_limits,
     };
 
     let service = WeaverMcpService::new(source, forge_registry, mcp_config)

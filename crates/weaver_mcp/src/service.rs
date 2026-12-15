@@ -15,6 +15,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use weaver_forge::v2::registry::ForgeResolvedRegistry;
+use weaver_forge::JqLimits;
 use weaver_live_check::advice::{
     AdvicePolicySource, Advisor, DeprecatedAdvisor, EnumAdvisor, RegoAdvisor, StabilityAdvisor,
     TypeAdvisor,
@@ -55,6 +56,8 @@ pub struct WeaverMcpService {
     advice_data: Option<String>,
     /// Path to jq preprocessor script for Rego policies.
     advice_preprocessor: Option<PathBuf>,
+    /// Execution bounds enforced when running the `jq` advice preprocessor.
+    jq_limits: JqLimits,
 }
 
 impl WeaverMcpService {
@@ -67,6 +70,7 @@ impl WeaverMcpService {
             advice_policies: config.advice_policies,
             advice_data: config.advice_data,
             advice_preprocessor: config.advice_preprocessor,
+            jq_limits: config.jq_limits,
         }
     }
 
@@ -104,11 +108,12 @@ impl WeaverMcpService {
         }
 
         // Add RegoAdvisor for policy-based advice
-        let rego_advisor = RegoAdvisor::new(
+        let rego_advisor = RegoAdvisor::new_with_jq_limits(
             &live_checker,
             &self.advice_policies,
             &self.advice_preprocessor,
             &self.advice_data,
+            self.jq_limits,
         )
         .map_err(|e| format!("Failed to initialize RegoAdvisor: {e}"))?;
         live_checker.add_advisor(Box::new(rego_advisor));
@@ -1983,5 +1988,48 @@ mod tests {
         }
 
         let _ = client.cancel().await.expect("cancel");
+    }
+
+    #[test]
+    fn test_live_check_enforces_mcp_config_jq_limits() {
+        struct TempJqFile(PathBuf);
+        impl Drop for TempJqFile {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+
+        let jq_path = std::env::temp_dir().join(format!(
+            "weaver-mcp-jq-limit-test-{}.jq",
+            std::process::id()
+        ));
+        std::fs::write(&jq_path, "range(5)").expect("write jq preprocessor");
+        let _guard = TempJqFile(jq_path.clone());
+
+        let config = McpConfig {
+            advice_preprocessor: Some(jq_path),
+            jq_limits: JqLimits {
+                max_results: Some(2),
+                ..JqLimits::default()
+            },
+            ..McpConfig::default()
+        };
+        let service = create_test_service_with_config(config);
+
+        let sample: Sample = serde_json::from_value(serde_json::json!({
+            "attribute": { "name": "http.request.method", "value": "GET" }
+        }))
+        .expect("attribute sample should deserialize");
+
+        let params = LiveCheckParams {
+            samples: vec![sample],
+            output: LiveCheckOutput::Full,
+        };
+
+        let result = service.live_check(Parameters(params));
+        assert!(
+            result.contains("maximum allowed result count of 2"),
+            "expected jq result limit error, got: {result}"
+        );
     }
 }

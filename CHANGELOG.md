@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
-- Bound `jaq` filter execution with configurable result count (`--template-jq-max-results` / `[template].jq_max_results`, default `100000`), output byte size (`--template-jq-max-output-bytes` / `[template].jq_max_output_bytes`, default `128MiB`), and runtime error count (`--template-jq-max-errors` / `[template].jq_max_errors`, default `1000`) limits, accepting `"unlimited"`, `"none"`, or `0` to disable bounds.
+- Bound `jaq` filter execution with configurable result count (`[template].jq_max_results`, default `100000`), output byte size (`[template].jq_max_output_bytes`, default `128MiB`), and runtime error count (`[template].jq_max_errors`, default `1000`) limits in `.weaver.toml`, accepting `"unlimited"`, `"none"`, or `0` to disable bounds.
 - Fix the Prometheus unit suffix for `TiBy`, which read `tibibytes`, to `tebibytes`, and add `kBy` as `kilobytes`, following the unit table of the Prometheus compatibility spec. Names generated for `TiBy` change. Fixes [#1892](https://github.com/open-telemetry/weaver/issues/1892) - ([#1899](https://github.com/open-telemetry/weaver/pull/1899) by @chrikrah)
 - 💥 BREAKING CHANGE 💥 On Windows, weaver now takes the home directory (used for `~/.weaver`) from `USERPROFILE` when it's set.
 - 💥 BREAKING CHANGE 💥 v2: `examples` must be an array in v2 definitions, resolved schemas, and materialized schemas; v1 scalar examples normalize to single-element arrays on conversion.

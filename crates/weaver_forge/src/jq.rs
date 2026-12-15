@@ -968,8 +968,7 @@ mod tests {
         );
         let help = err.help().expect("expected diagnostic help").to_string();
         assert!(
-            help.contains("--template-jq-max-results")
-                && help.contains("[template].jq_max_results"),
+            help.contains("[template].jq_max_results"),
             "unexpected help text: {help}"
         );
     }
@@ -1028,8 +1027,7 @@ mod tests {
         );
         let help = err.help().expect("expected diagnostic help").to_string();
         assert!(
-            help.contains("--template-jq-max-output-bytes")
-                && help.contains("[template].jq_max_output_bytes"),
+            help.contains("[template].jq_max_output_bytes"),
             "expected actionable size limit help, got: {help}"
         );
     }
@@ -1057,8 +1055,7 @@ mod tests {
         );
         let help = err.help().expect("expected diagnostic help").to_string();
         assert!(
-            help.contains("--template-jq-max-results")
-                && help.contains("[template].jq_max_results"),
+            help.contains("[template].jq_max_results"),
             "unexpected result limit help: {help}"
         );
 
@@ -1163,8 +1160,7 @@ mod tests {
         );
         let help = err.help().expect("expected diagnostic help").to_string();
         assert!(
-            help.contains("--template-jq-max-output-bytes")
-                && help.contains("[template].jq_max_output_bytes"),
+            help.contains("[template].jq_max_output_bytes"),
             "unexpected bounded writer help: {help}"
         );
 
@@ -1227,8 +1223,7 @@ mod tests {
         ));
         let help = err.help().expect("expected diagnostic help").to_string();
         assert!(
-            help.contains("--template-jq-max-results")
-                && help.contains("[template].jq_max_results"),
+            help.contains("[template].jq_max_results"),
             "unexpected help text: {help}"
         );
 

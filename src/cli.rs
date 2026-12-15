@@ -58,21 +58,6 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "COUNT")]
     pub vdir_max_archive_files: Option<CountLimit>,
 
-    /// Maximum number of output values a single `jaq` filter execution may yield.
-    /// Accepts a positive integer or `unlimited` / `0` to disable. [default: 100000]
-    #[arg(long, global = true, value_name = "COUNT")]
-    pub template_jq_max_results: Option<CountLimit>,
-
-    /// Maximum cumulative serialized JSON bytes a single `jaq` filter execution may yield.
-    /// Accepts integer bytes, unit suffixes (e.g. `128MiB`, `1GiB`), or `unlimited` / `0` to disable. [default: 128MiB]
-    #[arg(long, global = true, value_name = "SIZE")]
-    pub template_jq_max_output_bytes: Option<ByteSizeLimit>,
-
-    /// Maximum number of runtime errors collected from a `jaq` filter stream before stopping.
-    /// Accepts a positive integer or `unlimited` / `0` to disable. [default: 1000]
-    #[arg(long, global = true, value_name = "COUNT")]
-    pub template_jq_max_errors: Option<CountLimit>,
-
     /// List of supported commands
     #[command(subcommand)]
     pub command: Option<Commands>,

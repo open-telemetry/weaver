@@ -92,15 +92,15 @@ pub(crate) fn command(
     let format = &cmd_config.config.format;
     let templates = cmd_config.config.templates;
     let target = OutputTarget::from_optional_dir(cmd_config.config.output.as_ref());
-    let mut output = OutputProcessor::new_with_jq_overrides(
+    let mut output = OutputProcessor::new(
         format,
         "stats",
         Some(&DEFAULT_STATS_TEMPLATES),
         Some(templates),
         target,
         Params::default(),
-        jq_overrides,
-    )?;
+    )?
+    .with_jq_overrides(jq_overrides);
 
     match resolved {
         crate::weaver::Resolved::V1(v) => {

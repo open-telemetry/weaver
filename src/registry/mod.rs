@@ -522,7 +522,7 @@ pub fn semconv_registry(
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Mcp(args) => CmdResult::new(
-            mcp::command(args, cfg, vdir_loader),
+            mcp::command(args, cfg, vdir_loader, jq_overrides),
             args.diagnostic.to_effective(cfg),
         ),
         RegistrySubCommand::Infer(args) => CmdResult::new(

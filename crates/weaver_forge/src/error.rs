@@ -361,7 +361,7 @@ pub enum Error {
     /// A filter produced more results than permitted by the configured bound.
     #[error("Filter '{filter}' exceeded maximum allowed result count of {max_results}")]
     #[diagnostic(help(
-        "Configure via --template-jq-max-results or [template].jq_max_results, or set to \"unlimited\" or 0 to disable."
+        "Configure via [template].jq_max_results in .weaver.toml, or set to \"unlimited\" or 0 to disable."
     ))]
     FilterResultLimitExceeded {
         /// Filter that exceeded the limit.
@@ -373,7 +373,7 @@ pub enum Error {
     /// A filter output exceeded the configured byte size bound.
     #[error("Filter '{filter}' output exceeded maximum allowed size of {max_output_bytes} bytes")]
     #[diagnostic(help(
-        "Configure via --template-jq-max-output-bytes or [template].jq_max_output_bytes, or set to \"unlimited\" or 0 to disable."
+        "Configure via [template].jq_max_output_bytes in .weaver.toml, or set to \"unlimited\" or 0 to disable."
     ))]
     FilterOutputSizeLimitExceeded {
         /// Filter that exceeded the limit.

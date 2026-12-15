@@ -304,6 +304,7 @@ impl TemplateEngine {
     }
 
     /// Configures the [`JqLimits`] enforced by this engine's filter evaluations.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn with_jq_limits(mut self, jq_limits: JqLimits) -> Self {
         self.jq_limits = jq_limits;

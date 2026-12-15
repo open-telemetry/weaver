@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use log::info;
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
-use weaver_common::jq::JqOverrides;
+use weaver_common::jq::{JqLimits, JqOverrides};
 use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_common::{log_info, log_success, log_warn};
 use weaver_config::{FailOnLevel, WeaverConfig};
@@ -366,15 +366,15 @@ pub(crate) fn command(
     } else {
         OutputTarget::from_optional_dir(config.output.as_ref())
     };
-    let mut output = OutputProcessor::new_with_jq_overrides(
+    let mut output = OutputProcessor::new(
         &config.format,
         "live_check",
         Some(&DEFAULT_LIVE_CHECK_TEMPLATES),
         Some(config.templates.clone()),
         target,
         generate_params_shared(&args.param, &args.params)?,
-        jq_overrides,
-    )?;
+    )?
+    .with_jq_overrides(jq_overrides);
 
     info!("Weaver Registry Live Check");
 
@@ -428,11 +428,15 @@ pub(crate) fn command(
         .transpose()
         .map_err(DiagnosticMessages::from_error)?;
 
-    let rego_advisor = RegoAdvisor::new(
+    let mut jq_limits = JqLimits::default();
+    jq_limits.apply_overrides(jq_overrides);
+
+    let rego_advisor = RegoAdvisor::new_with_jq_limits(
         &live_checker,
         &advice_policies,
         &config.advice_preprocessor,
         &data_pattern,
+        jq_limits,
     )?
     .with_policy_timeout(policy_args.timeout.as_duration());
     live_checker.add_advisor(Box::new(rego_advisor));
