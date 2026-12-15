@@ -702,7 +702,15 @@
           "minimum": 0
         },
         {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "unlimited",
+            "none"
+          ]
+        },
+        {
+          "type": "string",
+          "pattern": "^[0-9]+$"
         }
       ]
     },

@@ -3055,7 +3055,8 @@ mod tests {
             value["oneOf"],
             serde_json::json!([
                 { "type": "integer", "minimum": 0 },
-                { "type": "string" }
+                { "type": "string", "enum": ["unlimited", "none"] },
+                { "type": "string", "pattern": "^[0-9]+$" }
             ])
         );
     }
