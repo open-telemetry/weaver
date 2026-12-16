@@ -99,7 +99,6 @@ entities:
   - type: acme.deployment
     brief: The deployment the telemetry came from.
     stability: stable
-    requirement_level: recommended
     identity:
       - ref: acme.deployment.id
     description:
@@ -113,7 +112,6 @@ entities:
   - type: acme.cluster
     brief: The cluster the telemetry came from.
     stability: stable
-    requirement_level: recommended
     identity:
       - ref: acme.cluster.id
 
@@ -165,7 +163,6 @@ spans:
     kind: server
     brief: One checkout request.
     stability: stable
-    requirement_level: recommended
     entity_associations:
       - acme.cluster
     attributes:
@@ -191,7 +188,6 @@ spans:
     kind: internal
     brief: One cart operation.
     stability: stable
-    requirement_level: recommended
     attributes:
       - ref: acme.cart.item.count
         requirement_level: recommended
@@ -202,7 +198,6 @@ metrics:
     unit: "{item}"
     brief: Items added to carts.
     stability: stable
-    requirement_level: recommended
     entity_associations:
       - acme.deployment
     attributes:
@@ -213,7 +208,6 @@ metrics:
     unit: s
     brief: Duration of a checkout.
     stability: stable
-    requirement_level: recommended
     attributes:
       - ref: acme.checkout.stage
         requirement_level: recommended
@@ -223,7 +217,6 @@ metrics:
     unit: "{attempt}"
     brief: Checkouts started.
     stability: stable
-    requirement_level: recommended
     attributes:
       - ref: acme.checkout.stage
         requirement_level: recommended
@@ -236,7 +229,6 @@ events:
   - name: acme.checkout.completed
     brief: A checkout completed.
     stability: stable
-    requirement_level: recommended
     entity_associations:
       - acme.deployment
       - acme.cluster
@@ -248,7 +240,6 @@ events:
   - name: acme.checkout.abandoned
     brief: A checkout was abandoned.
     stability: stable
-    requirement_level: recommended
     attributes:
       - ref: acme.session.id
         requirement_level: required

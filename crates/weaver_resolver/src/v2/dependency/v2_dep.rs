@@ -214,7 +214,6 @@ impl V2Dependency {
                         r#type: span.r#type.clone(),
                         kind: span.kind,
                         name: span.name.clone(),
-                        requirement_level: span.requirement_level.clone(),
                         attributes,
                         links: self.resolve_span_links(&span.links),
                     },
@@ -244,7 +243,6 @@ impl V2Dependency {
                         name: metric.name.clone(),
                         instrument: metric.instrument,
                         unit: metric.unit.clone(),
-                        requirement_level: metric.requirement_level.clone(),
                         attributes,
                     },
                     common: metric.common.clone(),
@@ -271,7 +269,6 @@ impl V2Dependency {
                 Some(DepSignal {
                     payload: DepSignalPayload::Event {
                         name: event.name.clone(),
-                        requirement_level: event.requirement_level.clone(),
                         attributes,
                     },
                     common: event.common.clone(),
@@ -303,7 +300,6 @@ impl V2Dependency {
                 Some(DepSignal {
                     payload: DepSignalPayload::Entity {
                         r#type: entity.r#type.clone(),
-                        requirement_level: entity.requirement_level.clone(),
                         identity,
                         description,
                     },
@@ -327,7 +323,6 @@ impl V2Dependency {
                 name: m.name.clone(),
                 instrument: m.instrument,
                 unit: m.unit.clone(),
-                requirement_level: m.requirement_level.clone(),
                 attributes: self.resolve_import_attrs(
                     m.attributes.iter().map(|a| (&a.base, &a.requirement_level)),
                 ),
@@ -367,7 +362,6 @@ impl V2Dependency {
                     r#type: s.r#type.clone(),
                     kind: s.kind,
                     name: s.name.clone(),
-                    requirement_level: s.requirement_level.clone(),
                     attributes,
                     links: self.resolve_span_links(&s.links),
                     entity_associations: EntityAssociations::Resolved(
@@ -392,7 +386,6 @@ impl V2Dependency {
             .iter()
             .map(|e| DepImportedEvent {
                 name: e.name.clone(),
-                requirement_level: e.requirement_level.clone(),
                 attributes: self.resolve_import_attrs(
                     e.attributes.iter().map(|a| (&a.base, &a.requirement_level)),
                 ),
@@ -424,7 +417,6 @@ impl V2Dependency {
                     .collect();
                 DepImportedEntity {
                     r#type: en.r#type.clone(),
-                    requirement_level: en.requirement_level.clone(),
                     identity,
                     description: self.resolve_import_attrs(
                         en.description

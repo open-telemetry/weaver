@@ -449,6 +449,110 @@ mod tests {
     }
 
     #[test]
+    fn test_v1_group_requirement_level_is_ignored() {
+        let spec = r#"
+        groups:
+          - id: entity.test
+            type: entity
+            name: test
+            stability: development
+            requirement_level: opt_in
+            brief: Test entity
+            attributes:
+              - ref: test.id
+                role: identifying
+        "#;
+        let (_, warnings) = semconv_from_file(spec)
+            .into_result_with_non_fatal()
+            .unwrap();
+        assert!(warnings.iter().any(|w| matches!(
+            w,
+            Error::RemovedSignalRequirementLevelWarning { group_id, .. } if group_id == "entity.test"
+        )));
+    }
+
+    #[test]
+    fn test_v2_signal_requirement_level_is_ignored() {
+        let spec = r#"
+        file_format: definition/2
+        metrics:
+          - name: test.metric
+            instrument: counter
+            unit: 1
+            brief: Test metric
+            stability: development
+            requirement_level: opt_in
+        spans:
+          - type: test.span
+            kind: client
+            name:
+              note: Test
+            brief: Test span
+            stability: development
+            requirement_level: opt_in
+        events:
+          - name: test.event
+            brief: Test event
+            stability: development
+            requirement_level: opt_in
+        entities:
+          - type: test.entity
+            identity:
+              - ref: test.id
+            brief: Test entity
+            stability: development
+            requirement_level: opt_in
+        "#;
+        let (spec, warnings) = semconv_from_file(spec)
+            .into_result_with_non_fatal()
+            .unwrap();
+        let SemConvSpecWithProvenance {
+            spec: Versioned::V2(spec),
+            ..
+        } = spec
+        else {
+            panic!("Expected a v2 spec");
+        };
+        assert_eq!(spec.metrics().len(), 1);
+        assert_eq!(spec.metrics()[0].unit, "1");
+        assert_eq!(spec.spans().len(), 1);
+        assert_eq!(spec.events().len(), 1);
+        assert_eq!(spec.entities().len(), 1);
+        let mut ignored: Vec<_> = warnings
+            .iter()
+            .filter_map(|w| match w {
+                Error::RemovedSignalRequirementLevelWarning { group_id, .. } => {
+                    Some(group_id.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        ignored.sort_unstable();
+        assert_eq!(
+            ignored,
+            [
+                "entity.test.entity",
+                "event.test.event",
+                "metric.test.metric",
+                "span.test.span"
+            ]
+        );
+
+        let invalid = r#"
+        file_format: definition/2
+        metrics:
+          - name: test.metric
+            instrument: counter
+            unit: "1"
+            brief: Test metric
+            stability: development
+            requirement_level: opt_in
+            unknown_field: true
+        "#;
+        assert!(from_yaml_str(invalid, "test.yaml", &mut vec![]).is_err());
+    }
+
+    #[test]
     fn test_semconv_spec_from_file() {
         let path = PathBuf::from("data/database.yaml");
         let semconv_spec = SemConvSpecWithProvenance::from_file(SchemaUrl::new_unknown(), path)
@@ -614,11 +718,6 @@ mod tests {
             e,
             Error::UnstableFileFormat { provenance, .. } if provenance == "data/sub/metrics.yaml"
         )));
-        assert!(nfes.iter().any(|e| matches!(
-            e,
-            Error::MissingRequirementLevelWarning { path_or_url, .. }
-                if path_or_url == "data/sub/metrics.yaml"
-        )));
 
         let duplicate_ref_spec = r#"
         file_format: 'definition/2'
@@ -628,7 +727,6 @@ mod tests {
             unit: "1"
             brief: Test metric
             stability: development
-            requirement_level: recommended
             attributes:
               - ref: dup.attr
               - ref: dup.attr
@@ -680,7 +778,6 @@ mod tests {
           stability: "stable"
           brief: "description2"
           kind: "server"
-          requirement_level: recommended
           name:
            note: "{myspan}"
           attributes:

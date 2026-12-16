@@ -1779,7 +1779,6 @@ signal = "myapp.checkout"
                 body: None,
                 annotations: None,
                 lineage: None,
-                requirement_level: None,
             }
         }
 

@@ -24,7 +24,6 @@ refinements:
     attributes:
     - base: 0
       requirement_level: recommended
-    requirement_level: recommended
     brief: Refined base metric
     stability: stable
   events: []

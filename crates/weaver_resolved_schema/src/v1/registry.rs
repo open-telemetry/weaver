@@ -22,7 +22,6 @@ use weaver_semconv::v1::entity_association::EntityAssociation;
 use weaver_semconv::v1::group::{
     AttributeGroupVisibilitySpec, GroupType, InstrumentSpec, SpanKindSpec, SpanName,
 };
-use weaver_semconv::v1::signal_requirement_level::SignalRequirementLevel;
 use weaver_semconv::v1::stability::Stability;
 use weaver_semconv::YamlValue;
 
@@ -199,15 +198,6 @@ pub struct Group {
     #[serde(skip_serializing, skip_deserializing)]
     #[schemars(skip)]
     pub span_links: Vec<weaver_semconv::v1::group::SpanLink>,
-
-    /// Requirement level of the signal (metric, span, event, entity).
-    /// This is a v2-only concept carried through the v1 intermediate
-    /// representation during resolution; it is omitted from v1 serialization
-    /// and the v1 json schema.
-    #[serde(default)]
-    #[serde(skip_serializing)]
-    #[schemars(skip)]
-    pub requirement_level: Option<SignalRequirementLevel>,
 }
 
 impl Group {

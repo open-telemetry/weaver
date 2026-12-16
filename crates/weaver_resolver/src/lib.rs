@@ -783,7 +783,6 @@ metrics:
     instrument: counter
     unit: "{request}"
     stability: stable
-    requirement_level: recommended
     attributes:
       - ref: parent.excluded
         requirement_level: required
@@ -937,7 +936,6 @@ metrics:
     instrument: counter
     unit: "{request}"
     stability: stable
-    requirement_level: recommended
     annotations:
       dependency_resolution:
         exclude: true
@@ -1240,7 +1238,6 @@ groups:
 file_format: definition/2
 metrics:
   - name: moved.metric
-    requirement_level: recommended
     instrument: counter
     unit: "1"
     stability: stable
@@ -1354,7 +1351,6 @@ attributes:
 file_format: definition/2
 {collection}:
   - {definition}
-    requirement_level: recommended
     stability: development
     brief: Example signal.
 {parent_note}
@@ -1434,7 +1430,6 @@ attribute_groups:
         brief: override b
 spans:
   - type: base.span
-    requirement_level: recommended
     kind: client
     name:
       note: base span
@@ -1493,7 +1488,6 @@ span_refinements:
 file_format: definition/2
 spans:
   - type: base.span
-    requirement_level: recommended
     kind: client
     name:
       note: base span
@@ -1543,7 +1537,6 @@ attribute_groups:
       - ref: test.attr
 spans:
   - type: leaky.span
-    requirement_level: recommended
     kind: internal
     name:
       note: leaky
@@ -3317,7 +3310,6 @@ groups:
             is_v2: false,
             span_name: None,
             span_links: Vec::new(),
-            requirement_level: Default::default(),
         };
 
         let schema_base_v1_1 = Arc::new(WeaverResolvedSchema::V1(ResolvedTelemetrySchema {

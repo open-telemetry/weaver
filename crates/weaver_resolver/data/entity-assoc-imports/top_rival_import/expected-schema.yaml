@@ -38,7 +38,6 @@ registry:
     description:
     - base: 1
       requirement_level: recommended
-    requirement_level: recommended
     brief: A host, defined in base.
     stability: stable
     provenance:
@@ -46,7 +45,6 @@ registry:
   - type: host
     identity:
     - 2
-    requirement_level: recommended
     brief: A host, defined independently in rival.
     stability: stable
     provenance:
@@ -63,7 +61,6 @@ refinements:
     description:
     - base: 1
       requirement_level: recommended
-    requirement_level: recommended
     brief: A host, defined in base.
     stability: stable
     provenance:
@@ -72,7 +69,6 @@ refinements:
     type: host
     identity:
     - 2
-    requirement_level: recommended
     brief: A host, defined independently in rival.
     stability: stable
     provenance:

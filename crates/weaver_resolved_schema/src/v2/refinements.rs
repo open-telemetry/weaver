@@ -58,6 +58,7 @@ mod tests {
             spans: vec![SpanRefinement {
                 id: "http.client.request".to_owned().into(),
                 span: crate::v2::span::Span {
+                    requirement_level: None,
                     links: vec![],
                     r#type: "http.client".to_owned().into(),
                     kind: weaver_semconv::v2::span::SpanKindSpec::Client,
@@ -67,7 +68,6 @@ mod tests {
                     },
                     attributes: vec![],
                     entity_associations: vec![],
-                    requirement_level: None,
                     common: CommonFields::default(),
                     provenance: Default::default(),
                 },
@@ -75,12 +75,12 @@ mod tests {
             metrics: vec![MetricRefinement {
                 id: "http.server.duration".to_owned().into(),
                 metric: crate::v2::metric::Metric {
+                    requirement_level: None,
                     name: "http.server.duration".to_owned().into(),
                     instrument: weaver_semconv::v2::metric::InstrumentSpec::Histogram,
                     unit: "ms".to_owned(),
                     attributes: vec![],
                     entity_associations: vec![],
-                    requirement_level: None,
                     common: CommonFields::default(),
                     provenance: Default::default(),
                 },
@@ -88,10 +88,10 @@ mod tests {
             events: vec![EventRefinement {
                 id: "exception".to_owned().into(),
                 event: crate::v2::event::Event {
+                    requirement_level: None,
                     name: "exception".to_owned().into(),
                     attributes: vec![],
                     entity_associations: vec![],
-                    requirement_level: None,
                     common: CommonFields::default(),
                     provenance: Default::default(),
                 },
@@ -99,10 +99,10 @@ mod tests {
             entities: vec![EntityRefinement {
                 id: "k8s.pod".to_owned().into(),
                 entity: crate::v2::entity::Entity {
+                    requirement_level: None,
                     r#type: "k8s.pod".to_owned().into(),
                     identity: vec![],
                     description: vec![],
-                    requirement_level: None,
                     common: CommonFields::default(),
                     provenance: Default::default(),
                 },

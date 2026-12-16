@@ -31,7 +31,6 @@ registry:
       requirement_level: required
     - base: 1
       requirement_level: recommended
-    requirement_level: recommended
     brief: Count of app requests.
     stability: stable
   events: []
@@ -48,7 +47,6 @@ refinements:
       requirement_level: required
     - base: 1
       requirement_level: recommended
-    requirement_level: recommended
     brief: Count of app requests.
     stability: stable
   events: []

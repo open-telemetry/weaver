@@ -416,7 +416,6 @@ fn group_from_spec(group: GroupSpecWithProvenance) -> UnresolvedGroup {
             metric_name: group.spec.metric_name,
             instrument: group.spec.instrument,
             unit: group.spec.unit,
-            requirement_level: group.spec.requirement_level,
             name: group.spec.name,
             lineage: Some(GroupLineage::new(group.provenance.clone())),
             display_name: group.spec.display_name,
@@ -895,7 +894,6 @@ fn inherit_v2_refinement_fields(
     if refinement.group.r#type == GroupType::Event {
         refinement.group.name = parent.name.clone();
     }
-    refinement.group.requirement_level = parent.requirement_level.clone();
 
     if refinement.group.stability.is_none() {
         refinement.group.stability = parent.stability.clone();
@@ -1669,7 +1667,6 @@ mod tests {
             metric_name: Default::default(),
             instrument: Default::default(),
             unit: Default::default(),
-            requirement_level: Default::default(),
             name: Default::default(),
             lineage: Some(weaver_resolved_schema::v1::lineage::GroupLineage::new(
                 Provenance {
@@ -2138,7 +2135,6 @@ groups:
                     metric_name: Default::default(),
                     instrument: Default::default(),
                     unit: Default::default(),
-                    requirement_level: Default::default(),
                     name: Default::default(),
                     lineage: Default::default(),
                     display_name: Default::default(),
@@ -2241,7 +2237,6 @@ groups:
                         metric_name: Default::default(),
                         instrument: Default::default(),
                         unit: Default::default(),
-                        requirement_level: Default::default(),
                         name: Default::default(),
                         lineage: Default::default(),
                         display_name: Default::default(),
@@ -2279,7 +2274,6 @@ groups:
                         metric_name: Default::default(),
                         instrument: Default::default(),
                         unit: Default::default(),
-                        requirement_level: Default::default(),
                         name: Default::default(),
                         lineage: Default::default(),
                         display_name: Default::default(),
@@ -2317,7 +2311,6 @@ groups:
                         metric_name: Default::default(),
                         instrument: Default::default(),
                         unit: Default::default(),
-                        requirement_level: Default::default(),
                         name: Default::default(),
                         lineage: Default::default(),
                         display_name: Default::default(),
@@ -2511,7 +2504,6 @@ groups:
                 note: None,
             }),
             span_links: Vec::new(),
-            requirement_level: None,
         };
 
         let registry = Registry {

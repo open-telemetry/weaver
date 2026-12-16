@@ -115,7 +115,6 @@ fn resolve_fixture(test_dir: &str, target: ResolutionTarget) -> Result<V2Schema,
                                 | weaver_semconv::Error::LegacyRegistryManifest { .. }
                                 | weaver_semconv::Error::DeprecatedVersionField { .. }
                                 | weaver_semconv::Error::MissingManifestFileFormat { .. }
-                                | weaver_semconv::Error::MissingRequirementLevelWarning { .. }
                                 | weaver_semconv::Error::InvalidGroupStability { .. }
                         )
                 );
@@ -1503,7 +1502,6 @@ attribute_groups:
         brief: override b
 spans:
   - type: base.span
-    requirement_level: recommended
     kind: client
     name:
       note: base span
@@ -4097,7 +4095,6 @@ metrics:
     unit: "1"
     brief: Metric foo
     stability: stable
-    requirement_level: recommended
     attributes:
       - ref: attr.metric_own
 spans:
@@ -4105,7 +4102,6 @@ spans:
     kind: internal
     brief: Span bar
     stability: stable
-    requirement_level: recommended
     name:
       note: bar span
     attributes:
@@ -4114,7 +4110,6 @@ events:
   - name: baz
     brief: Event baz
     stability: stable
-    requirement_level: recommended
     attributes:
       - ref: attr.event_own
 "#;
@@ -4205,7 +4200,6 @@ spans:
       note: Base span.
     brief: Base span.
     stability: development
-    requirement_level: recommended
 "#,
     )
     .expect("write producer registry");
@@ -4264,7 +4258,6 @@ spans:
       note: Use example.operation.
     brief: Example operation.
     stability: development
-    requirement_level: recommended
     attributes:
       - ref_group: example.common
       - ref: example.name
@@ -4348,7 +4341,6 @@ spans:
       note: Use example.operation.
     brief: Example operation.
     stability: development
-    requirement_level: recommended
     attributes:
       - ref_group: example.common
 "#,
@@ -4397,7 +4389,6 @@ spans:
       note: Use example.operation.
     brief: Example operation.
     stability: development
-    requirement_level: recommended
     attributes:
       - ref_group: {private_id}
 "#

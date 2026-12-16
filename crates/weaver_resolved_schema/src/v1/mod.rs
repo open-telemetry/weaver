@@ -103,7 +103,6 @@ impl ResolvedTelemetrySchema {
         attrs: [Attribute; N],
         deprecated: Option<Deprecated>,
     ) {
-        use weaver_semconv::v1::signal_requirement_level::SignalRequirementLevel;
         let mut builder = catalog::test_utils::CatalogBuilder::from_catalog(&self.catalog);
         let attr_refs: Vec<attribute::AttributeRef> = attrs
             .into_iter()
@@ -128,7 +127,6 @@ impl ResolvedTelemetrySchema {
             metric_name: Some(metric_name.to_owned()),
             instrument: Some(weaver_semconv::v1::group::InstrumentSpec::Gauge),
             unit: Some("{things}".to_owned()),
-            requirement_level: Some(SignalRequirementLevel::Recommended),
             body: None,
             annotations: None,
             entity_associations: vec![],
@@ -180,7 +178,6 @@ impl ResolvedTelemetrySchema {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             body: None,
             annotations: None,
             entity_associations: vec![],
@@ -498,7 +495,6 @@ mod tests {
     use crate::v1::attribute::Attribute;
     use weaver_semconv::deprecated::Deprecated;
     use weaver_semconv::v1::group::GroupType;
-    use weaver_semconv::v1::signal_requirement_level::SignalRequirementLevel;
     use weaver_version::schema_changes::{SchemaItemChange, SchemaItemType};
 
     #[test]
@@ -807,46 +803,6 @@ mod tests {
     }
 
     #[test]
-    fn metric_requirement_level_stored_on_resolved_group() {
-        use crate::v1::registry::Group;
-        use weaver_semconv::v1::group::InstrumentSpec;
-
-        let mut schema = ResolvedTelemetrySchema::new("1.0", "", "");
-        schema.registry.groups.push(Group {
-            id: "metrics.test".to_owned(),
-            r#type: GroupType::Metric,
-            brief: "".to_owned(),
-            note: None,
-            prefix: "".to_owned(),
-            extends: None,
-            stability: None,
-            deprecated: None,
-            name: Some("metrics.test".to_owned()),
-            lineage: None,
-            display_name: None,
-            attributes: vec![],
-            span_kind: None,
-            events: vec![],
-            metric_name: Some("test.metric".to_owned()),
-            instrument: Some(InstrumentSpec::Counter),
-            unit: Some("{request}".to_owned()),
-            requirement_level: Some(SignalRequirementLevel::OptIn),
-            body: None,
-            annotations: None,
-            entity_associations: vec![],
-            visibility: None,
-            is_v2: false,
-            span_name: None,
-            span_links: Vec::new(),
-        });
-
-        let groups = schema.groups(GroupType::Metric);
-        assert_eq!(groups.len(), 1);
-        let group = groups.get("metrics.test").unwrap();
-        assert_eq!(group.requirement_level, Some(SignalRequirementLevel::OptIn));
-    }
-
-    #[test]
     fn test_resolved_schema_v1_attribute_map() {
         use crate::v1::attribute::Attribute;
         use crate::v1::registry::Group;
@@ -895,7 +851,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: None,
             lineage: None,
             display_name: None,
@@ -940,7 +895,6 @@ mod tests {
             metric_name: Some("cpu.time".to_owned()),
             instrument: Some(InstrumentSpec::Counter),
             unit: Some("s".to_owned()),
-            requirement_level: None,
             name: None,
             lineage: None,
             display_name: None,

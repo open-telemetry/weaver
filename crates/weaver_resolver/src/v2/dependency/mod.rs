@@ -14,7 +14,6 @@ use weaver_semconv::v2::attribute::RequirementLevel;
 use super::signals::{EntityAssociations, SignalKind};
 use weaver_semconv::v2::metric::InstrumentSpec;
 use weaver_semconv::v2::signal_id::SignalId;
-use weaver_semconv::v2::signal_requirement_level::SignalRequirementLevel;
 use weaver_semconv::v2::span::{SpanKindSpec, SpanName};
 use weaver_semconv::v2::CommonFields;
 
@@ -46,7 +45,6 @@ pub(crate) struct DepImportedMetric {
     pub name: SignalId,
     pub instrument: InstrumentSpec,
     pub unit: String,
-    pub requirement_level: Option<SignalRequirementLevel>,
     pub attributes: Vec<(Attribute, RequirementLevel, SchemaUrl, bool)>,
     pub entity_associations: EntityAssociations,
     pub association_origins: BTreeMap<String, SchemaUrl>,
@@ -72,7 +70,6 @@ pub(crate) struct DepImportedSpan {
     pub r#type: SignalId,
     pub kind: SpanKindSpec,
     pub name: SpanName,
-    pub requirement_level: Option<SignalRequirementLevel>,
     pub attributes: Vec<(Attribute, RequirementLevel, Option<bool>, SchemaUrl, bool)>,
     pub links: Vec<DepSpanLink>,
     pub entity_associations: EntityAssociations,
@@ -88,7 +85,6 @@ pub(crate) struct DepImportedSpan {
 #[derive(Debug, Clone)]
 pub(crate) struct DepImportedEvent {
     pub name: SignalId,
-    pub requirement_level: Option<SignalRequirementLevel>,
     pub attributes: Vec<(Attribute, RequirementLevel, SchemaUrl, bool)>,
     pub entity_associations: EntityAssociations,
     pub association_origins: BTreeMap<String, SchemaUrl>,
@@ -103,7 +99,6 @@ pub(crate) struct DepImportedEvent {
 #[derive(Debug, Clone)]
 pub(crate) struct DepImportedEntity {
     pub r#type: SignalId,
-    pub requirement_level: Option<SignalRequirementLevel>,
     pub identity: Vec<(Attribute, SchemaUrl, bool)>,
     pub description: Vec<(Attribute, RequirementLevel, SchemaUrl, bool)>,
     pub common: CommonFields,
@@ -133,25 +128,21 @@ pub(crate) enum DepSignalPayload {
         name: SignalId,
         instrument: InstrumentSpec,
         unit: String,
-        requirement_level: Option<SignalRequirementLevel>,
         attributes: Vec<(Attribute, RequirementLevel, SchemaUrl)>,
     },
     Span {
         r#type: SignalId,
         kind: SpanKindSpec,
         name: SpanName,
-        requirement_level: Option<SignalRequirementLevel>,
         attributes: Vec<(Attribute, RequirementLevel, Option<bool>, SchemaUrl)>,
         links: Vec<DepSpanLink>,
     },
     Event {
         name: SignalId,
-        requirement_level: Option<SignalRequirementLevel>,
         attributes: Vec<(Attribute, RequirementLevel, SchemaUrl)>,
     },
     Entity {
         r#type: SignalId,
-        requirement_level: Option<SignalRequirementLevel>,
         identity: Vec<(Attribute, SchemaUrl)>,
         description: Vec<(Attribute, RequirementLevel, SchemaUrl)>,
     },
@@ -575,12 +566,12 @@ mod tests {
         use weaver_semconv::v2::metric::InstrumentSpec;
 
         let metric = Metric {
+            requirement_level: None,
             name: SignalId::from("test.metric"),
             instrument: InstrumentSpec::Counter,
             unit: "1".to_owned(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: Default::default(),
             provenance: Provenance {
                 source: None,
@@ -724,12 +715,12 @@ mod tests {
         use weaver_semconv::v2::metric::InstrumentSpec;
 
         let metric = Metric {
+            requirement_level: None,
             name: SignalId::from("shared.metric"),
             instrument: InstrumentSpec::Counter,
             unit: "1".to_owned(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: Default::default(),
             provenance: Provenance {
                 source: None,
@@ -810,12 +801,12 @@ mod tests {
         use weaver_semconv::v2::metric::InstrumentSpec;
 
         let metric = Metric {
+            requirement_level: None,
             name: SignalId::from("upgraded.metric"),
             instrument: InstrumentSpec::Counter,
             unit: "1".to_owned(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: Default::default(),
             provenance: Provenance {
                 source: None,
