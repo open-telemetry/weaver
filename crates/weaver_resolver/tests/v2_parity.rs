@@ -4849,6 +4849,54 @@ metrics:
 }
 
 #[test]
+fn test_attribute_renamed_to_itself() {
+    let yaml = r#"file_format: definition/2
+attributes:
+  - key: my.attr
+    type: string
+    brief: my attr
+    stability: development
+    deprecated:
+      reason: renamed
+      renamed_to: my.attr
+"#;
+    match resolve_from_yaml(yaml, ResolutionTarget::V2) {
+        WResult::FatalErr(Error::AttributeRenamedToItself { attribute_key, .. }) => {
+            assert_eq!(attribute_key, "my.attr");
+        }
+        WResult::FatalErr(other) => panic!("Expected AttributeRenamedToItself, got: {other}"),
+        WResult::Ok(_) | WResult::OkWithNFEs(..) => panic!("Expected FatalErr, got Ok"),
+    }
+}
+
+#[test]
+fn test_v2_duplicate_attribute_definition() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let reg_dir = dir.path().join("registry");
+    std::fs::create_dir_all(&reg_dir).expect("create_dir");
+    let attr = r#"file_format: definition/2
+attributes:
+  - key: dup.attr
+    type: string
+    brief: dup
+    stability: development
+"#;
+    std::fs::write(reg_dir.join("a.yaml"), attr).expect("write a");
+    std::fs::write(reg_dir.join("b.yaml"), attr).expect("write b");
+    match resolve_fixture_raw(dir.path().to_str().unwrap(), ResolutionTarget::V2) {
+        WResult::FatalErr(e) => assert!(
+            matches!(
+                unwrap_compound_error(&e),
+                Error::DuplicateAttribute { attribute_key, provenances }
+                    if attribute_key == "dup.attr" && provenances.len() == 2
+            ),
+            "Expected DuplicateAttribute, got: {e:?}"
+        ),
+        WResult::Ok(_) | WResult::OkWithNFEs(..) => panic!("Expected FatalErr, got Ok"),
+    }
+}
+
+#[test]
 fn test_renamed_to_excluded_local_target() {
     let yaml = r#"file_format: definition/2
 attributes:

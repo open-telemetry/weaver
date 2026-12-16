@@ -402,7 +402,6 @@ pub enum Error {
 
     /// A v2 signal, refinement, or attribute group declared more than once.
     #[error("The {signal_type} `{signal_name}` is declared multiple times in the following locations:\n{provenances:?}")]
-    #[diagnostic(severity(Warning))]
     DuplicateSignal {
         /// The kind of definition (a signal type or `attribute_group`).
         signal_type: String,

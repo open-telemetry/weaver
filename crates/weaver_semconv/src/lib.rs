@@ -415,7 +415,7 @@ pub enum Error {
     },
 
     /// A v2 signal or refinement contains an invalid attribute reference.
-    #[error("Invalid attribute definition detected while resolving '{path_or_url:?}' ({signal_type}=`{signal_name}`, attribute_key=`{attribute_key}`). {error}")]
+    #[error("Invalid attribute definition detected while resolving '{path_or_url:?}' ({signal_type} `{signal_name}`, attribute `{attribute_key}`). {error}")]
     #[diagnostic(severity(Warning))]
     InvalidSignalAttributeWarning {
         /// The path or URL of the semantic convention asset.

@@ -1124,7 +1124,18 @@ mod tests {
         };
 
         let result = spec.validate("test_prov");
-        assert!(matches!(result, WResult::FatalErr(_)));
+        let WResult::FatalErr(err) = result else {
+            panic!("expected FatalErr");
+        };
+        let errs = match err {
+            Error::CompoundError(errs) => errs,
+            e => vec![e],
+        };
+        assert!(errs.iter().any(|e| matches!(
+            e,
+            Error::InvalidSignal { signal_type, signal_name, .. }
+                if signal_type == "span" && signal_name == "test.span"
+        )));
     }
 
     #[test]
@@ -1151,7 +1162,18 @@ mod tests {
         };
 
         let result = spec.validate("test_prov");
-        assert!(matches!(result, WResult::FatalErr(_)));
+        let WResult::FatalErr(err) = result else {
+            panic!("expected FatalErr");
+        };
+        let errs = match err {
+            Error::CompoundError(errs) => errs,
+            e => vec![e],
+        };
+        assert!(errs.iter().any(|e| matches!(
+            e,
+            Error::InvalidSignal { signal_type, signal_name, .. }
+                if signal_type == "span" && signal_name == "test.refinement"
+        )));
     }
 
     #[test]
