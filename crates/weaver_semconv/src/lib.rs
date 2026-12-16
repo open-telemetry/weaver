@@ -162,7 +162,7 @@ fn format_provenance(provenance: &Option<String>) -> String {
 #[non_exhaustive]
 pub enum Error {
     /// An attribute reference is duplicated within the same signal, group, entity, or refinement.
-    #[error("Duplicate attribute ref `{attribute_key}` in {signal_type} `{signal_name}`{provenance}", provenance = format_provenance(.provenance))]
+    #[error("Duplicate attribute ref `{attribute_key}` in {signal_type} `{signal_name}`{section}{provenance}", section = .section.as_ref().map(|s| format!(" ({s})")).unwrap_or_default(), provenance = format_provenance(.provenance))]
     #[diagnostic(help(
         "Remove the duplicate attribute reference `{attribute_key}` or rename one of them."
     ))]
@@ -173,6 +173,9 @@ pub enum Error {
         signal_name: String,
         /// The duplicate attribute key.
         attribute_key: String,
+        /// The part of the definition holding the duplicate (e.g. `identity`, `link to 'a.span'`).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        section: Option<String>,
         /// Optional provenance of the duplicate reference.
         #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<String>,

@@ -380,6 +380,7 @@ impl SemConvSpecV2 {
                 refs,
                 "attribute_group",
                 &ag.id().to_string(),
+                None,
                 provenance,
                 &mut fatal_errors,
             );
@@ -393,6 +394,7 @@ impl SemConvSpecV2 {
                 refs,
                 "metric",
                 &m.name.to_string(),
+                None,
                 provenance,
                 &mut fatal_errors,
             );
@@ -406,6 +408,7 @@ impl SemConvSpecV2 {
                 refs,
                 "span",
                 &s.r#type.to_string(),
+                None,
                 provenance,
                 &mut fatal_errors,
             );
@@ -414,6 +417,7 @@ impl SemConvSpecV2 {
                     link.attributes.iter().map(|a| a.base.r#ref.as_str()),
                     "span",
                     &s.r#type.to_string(),
+                    Some(format!("link to '{}'", link.r#ref)),
                     provenance,
                     &mut fatal_errors,
                 );
@@ -428,6 +432,7 @@ impl SemConvSpecV2 {
                 refs,
                 "event",
                 &e.name.to_string(),
+                None,
                 provenance,
                 &mut fatal_errors,
             );
@@ -438,6 +443,7 @@ impl SemConvSpecV2 {
                 id_refs,
                 "entity",
                 &e.r#type.to_string(),
+                Some("identity".to_owned()),
                 provenance,
                 &mut fatal_errors,
             );
@@ -446,6 +452,7 @@ impl SemConvSpecV2 {
                 desc_refs,
                 "entity",
                 &e.r#type.to_string(),
+                Some("description".to_owned()),
                 provenance,
                 &mut fatal_errors,
             );
@@ -460,6 +467,7 @@ impl SemConvSpecV2 {
                 refs,
                 "metric",
                 &mr.id.to_string(),
+                None,
                 provenance,
                 &mut fatal_errors,
             );
@@ -474,6 +482,7 @@ impl SemConvSpecV2 {
                 refs,
                 "span",
                 &sr.id.to_string(),
+                None,
                 provenance,
                 &mut fatal_errors,
             );
@@ -488,6 +497,7 @@ impl SemConvSpecV2 {
                 refs,
                 "event",
                 &er.id.to_string(),
+                None,
                 provenance,
                 &mut fatal_errors,
             );
@@ -498,6 +508,7 @@ impl SemConvSpecV2 {
                 id_refs,
                 "entity",
                 &er.id.to_string(),
+                Some("identity".to_owned()),
                 provenance,
                 &mut fatal_errors,
             );
@@ -509,6 +520,7 @@ impl SemConvSpecV2 {
                 desc_refs,
                 "entity",
                 &er.id.to_string(),
+                Some("description".to_owned()),
                 provenance,
                 &mut fatal_errors,
             );
@@ -559,6 +571,7 @@ fn check_duplicate_inline_refs<'a>(
     refs: impl IntoIterator<Item = &'a str>,
     signal_type: &str,
     signal_name: &str,
+    section: Option<String>,
     provenance: &str,
     fatal_errors: &mut Vec<Error>,
 ) {
@@ -569,6 +582,7 @@ fn check_duplicate_inline_refs<'a>(
                 signal_type: signal_type.to_owned(),
                 signal_name: signal_name.to_owned(),
                 attribute_key: r.to_owned(),
+                section: section.clone(),
                 provenance: Some(provenance.to_owned()),
             });
         }
@@ -1209,7 +1223,7 @@ mod tests {
             WResult::FatalErr(Error::CompoundError(errs)) => {
                 assert!(errs.iter().any(|e| matches!(
                     e,
-                    Error::DuplicateAttributeRef { signal_type, signal_name, attribute_key, provenance }
+                    Error::DuplicateAttributeRef { signal_type, signal_name, attribute_key, section: None, provenance }
                         if attribute_key == "duplicate.key"
                             && signal_type == "metric"
                             && signal_name == "test.metric"
@@ -1250,8 +1264,9 @@ links:
                 assert_eq!(errs.len(), 1);
                 assert!(matches!(
                     &errs[0],
-                    Error::DuplicateAttributeRef { signal_type, signal_name, attribute_key, .. }
+                    Error::DuplicateAttributeRef { signal_type, signal_name, attribute_key, section, .. }
                         if attribute_key == "duplicate.key" && signal_type == "span" && signal_name == "test.span"
+                            && section.as_deref() == Some("link to 'a.span'")
                 ));
             }
             WResult::FatalErr(e) => panic!("Expected CompoundError, got: {e}"),
