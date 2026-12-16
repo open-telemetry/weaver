@@ -469,6 +469,7 @@ mod tests {
             requirement_level: None,
             common: CommonFields::default(),
             provenance: Default::default(),
+            status: None,
         });
         baseline
             .registry
@@ -500,6 +501,7 @@ mod tests {
                 ..Default::default()
             },
             provenance: Default::default(),
+            status: None,
         });
         latest
             .registry
@@ -714,6 +716,7 @@ mod tests {
                             annotations: BTreeMap::new(),
                         },
                         provenance: Default::default(),
+                        status: None,
                     },
                     span::Span {
                         links: vec![],
@@ -736,6 +739,7 @@ mod tests {
                             annotations: BTreeMap::new(),
                         },
                         provenance: Default::default(),
+                        status: None,
                     },
                 ],
                 metrics: vec![
@@ -883,6 +887,7 @@ mod tests {
                         requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
+                        status: None,
                     },
                 }],
                 metrics: vec![],

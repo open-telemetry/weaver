@@ -760,6 +760,7 @@ mod tests {
                         annotations: BTreeMap::new(),
                     },
                     provenance: Default::default(),
+                    status: None,
                 }],
                 events: vec![Event {
                     requirement_level: None,

@@ -6,7 +6,7 @@ use weaver_semconv::v2::{
     attribute::RequirementLevel,
     signal_id::SignalId,
     signal_requirement_level::SignalRequirementLevel,
-    span::{SpanKindSpec, SpanName},
+    span::{SpanKindSpec, SpanName, SpanStatus},
     CommonFields,
 };
 
@@ -26,6 +26,9 @@ pub struct Span {
     pub kind: SpanKindSpec,
     /// The name pattern for the span.
     pub name: SpanName,
+    /// Guidance on how the span status should be set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<SpanStatus>,
     // TODO - Should we split attributes into "sampling_relevant" and "other" groups here?
     /// List of attributes that belong to this span.
     #[serde(default)]
@@ -170,6 +173,7 @@ mod tests {
                 annotations: Default::default(),
             },
             provenance: Default::default(),
+            status: None,
         };
 
         assert_eq!(span.id(), "http.client");

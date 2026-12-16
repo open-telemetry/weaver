@@ -335,6 +335,7 @@ mod test {
                     annotations: BTreeMap::new(),
                 },
                 provenance: Default::default(),
+                status: None,
             }],
             metrics: vec![Metric {
                 name: "test.metric".to_owned().into(),

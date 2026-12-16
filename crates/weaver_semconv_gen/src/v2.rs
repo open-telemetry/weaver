@@ -175,6 +175,7 @@ fn resolved_span<AC: AttributeCatalog>(s: &Span, catalog: &AC, deps: &[SchemaUrl
             requirement_level: s.requirement_level.clone(),
             common: s.common.clone(),
             provenance: Default::default(),
+            status: None,
         },
     })
 }
@@ -542,6 +543,7 @@ mod tests {
                     links: vec![],
                     common: CommonFields::default(),
                     provenance: Default::default(),
+                    status: None,
                 }],
                 metrics: vec![Metric {
                     name: "test.metric".to_owned().into(),
@@ -602,6 +604,7 @@ mod tests {
                         links: vec![],
                         common: CommonFields::default(),
                         provenance: Default::default(),
+                        status: None,
                     },
                 }],
                 metrics: vec![MetricRefinement {

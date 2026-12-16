@@ -1108,6 +1108,7 @@ mod tests {
                     entity_associations: vec![],
                     common: CommonFields::default(),
                     provenance: Default::default(),
+                    status: None,
                 }],
                 events: vec![Event {
                     name: SignalId::from("db.query".to_owned()),
@@ -1746,6 +1747,7 @@ mod tests {
                     ],
                     common: CommonFields::default(),
                     provenance: Default::default(),
+                    status: None,
                 }],
                 events: vec![],
                 entities: vec![entity("service", &["service.name"])],

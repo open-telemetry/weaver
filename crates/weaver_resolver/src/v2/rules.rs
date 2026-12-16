@@ -10,7 +10,7 @@ use weaver_semconv::v2::attribute::{
 };
 use weaver_semconv::v2::deprecated::Deprecated;
 use weaver_semconv::v2::signal_id::SignalId;
-use weaver_semconv::v2::span::SpanName;
+use weaver_semconv::v2::span::{SpanName, SpanStatus};
 use weaver_semconv::v2::stability::Stability;
 use weaver_semconv::v2::CommonFields;
 use weaver_semconv::YamlValue;
@@ -75,6 +75,15 @@ pub(crate) fn inherit_span_name(
     refinement_name
         .clone()
         .unwrap_or_else(|| parent_name.clone())
+}
+
+/// Returns `refinement_status` if set; otherwise inherits `parent_status`.
+#[must_use]
+pub(crate) fn inherit_span_status(
+    refinement_status: &Option<SpanStatus>,
+    parent_status: &Option<SpanStatus>,
+) -> Option<SpanStatus> {
+    refinement_status.clone().or_else(|| parent_status.clone())
 }
 
 /// Deep-merges parent and refinement annotations, with refinement keys taking precedence.
@@ -738,5 +747,21 @@ mod tests {
             }
             other => panic!("Unexpected: {other:?}"),
         }
+    }
+
+    #[test]
+    fn test_inherit_span_status() {
+        let parent = Some(SpanStatus {
+            note: Some("parent status note".to_owned()),
+        });
+        assert_eq!(inherit_span_status(&None, &parent), parent);
+
+        let override_status = Some(SpanStatus {
+            note: Some("child status note".to_owned()),
+        });
+        assert_eq!(
+            inherit_span_status(&override_status, &parent),
+            override_status
+        );
     }
 }

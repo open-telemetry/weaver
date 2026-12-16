@@ -824,6 +824,7 @@ impl RefinementKindSpec for SpanRefinementSpec {
             r#type,
             kind,
             name,
+            status,
             requirement_level,
             attributes,
             links,
@@ -857,6 +858,7 @@ impl RefinementKindSpec for SpanRefinementSpec {
                 r#type,
                 kind,
                 name,
+                status,
                 attributes: resolved_attrs,
                 links: resolved_links,
                 entity_associations: dep_signal.entity_associations,
@@ -898,6 +900,7 @@ impl RefinementKindSpec for SpanRefinementSpec {
         )?;
 
         let name = rules::inherit_span_name(&s_ref.name, &parent.name);
+        let status = rules::inherit_span_status(&s_ref.status, &parent.status);
         let span_attr_keys: HashSet<&str> =
             attributes.iter().map(|(a, _, _)| a.key.as_str()).collect();
         for template in &name.templates {
@@ -929,6 +932,7 @@ impl RefinementKindSpec for SpanRefinementSpec {
             r#type: parent.r#type,
             kind: parent.kind,
             name,
+            status,
             attributes,
             // Refinements cannot declare links; they inherit the parent's.
             links: parent.links,

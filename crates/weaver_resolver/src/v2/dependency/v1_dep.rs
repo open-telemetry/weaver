@@ -381,6 +381,7 @@ impl V1Dependency {
                     r#type,
                     kind: span_kind,
                     name,
+                    status: None,
                     requirement_level,
                     attributes: attrs
                         .into_iter()
@@ -538,6 +539,7 @@ impl V1Dependency {
                     r#type,
                     kind,
                     name,
+                    status: None,
                     requirement_level: g.requirement_level.clone().map(Into::into),
                     attributes,
                     links: Vec::new(),

@@ -138,6 +138,7 @@ fn emit_span(cat: &FinalCatalog, s: ResolvedSpan) -> V2Span {
         r#type: s.r#type,
         kind: s.kind,
         name: s.name,
+        status: s.status,
         attributes,
         entity_associations,
         links,

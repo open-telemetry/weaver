@@ -254,6 +254,7 @@ impl AccumulatedSamples {
                     links: vec![],
                     requirement_level: None,
                     common: inferred_common_fields(),
+                    status: None,
                 }
             })
             .collect::<Vec<_>>();

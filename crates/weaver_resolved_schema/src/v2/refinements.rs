@@ -70,6 +70,7 @@ mod tests {
                     requirement_level: None,
                     common: CommonFields::default(),
                     provenance: Default::default(),
+                    status: None,
                 },
             }],
             metrics: vec![MetricRefinement {

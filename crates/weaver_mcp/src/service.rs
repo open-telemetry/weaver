@@ -739,6 +739,7 @@ mod tests {
                         note: Some("HTTP client span".to_owned()),
                         ..Default::default()
                     },
+                    status: None,
                     attributes: vec![],
                     entity_associations: vec![],
                     common: CommonFields {
