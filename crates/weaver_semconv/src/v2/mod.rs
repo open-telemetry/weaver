@@ -569,7 +569,7 @@ fn check_identity_overlap<'a>(
 /// Appends an [`Error::DuplicateAttributeRef`] to `fatal_errors` for each repeated attribute key in `refs`.
 fn check_duplicate_inline_refs<'a>(
     refs: impl IntoIterator<Item = &'a str>,
-    signal_type: &str,
+    signal_type: &'static str,
     signal_name: &str,
     section: Option<String>,
     provenance: &str,
@@ -579,7 +579,7 @@ fn check_duplicate_inline_refs<'a>(
     for r in refs {
         if !seen.insert(r) {
             fatal_errors.push(Error::DuplicateAttributeRef {
-                signal_type: signal_type.to_owned(),
+                signal_type,
                 signal_name: signal_name.to_owned(),
                 attribute_key: r.to_owned(),
                 section: section.clone(),
@@ -1225,7 +1225,7 @@ mod tests {
                     e,
                     Error::DuplicateAttributeRef { signal_type, signal_name, attribute_key, section: None, provenance }
                         if attribute_key == "duplicate.key"
-                            && signal_type == "metric"
+                            && *signal_type == "metric"
                             && signal_name == "test.metric"
                             && provenance.as_deref() == Some("test_metric_prov")
                 )));
@@ -1265,7 +1265,7 @@ links:
                 assert!(matches!(
                     &errs[0],
                     Error::DuplicateAttributeRef { signal_type, signal_name, attribute_key, section, .. }
-                        if attribute_key == "duplicate.key" && signal_type == "span" && signal_name == "test.span"
+                        if attribute_key == "duplicate.key" && *signal_type == "span" && signal_name == "test.span"
                             && section.as_deref() == Some("link to 'a.span'")
                 ));
             }
@@ -1291,7 +1291,7 @@ links:
                 assert!(errs.iter().any(|e| matches!(
                     e,
                     Error::DuplicateAttributeRef { signal_type, signal_name, attribute_key, .. }
-                        if attribute_key == "duplicate.key" && signal_type == "attribute_group" && signal_name == "test.group"
+                        if attribute_key == "duplicate.key" && *signal_type == "attribute_group" && signal_name == "test.group"
                 )));
             }
             WResult::FatalErr(e) => panic!("Expected CompoundError, got: {e}"),

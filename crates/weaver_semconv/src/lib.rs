@@ -168,7 +168,7 @@ pub enum Error {
     ))]
     DuplicateAttributeRef {
         /// The kind of definition (a signal type or `attribute_group`).
-        signal_type: String,
+        signal_type: &'static str,
         /// The name of the definition.
         signal_name: String,
         /// The duplicate attribute key.

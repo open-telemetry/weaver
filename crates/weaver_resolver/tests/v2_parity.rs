@@ -2730,7 +2730,7 @@ metrics:
                     errs.iter().any(|e| matches!(
                         e,
                         weaver_semconv::Error::DuplicateAttributeRef { signal_type, signal_name, attribute_key, .. }
-                            if attribute_key == "experimental.attr" && signal_type == "metric" && signal_name == "stable.metric"
+                            if attribute_key == "experimental.attr" && *signal_type == "metric" && signal_name == "stable.metric"
                     )),
                     "Target {target:?} expected DuplicateAttributeRef in CompoundError, got: {errs:?}"
                 );
