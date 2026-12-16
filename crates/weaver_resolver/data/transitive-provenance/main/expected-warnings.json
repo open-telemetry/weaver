@@ -1,9 +1,10 @@
 [
   {
     "FailToResolveDefinition": {
-      "MissingRequirementLevelWarning": {
+      "SignalMissingRequirementLevelWarning": {
         "path_or_url": "data/transitive-provenance/base/semconv.yaml",
-        "group_id": "metric.base.uptime"
+        "signal_type": "metric",
+        "signal_name": "base.uptime"
       }
     }
   }

@@ -424,7 +424,7 @@ mod tests {
         let message = format!("{error:?}");
         assert!(
             message.contains("EntityRefinementChangedIdentity")
-                && message.contains("attribute_id: \"dep.id\""),
+                && message.contains("attribute_key: \"dep.id\""),
             "got: {message}"
         );
         Ok(())
@@ -482,7 +482,8 @@ mod tests {
                 Err(e) => {
                     let msg = e.to_string();
                     assert!(
-                        msg.contains("metric.user.metric") && msg.contains("base.attr"),
+                        (msg.contains("'user.metric'") || msg.contains("'metric.user.metric'"))
+                            && msg.contains("base.attr"),
                         "Expected an unresolved attribute reference on target {target:?}, got: {msg}"
                     );
                 }
@@ -515,7 +516,8 @@ mod tests {
                 Err(e) => {
                     let msg = e.to_string();
                     assert!(
-                        msg.contains("metric.refiner.user.metric") && msg.contains("base.attr"),
+                        (msg.contains("'refiner.user.metric'") || msg.contains("'metric.refiner.user.metric'"))
+                            && msg.contains("base.attr"),
                         "Expected an unresolved attribute reference on target {target:?}, got: {msg}"
                     );
                 }
@@ -742,6 +744,7 @@ mod tests {
                 matches!(
                     e,
                     Error::ExcludedFromDependencyResolution { id, used_in, .. }
+                        | Error::ReferencesExcludedDefinition { id, signal_name: used_in, .. }
                         if id == expected_id && used_in == expected_used_in
                 )
             });
@@ -811,11 +814,12 @@ metrics:
                     assert!(
                         errors.iter().any(|e| matches!(
                             e,
-                            Error::UnresolvedAttributeRef {
-                                group_id,
-                                attribute_ref,
+                            Error::UnresolvedSignalAttributeRef {
+                                signal_type,
+                                signal_name,
+                                attribute_key: attribute_ref,
                                 ..
-                            } if group_id == "metric.consumer.requests" && attribute_ref == "parent.excluded"
+                            } if signal_type == "metric" && signal_name == "consumer.requests" && attribute_ref == "parent.excluded"
                         )),
                         "expected UnresolvedAttributeRef for parent.excluded, got {errors:#?}"
                     );
@@ -871,10 +875,11 @@ metric_refinements:
                         errors.iter().any(|e| matches!(
                             e,
                             Error::UnresolvedRefinementParent {
-                                refinement_id,
+                                signal_type,
+                                signal_name,
                                 r#ref,
                                 ..
-                            } if refinement_id == "consumer.requests" && r#ref == "parent.excluded.metric"
+                            } if signal_type == "metric" && signal_name == "consumer.requests" && r#ref == "parent.excluded.metric"
                         )),
                         "expected UnresolvedRefinementParent for parent.excluded.metric, got {errors:#?}"
                     );
@@ -967,11 +972,11 @@ metrics:
                     assert!(
                         errors.iter().any(|e| matches!(
                             e,
-                            Error::UnresolvedAttributeRef {
-                                group_id,
-                                attribute_ref,
+                            Error::UnresolvedSignalAttributeRef {
+                                signal_name,
+                                attribute_key: attribute_ref,
                                 ..
-                            } if group_id == "metric.consumer.also.excluded" && attribute_ref == "parent.excluded"
+                            } if signal_name == "consumer.also.excluded" && attribute_ref == "parent.excluded"
                         )),
                         "expected UnresolvedAttributeRef for parent.excluded, got {errors:#?}"
                     );
@@ -2624,8 +2629,8 @@ groups:
         assert!(
             matches!(
                 native_errors.as_slice(),
-                [Error::UnresolvedEntityAssociation { entity_type, .. }]
-                    if entity_type == "host"
+                [Error::UnresolvedSignalEntityAssociation { signal_type, entity_type, .. }]
+                    if signal_type == "metric" && entity_type == "host"
             ),
             "`base_excluded` hides `host` across dependency boundary under native: {native_errors:?}"
         );
@@ -2912,11 +2917,16 @@ groups:
         for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
             let errors =
                 entity_assoc_fixture_fatal_errors_with_engine("local_private_assoc", target);
+            let expected_used_in = match target {
+                ResolutionTarget::V1 => "metric.private.request.count",
+                ResolutionTarget::V2 => "private.request.count",
+            };
             assert!(
                 matches!(
                     errors.as_slice(),
-                    [Error::ExcludedFromDependencyResolution { id, used_in, .. }]
-                        if id == "host" && used_in == "metric.private.request.count"
+                    [Error::ExcludedFromDependencyResolution { id, used_in, .. }
+                        | Error::ReferencesExcludedDefinition { id, signal_name: used_in, .. }]
+                        if id == "host" && used_in == expected_used_in
                 ),
                 "a public metric must not export a reference to a private entity: {errors:?}"
             );
@@ -3099,7 +3109,7 @@ groups:
         let result = AttributeCatalog::upgrade_attribute_with_source(orig_aws, &lookup_ctx);
         match result {
             Err(Error::AttributeNotFoundInUpgradedSchema {
-                attribute_name,
+                attribute_key: attribute_name,
                 original_url,
                 upgraded_url,
             }) => {

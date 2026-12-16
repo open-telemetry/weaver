@@ -1,17 +1,19 @@
 [
   {
     "FailToResolveDefinition": {
-      "MissingRequirementLevelWarning": {
+      "SignalMissingRequirementLevelWarning": {
         "path_or_url": "data/compatible-version-conflict-published/registry_c_v1_2/semconv.yaml",
-        "group_id": "metric.c.metric.1"
+        "signal_type": "metric",
+        "signal_name": "c.metric.1"
       }
     }
   },
   {
     "FailToResolveDefinition": {
-      "MissingRequirementLevelWarning": {
+      "SignalMissingRequirementLevelWarning": {
         "path_or_url": "data/compatible-version-conflict-published/registry_c_v1_2/semconv.yaml",
-        "group_id": "span.c.span.2"
+        "signal_type": "span",
+        "signal_name": "c.span.2"
       }
     }
   }

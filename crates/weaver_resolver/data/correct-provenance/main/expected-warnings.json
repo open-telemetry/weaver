@@ -1,25 +1,28 @@
 [
   {
     "FailToResolveDefinition": {
-      "MissingRequirementLevelWarning": {
+      "SignalMissingRequirementLevelWarning": {
         "path_or_url": "data/correct-provenance/middle/semconv.yaml",
-        "group_id": "metric.middle.throughput"
+        "signal_type": "metric",
+        "signal_name": "middle.throughput"
       }
     }
   },
   {
     "FailToResolveDefinition": {
-      "MissingRequirementLevelWarning": {
+      "SignalMissingRequirementLevelWarning": {
         "path_or_url": "data/correct-provenance/base/semconv.yaml",
-        "group_id": "metric.base.uptime"
+        "signal_type": "metric",
+        "signal_name": "base.uptime"
       }
     }
   },
   {
     "FailToResolveDefinition": {
-      "MissingRequirementLevelWarning": {
+      "SignalMissingRequirementLevelWarning": {
         "path_or_url": "data/correct-provenance/base/semconv.yaml",
-        "group_id": "metric.base.uptime"
+        "signal_type": "metric",
+        "signal_name": "base.uptime"
       }
     }
   }

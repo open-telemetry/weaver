@@ -9,9 +9,10 @@
   },
   {
     "FailToResolveDefinition": {
-      "MissingRequirementLevelWarning": {
+      "SignalMissingRequirementLevelWarning": {
         "path_or_url": "data/v1-dependency-syntax/dep/semconv.yaml",
-        "group_id": "metric.dep.uptime"
+        "signal_type": "metric",
+        "signal_name": "dep.uptime"
       }
     }
   }

@@ -412,15 +412,17 @@ fn resolve_category<'a, T: ImportableDepItem, C: SchemaCacheLookup>(
                     cache_lookup,
                 )?;
                 let Some(mut upgraded) = upgraded else {
-                    return Err(Error::GroupNotFoundInUpgradedSchema {
-                        group_id: item.key().to_string(),
+                    return Err(Error::SignalNotFoundInUpgradedSchema {
+                        signal_type: T::FIELD.signal_type().to_owned(),
+                        signal_name: item.key().to_string(),
                         original_url: item.origin().to_string(),
                         upgraded_url: chosen_url.to_string(),
                     });
                 };
                 if upgraded.excluded() {
-                    return Err(Error::GroupNotFoundInUpgradedSchema {
-                        group_id: item.key().to_string(),
+                    return Err(Error::SignalNotFoundInUpgradedSchema {
+                        signal_type: T::FIELD.signal_type().to_owned(),
+                        signal_name: item.key().to_string(),
                         original_url: item.origin().to_string(),
                         upgraded_url: chosen_url.to_string(),
                     });
@@ -468,10 +470,10 @@ enum RivalNameWarning {
     GroupName,
 }
 
-/// Appends `DuplicateGroupId` and optional name collision warnings when multiple distinct origins define the same item.
+/// Appends `DuplicateSignal` and optional name collision warnings when multiple distinct origins define the same item.
 fn collect_rival_warnings(
     rivals: BTreeMap<String, Vec<SemconvProvenance>>,
-    id_prefix: Option<&str>,
+    field: ImportField,
     name_warning: RivalNameWarning,
     duplicate_group_ids: &mut Vec<Error>,
     duplicate_metric_names: &mut Vec<Error>,
@@ -480,12 +482,9 @@ fn collect_rival_warnings(
     for (name, provs) in rivals {
         let unique_provs: Vec<SemconvProvenance> = provs.into_iter().unique().collect();
         if unique_provs.len() > 1 {
-            let group_id = match id_prefix {
-                Some(prefix) => format!("{prefix}.{name}"),
-                None => name.clone(),
-            };
-            duplicate_group_ids.push(Error::DuplicateGroupId {
-                group_id,
+            duplicate_group_ids.push(Error::DuplicateSignal {
+                signal_type: field.signal_type().to_owned(),
+                signal_name: name.clone(),
                 provenances: unique_provs.clone(),
             });
             match name_warning {
@@ -507,7 +506,7 @@ fn collect_rival_warnings(
     }
 }
 
-/// Records a `DuplicateGroupId` error when an imported signal collides with a local refinement ID.
+/// Records a `DuplicateSignal` error when an imported signal collides with a local refinement ID.
 fn collect_imported_refinement_collisions<I: ImportableDepItem, R>(
     imported: &[I],
     local_refinements: &BTreeMap<SignalId, Indexed<R>>,
@@ -516,8 +515,9 @@ fn collect_imported_refinement_collisions<I: ImportableDepItem, R>(
     for item in imported {
         let key = item.key();
         if let Some(refinement) = local_refinements.get(key) {
-            duplicate_group_ids.push(Error::DuplicateGroupId {
-                group_id: key.to_string(),
+            duplicate_group_ids.push(Error::DuplicateSignal {
+                signal_type: I::FIELD.signal_type().to_owned(),
+                signal_name: key.to_string(),
                 provenances: vec![
                     refinement.provenance.clone(),
                     SemconvProvenance::new(item.origin().clone(), ""),
@@ -642,7 +642,7 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
 
     collect_rival_warnings(
         metric_rivals,
-        Some("metric"),
+        ImportField::Metrics,
         RivalNameWarning::MetricName,
         &mut duplicate_group_ids,
         &mut duplicate_metric_names,
@@ -650,7 +650,7 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
     );
     collect_rival_warnings(
         span_rivals,
-        Some("span"),
+        ImportField::Spans,
         RivalNameWarning::GroupName,
         &mut duplicate_group_ids,
         &mut duplicate_metric_names,
@@ -658,7 +658,7 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
     );
     collect_rival_warnings(
         event_rivals,
-        Some("event"),
+        ImportField::Events,
         RivalNameWarning::GroupName,
         &mut duplicate_group_ids,
         &mut duplicate_metric_names,
@@ -666,7 +666,7 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
     );
     collect_rival_warnings(
         entity_rivals,
-        Some("entity"),
+        ImportField::Entities,
         RivalNameWarning::GroupName,
         &mut duplicate_group_ids,
         &mut duplicate_metric_names,
@@ -674,7 +674,7 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
     );
     collect_rival_warnings(
         ag_rivals,
-        None,
+        ImportField::AttributeGroups,
         RivalNameWarning::None,
         &mut duplicate_group_ids,
         &mut duplicate_metric_names,

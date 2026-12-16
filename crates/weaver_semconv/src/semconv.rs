@@ -616,7 +616,7 @@ mod tests {
         )));
         assert!(nfes.iter().any(|e| matches!(
             e,
-            Error::MissingRequirementLevelWarning { path_or_url, .. }
+            Error::SignalMissingRequirementLevelWarning { path_or_url, .. }
                 if path_or_url == "data/sub/metrics.yaml"
         )));
 

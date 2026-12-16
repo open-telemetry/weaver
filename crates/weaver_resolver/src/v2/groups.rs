@@ -20,6 +20,7 @@ use super::attributes::Catalog;
 use super::dependency::{DepImportedAttributeGroup, V2Dependencies};
 use super::index::{Index, Indexed};
 use super::rules;
+use super::signals::{SignalKind, UsedIn};
 use crate::error::Error;
 use crate::graph::chosen_versions::SchemaCacheLookup;
 use crate::graph::exclusion::is_excluded;
@@ -98,6 +99,18 @@ impl ExpandKey {
                 .map(|name| Self::Event(SignalId::from(name)))
         };
         [Some(Self::Group(ref_id.clone())), signal_key]
+    }
+}
+
+impl ExpandKey {
+    /// Returns the definition this key expands, for diagnostics.
+    fn used_in(&self) -> UsedIn<'_> {
+        match self {
+            Self::Group(id) => UsedIn::attribute_group(id.as_ref()),
+            Self::Span(id) => UsedIn::signal(SignalKind::Span, id.as_ref()),
+            Self::Metric(id) => UsedIn::signal(SignalKind::Metric, id.as_ref()),
+            Self::Event(id) => UsedIn::signal(SignalKind::Event, id.as_ref()),
+        }
     }
 }
 
@@ -328,7 +341,7 @@ fn dep_group_to_expanded(dep_ag: DepImportedAttributeGroup, ref_id: &SignalId) -
 fn merge_included_group(
     included: &ExpandedGroup,
     ref_id: &SignalId,
-    consumer_id: &str,
+    consumer: UsedIn<'_>,
     is_consumer_public: bool,
     is_consumer_excluded: bool,
     inherited_excluded_source: Option<&mut Option<(String, &'static str)>>,
@@ -339,19 +352,21 @@ fn merge_included_group(
 ) -> Result<(), Error> {
     if let Some(sig_type) = included.signal_type {
         warnings.push(Error::DeprecatedSignalRefGroup {
-            used_in: consumer_id.to_owned(),
+            signal_type: consumer.signal_type.to_owned(),
+            signal_name: consumer.signal_name.to_owned(),
             ref_group: ref_id.to_string(),
-            signal_type: sig_type.to_owned(),
+            ref_signal_type: sig_type.to_owned(),
             provenance: provenance.map(|p| Box::new(p.clone())),
         });
     }
 
     if let Some((ex_id, ex_type)) = included.exclusion_taint(ref_id) {
         if is_consumer_public && !is_consumer_excluded {
-            return Err(Error::ExcludedFromDependencyResolution {
+            return Err(Error::ReferencesExcludedDefinition {
                 id: ex_id,
                 r#type: ex_type.to_owned(),
-                used_in: consumer_id.to_owned(),
+                signal_type: consumer.signal_type.to_owned(),
+                signal_name: consumer.signal_name.to_owned(),
                 provenance: provenance.map(|p| Box::new(p.clone())),
             });
         }
@@ -365,9 +380,12 @@ fn merge_included_group(
     let mut dup_errors = Vec::new();
     for item in &included.items {
         if let Some(existing) = items_map.get(&item.key) {
-            dup_errors.push(Error::DuplicateAttributeId {
-                attribute_id: item.key.clone(),
-                group_ids: vec![existing.origin_group.to_string(), ref_id.to_string()],
+            dup_errors.push(Error::DuplicateSignalAttribute {
+                signal_type: consumer.signal_type.to_owned(),
+                signal_name: consumer.signal_name.to_owned(),
+                attribute_key: item.key.clone(),
+                ref_groups: vec![existing.origin_group.to_string(), ref_id.to_string()],
+                provenance: provenance.map(|p| Box::new(p.clone())),
             });
         } else {
             let mut item = item.clone();
@@ -422,7 +440,8 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
 
         let target =
             lookup_target_by_key(key, self.index).ok_or_else(|| Error::UnresolvedRefGroup {
-                used_in: key.to_string(),
+                signal_type: key.used_in().signal_type.to_owned(),
+                signal_name: key.to_string(),
                 ref_group: key.to_string(),
                 provenance: None,
             })?;
@@ -477,6 +496,7 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
                     AttributeGroup::Public(p) => &p.attributes,
                 };
                 self.expand_entries(
+                    key,
                     &consumer_id,
                     raw_attributes,
                     &mut items_map,
@@ -488,6 +508,7 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
             }
             TargetKind::Metric(m) => {
                 self.expand_entries(
+                    key,
                     &consumer_id,
                     &m.item.attributes,
                     &mut items_map,
@@ -499,6 +520,7 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
             }
             TargetKind::Event(e) => {
                 self.expand_entries(
+                    key,
                     &consumer_id,
                     &e.item.attributes,
                     &mut items_map,
@@ -510,6 +532,7 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
             }
             TargetKind::Span(s) => {
                 self.expand_entries(
+                    key,
                     &consumer_id,
                     &s.item.attributes,
                     &mut items_map,
@@ -540,6 +563,7 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
     #[allow(clippy::too_many_arguments)]
     fn expand_entries<E: ExpandableAttrEntry>(
         &mut self,
+        consumer_key: &ExpandKey,
         consumer_id: &SignalId,
         raw_attributes: &[E],
         items_map: &mut BTreeMap<String, GroupAttributeItem>,
@@ -561,7 +585,8 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
                             .deps
                             .lookup_attribute_group(ref_id.as_ref(), self.cache_lookup)?
                             .ok_or_else(|| Error::UnresolvedRefGroup {
-                                used_in: consumer_id.to_string(),
+                                signal_type: consumer_key.used_in().signal_type.to_owned(),
+                                signal_name: consumer_id.to_string(),
                                 ref_group: ref_id.to_string(),
                                 provenance: Some(Box::new(provenance.clone())),
                             })?;
@@ -579,7 +604,7 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
                 merge_included_group(
                     included,
                     &ref_id,
-                    consumer_id.as_ref(),
+                    consumer_key.used_in(),
                     is_consumer_public,
                     is_consumer_excluded,
                     Some(inherited_excluded_source),
@@ -634,7 +659,11 @@ pub(crate) fn expand<'a, C: SchemaCacheLookup>(
                     .iter()
                     .filter(|i| i.origin_group == *id || i.dep_base.is_some())
                 {
-                    catalog.check_group_item(item, id.as_ref(), Some(&indexed_group.provenance))?;
+                    catalog.check_group_item(
+                        item,
+                        UsedIn::attribute_group(id.as_ref()),
+                        Some(&indexed_group.provenance),
+                    )?;
                 }
             }
             continue;
@@ -650,7 +679,7 @@ pub(crate) fn expand<'a, C: SchemaCacheLookup>(
             for item in items {
                 let resolved_attr = catalog.resolve_group_item(
                     &item,
-                    id.as_ref(),
+                    UsedIn::attribute_group(id.as_ref()),
                     is_group_excluded,
                     Some(&indexed_group.provenance),
                 )?;
@@ -686,7 +715,7 @@ pub(crate) fn collect_refinement_group_items<C: SchemaCacheLookup>(
     ref_groups: &[SignalId],
     expanded_groups: &ExpandedGroups,
     catalog: &Catalog<'_, C>,
-    consumer_id: &str,
+    consumer: UsedIn<'_>,
     is_consumer_excluded: bool,
     is_span_consumer: bool,
     provenance: Option<&SemconvProvenance>,
@@ -702,7 +731,8 @@ pub(crate) fn collect_refinement_group_items<C: SchemaCacheLookup>(
             &dep_expanded
         } else {
             return Err(Error::UnresolvedRefGroup {
-                used_in: consumer_id.to_owned(),
+                signal_type: consumer.signal_type.to_owned(),
+                signal_name: consumer.signal_name.to_owned(),
                 ref_group: group_id.to_string(),
                 provenance: provenance.map(|p| Box::new(p.clone())),
             });
@@ -711,7 +741,7 @@ pub(crate) fn collect_refinement_group_items<C: SchemaCacheLookup>(
         merge_included_group(
             eg,
             group_id,
-            consumer_id,
+            consumer,
             true,
             is_consumer_excluded,
             None,
@@ -812,7 +842,7 @@ spans:
 "#;
         let err = expand_yaml(yaml).unwrap_err();
         assert!(
-            matches!(err, Error::CompoundError(ref errs) if errs.iter().any(|e| matches!(e, Error::DuplicateAttributeId { attribute_id, .. } if attribute_id == "shared.attr"))),
+            matches!(err, Error::CompoundError(ref errs) if errs.iter().any(|e| matches!(e, Error::DuplicateSignalAttribute { attribute_key, .. } if attribute_key == "shared.attr"))),
             "Expected DuplicateAttributeId for diamond ref_group, got: {err:?}"
         );
     }
@@ -834,7 +864,7 @@ attribute_groups:
 "#;
         let err = expand_yaml(yaml).unwrap_err();
         assert!(
-            matches!(err, Error::UnresolvedAttributeRef { ref group_id, ref attribute_ref, .. } if group_id == "g.internal" && attribute_ref == "does.not.exist"),
+            matches!(err, Error::UnresolvedSignalAttributeRef { ref signal_type, ref signal_name, ref attribute_key, .. } if signal_type == "attribute_group" && signal_name == "g.internal" && attribute_key == "does.not.exist"),
             "Expected UnresolvedAttributeRef for an unused internal group, got: {err:?}"
         );
     }
@@ -855,7 +885,7 @@ attribute_groups:
 "#;
         let err = expand_yaml(yaml).unwrap_err();
         assert!(
-            matches!(err, Error::UnresolvedAttributeRef { ref group_id, .. } if group_id == "g.b"),
+            matches!(err, Error::UnresolvedSignalAttributeRef { ref signal_name, .. } if signal_name == "g.b"),
             "got: {err:?}"
         );
     }
@@ -906,7 +936,7 @@ spans:
 "#;
         let err = expand_yaml(yaml).unwrap_err();
         assert!(
-            matches!(err, Error::CompoundError(ref errs) if errs.iter().any(|e| matches!(e, Error::DuplicateAttributeId { attribute_id, .. } if attribute_id == "shared.attr"))),
+            matches!(err, Error::CompoundError(ref errs) if errs.iter().any(|e| matches!(e, Error::DuplicateSignalAttribute { attribute_key, .. } if attribute_key == "shared.attr"))),
             "Expected DuplicateAttributeId when listing same ref_group twice, got: {err:?}"
         );
     }

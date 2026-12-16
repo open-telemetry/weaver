@@ -137,6 +137,54 @@ pub enum Error {
         provenance: Option<Box<Provenance>>,
     },
 
+    /// An unresolved attribute reference in a v2 signal, refinement, or attribute group.
+    #[error("The following attribute reference is not resolved for the {signal_type} '{signal_name}'.\nAttribute reference: {attribute_key}{provenance}", provenance = format_provenance(.provenance))]
+    #[diagnostic(help(
+        "Define the attribute in this registry, or import it from a dependency via `imports:`."
+    ))]
+    UnresolvedSignalAttributeRef {
+        /// The kind of the referencing definition (`metric`, `span`, `event`, `entity`, or `attribute_group`).
+        signal_type: String,
+        /// The name of the referencing definition.
+        signal_name: String,
+        /// The unresolved attribute key.
+        attribute_key: String,
+        /// The provenance of the reference (URL or path).
+        provenance: Option<Box<Provenance>>,
+    },
+
+    /// A v2 signal's `entity_associations` entry references an undefined entity.
+    #[error("The following entity association is not resolved for the {signal_type} '{signal_name}'.\nEntity association: {entity_type}{provenance}", provenance = format_provenance(.provenance))]
+    #[diagnostic(help(
+        "Check the spelling. Define the entity in this registry, or depend on a registry that defines it."
+    ))]
+    UnresolvedSignalEntityAssociation {
+        /// The kind of signal that holds the association.
+        signal_type: String,
+        /// The name of the signal that holds the association.
+        signal_name: String,
+        /// The undefined entity type.
+        entity_type: String,
+        /// The provenance of the signal (URL or path).
+        provenance: Option<Box<Provenance>>,
+    },
+
+    /// A v2 signal's `entity_associations` entry matches entities declared by multiple dependencies.
+    #[error("The entity association '{entity_type}' of {signal_type} '{signal_name}' is ambiguous.\nDeclared by: {}", registries.join(", "))]
+    #[diagnostic(help(
+        "These registries declare unrelated entities under one name. Import the one you mean, or define the entity in this registry."
+    ))]
+    AmbiguousSignalEntityAssociation {
+        /// The kind of signal that holds the association.
+        signal_type: String,
+        /// The name of the signal that holds the association.
+        signal_name: String,
+        /// The entity type declared by multiple registries.
+        entity_type: String,
+        /// The registries that declare an entity under that name.
+        registries: Vec<String>,
+    },
+
     /// An `entity_associations` entry references an undefined entity.
     #[error("The following entity association is not resolved for the group '{group_id}'.\nEntity association: {entity_type}{provenance}", provenance = format_provenance(.provenance))]
     #[diagnostic(help(
@@ -177,13 +225,15 @@ pub enum Error {
     },
 
     /// An unresolved refinement parent reference.
-    #[error("Refinement `{refinement_id}` refers to `{ref}` which is not resolved.{provenance}", provenance = format_provenance(.provenance))]
+    #[error("The {signal_type} refinement `{signal_name}` refers to `{ref}` which is not resolved.{provenance}", provenance = format_provenance(.provenance))]
     #[diagnostic(help(
         "Check that the parent `{r#ref}` is defined in this registry or in a declared dependency."
     ))]
     UnresolvedRefinementParent {
+        /// The kind of signal refined (`metric`, `span`, `event`, or `entity`).
+        signal_type: String,
         /// The id of the refinement with the issue.
-        refinement_id: String,
+        signal_name: String,
         /// The unresolved parent reference.
         r#ref: String,
         /// The provenance of the reference (URL or path).
@@ -202,13 +252,15 @@ pub enum Error {
     },
 
     /// An unresolved `ref_group` reference in a group or signal.
-    #[error("The attribute group `{ref_group}` referenced by `{used_in}` is not resolved.{provenance}", provenance = format_provenance(.provenance))]
+    #[error("The attribute group `{ref_group}` referenced by {signal_type} `{signal_name}` is not resolved.{provenance}", provenance = format_provenance(.provenance))]
     #[diagnostic(help(
         "`ref_group` resolves local `attribute_groups` only. If `{ref_group}` comes from a dependency, import it via `imports:` first."
     ))]
     UnresolvedRefGroup {
-        /// The id of the group or signal containing the `ref_group` reference.
-        used_in: String,
+        /// The kind of definition containing the `ref_group` reference.
+        signal_type: String,
+        /// The name of the definition containing the `ref_group` reference.
+        signal_name: String,
         /// The unresolved `ref_group` id.
         ref_group: String,
         /// The provenance of the reference.
@@ -216,15 +268,17 @@ pub enum Error {
     },
 
     /// A `ref_group` references a signal instead of an `attribute_group`.
-    #[error("`{used_in}` uses `ref_group: {ref_group}`, which references a `{signal_type}` signal rather than an `attribute_group`. Extract a shared `attribute_group` instead; referencing signals via `ref_group` is deprecated and will be removed in a future version.{provenance}", provenance = format_provenance(.provenance))]
+    #[error("{signal_type} `{signal_name}` uses `ref_group: {ref_group}`, which references a `{ref_signal_type}` signal rather than an `attribute_group`. Extract a shared `attribute_group` instead; referencing signals via `ref_group` is deprecated and will be removed in a future version.{provenance}", provenance = format_provenance(.provenance))]
     #[diagnostic(severity(Warning))]
     DeprecatedSignalRefGroup {
-        /// The signal, group, or refinement containing the `ref_group`.
-        used_in: String,
+        /// The kind of definition containing the `ref_group` (a signal type or `attribute_group`).
+        signal_type: String,
+        /// The name of the signal, group, or refinement containing the `ref_group`.
+        signal_name: String,
         /// The `ref_group` target string (e.g. `span.gen_ai.client.inference`).
         ref_group: String,
         /// The kind of signal referenced (`span`, `metric`, or `event`).
-        signal_type: String,
+        ref_signal_type: String,
         /// Optional provenance of the referencing definition.
         #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<Box<Provenance>>,
@@ -262,6 +316,59 @@ pub enum Error {
         provenance: Option<Box<Provenance>>,
     },
 
+    /// A v2 definition references an item marked `dependency_resolution.exclude: true`.
+    /// Cross-registry references always fail; within the same registry, this
+    /// only fires when the using definition is not itself excluded.
+    #[error("{type} '{id}' is marked as excluded from dependency resolution and cannot be used by {signal_type} '{signal_name}'{provenance}", provenance = format_provenance(.provenance))]
+    #[diagnostic(help(
+        "Remove `dependency_resolution.exclude: true` from `{id}`, or mark `{signal_name}` as excluded as well."
+    ))]
+    ReferencesExcludedDefinition {
+        /// Id of the excluded item.
+        id: String,
+        /// Kind of the excluded item.
+        r#type: String,
+        /// The kind of the using definition (a signal type or `attribute_group`).
+        signal_type: String,
+        /// The name of the using definition.
+        signal_name: String,
+        /// Optional provenance of the using definition.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provenance: Option<Box<Provenance>>,
+    },
+
+    /// A v2 signal or attribute group references an attribute marked `dependency_resolution.exclude: true`.
+    #[error("Attribute '{attribute_key}' is marked as excluded from dependency resolution and cannot be used by {signal_type} '{signal_name}'{provenance}", provenance = format_provenance(.provenance))]
+    #[diagnostic(help(
+        "Remove `dependency_resolution.exclude: true` from `{attribute_key}`, or mark `{signal_name}` as excluded as well."
+    ))]
+    ReferencesExcludedAttribute {
+        /// Key of the excluded attribute.
+        attribute_key: String,
+        /// The kind of the using definition (a signal type or `attribute_group`).
+        signal_type: String,
+        /// The name of the using definition.
+        signal_name: String,
+        /// Optional provenance of the using definition.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provenance: Option<Box<Provenance>>,
+    },
+
+    /// A v2 attribute is renamed to an attribute marked `dependency_resolution.exclude: true`.
+    #[error("Attribute '{renamed_to}' is marked as excluded from dependency resolution and cannot be the `renamed_to` target of attribute '{attribute_key}'{provenance}", provenance = format_provenance(.provenance))]
+    #[diagnostic(help(
+        "Remove `dependency_resolution.exclude: true` from `{renamed_to}`, or mark `{attribute_key}` as excluded as well."
+    ))]
+    AttributeRenamedToExcluded {
+        /// Key of the renamed attribute.
+        attribute_key: String,
+        /// Key of the excluded `renamed_to` target.
+        renamed_to: String,
+        /// Optional provenance of the renamed attribute.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provenance: Option<Box<Provenance>>,
+    },
+
     /// An import pattern that named nothing in any dependency.
     #[error("The import `{pattern}` under `{signal}` matched nothing in any dependency")]
     #[diagnostic(severity(Warning))]
@@ -290,6 +397,18 @@ pub enum Error {
         /// The group id.
         group_id: String,
         /// The provenances where this group is duplicated.
+        provenances: Vec<Provenance>,
+    },
+
+    /// A v2 signal, refinement, or attribute group declared more than once.
+    #[error("The {signal_type} `{signal_name}` is declared multiple times in the following locations:\n{provenances:?}")]
+    #[diagnostic(severity(Warning))]
+    DuplicateSignal {
+        /// The kind of definition (a signal type or `attribute_group`).
+        signal_type: String,
+        /// The name of the definition.
+        signal_name: String,
+        /// The provenances where this definition is duplicated.
         provenances: Vec<Provenance>,
     },
 
@@ -329,26 +448,28 @@ pub enum Error {
     },
 
     /// A refinement targets a signal of a different type.
-    #[error("Refinement `{refinement_id}` of type `{refinement_type}` cannot refine signal `{ref}` of type `{signal_type}`.")]
+    #[error("The {signal_type} refinement `{signal_name}` cannot refine `{ref}`, which is a {ref_signal_type}.")]
     InvalidRefinement {
+        /// The kind of signal the refinement refines (`metric`, `span`, `event`, or `entity`).
+        signal_type: String,
         /// The id of the refinement with the issue.
-        refinement_id: String,
+        signal_name: String,
         /// The reference being refined.
         r#ref: String,
-        /// The type of the refinement.
-        refinement_type: String,
-        /// The type of the refined signal.
-        signal_type: String,
+        /// The kind of signal `ref` points at.
+        ref_signal_type: String,
     },
 
     /// A refinement cannot remove the requested attribute.
-    #[error("Refinement `{refinement_id}` cannot unref attribute `{attribute_key}`: {reason}.{provenance}", provenance = format_provenance(.provenance))]
+    #[error("The {signal_type} refinement `{signal_name}` cannot unref attribute `{attribute_key}`: {reason}.{provenance}", provenance = format_provenance(.provenance))]
     #[diagnostic(help(
         "Only optional, non-identifying attributes inherited from the parent signal may be removed via `unref:`."
     ))]
     InvalidAttributeUnref {
+        /// The kind of signal refined (`metric`, `span`, `event`, or `entity`).
+        signal_type: String,
         /// The refinement requesting the removal.
-        refinement_id: String,
+        signal_name: String,
         /// The attribute key to unreference.
         attribute_key: String,
         /// Why the removal is invalid.
@@ -358,17 +479,19 @@ pub enum Error {
     },
 
     /// Entity refinement changes identity.
-    #[error("Entity refinement `{refinement_id}` changes the identity of `{ref}` by referencing `{attribute_id}` under `{role:?}`.{provenance}", provenance = format_provenance(.provenance))]
+    #[error("Entity refinement `{signal_name}` changes the identity of `{ref}` by referencing `{attribute_key}` under `{role:?}`.{provenance}", provenance = format_provenance(.provenance))]
     #[diagnostic(help(
         "A refinement must preserve the base entity's identity: keep base attributes under the same section (`identity` or `description`) as the base, and do not add new `identity` attributes."
     ))]
     EntityRefinementChangedIdentity {
+        /// The kind of signal (always `entity`).
+        signal_type: String,
         /// The id of the refinement with the issue.
-        refinement_id: String,
+        signal_name: String,
         /// The entity being refined, as written in the refinement's `ref`.
         r#ref: String,
         /// The attribute whose identity role the refinement changes.
-        attribute_id: String,
+        attribute_key: String,
         /// The section the refinement lists the attribute under
         /// (`identity` or `description`).
         role: AttributeRole,
@@ -377,13 +500,15 @@ pub enum Error {
     },
 
     /// Entity refinement whose base entity has no identity attributes.
-    #[error("Entity refinement `{refinement_id}` cannot refine `{ref}`: `{ref}` does not declare any `identity` attributes and is not valid under the v2 schema.{provenance}", provenance = format_provenance(.provenance))]
+    #[error("Entity refinement `{signal_name}` cannot refine `{ref}`: `{ref}` does not declare any `identity` attributes and is not valid under the v2 schema.{provenance}", provenance = format_provenance(.provenance))]
     #[diagnostic(help(
         "The base entity must declare at least one `identity` attribute before it can be refined."
     ))]
     EntityRefinementWithoutIdentity {
+        /// The kind of signal (always `entity`).
+        signal_type: String,
         /// The id of the refinement with the issue.
-        refinement_id: String,
+        signal_name: String,
         /// The entity being refined, as written in the refinement's `ref`.
         r#ref: String,
         /// The provenance of the refinement (URL or path).
@@ -391,11 +516,13 @@ pub enum Error {
     },
 
     /// An entity has no identity attributes.
-    #[error("Entity `{entity_type}` does not declare any `identity` attributes and is not valid under the v2 schema.{provenance}", provenance = format_provenance(.provenance))]
-    #[diagnostic(help("Add at least one `identity` attribute to entity `{entity_type}`."))]
+    #[error("The {signal_type} `{signal_name}` does not declare any `identity` attributes and is not valid under the v2 schema.{provenance}", provenance = format_provenance(.provenance))]
+    #[diagnostic(help("Add at least one `identity` attribute to entity `{signal_name}`."))]
     EntityMissingIdentity {
-        /// Type of the entity.
-        entity_type: String,
+        /// The kind of signal (always `entity`).
+        signal_type: String,
+        /// The entity type.
+        signal_name: String,
         /// Provenance.
         provenance: Option<Box<Provenance>>,
     },
@@ -413,6 +540,31 @@ pub enum Error {
         provenance: Option<Box<Provenance>>,
     },
 
+    /// A v2 attribute defined more than once.
+    #[error("The attribute `{attribute_key}` is declared multiple times in the following locations:\n{provenances:?}")]
+    DuplicateAttribute {
+        /// The attribute key.
+        attribute_key: String,
+        /// The provenances where this attribute is defined.
+        provenances: Vec<Provenance>,
+    },
+
+    /// A v2 signal or attribute group receives the same attribute from more than one `ref_group`.
+    #[error("The attribute `{attribute_key}` is included into {signal_type} `{signal_name}` more than once, from {ref_groups:?}{provenance}", provenance = format_provenance(.provenance))]
+    DuplicateSignalAttribute {
+        /// The kind of the receiving definition (a signal type or `attribute_group`).
+        signal_type: String,
+        /// The name of the receiving definition.
+        signal_name: String,
+        /// The duplicated attribute key.
+        attribute_key: String,
+        /// The groups that both provide the attribute.
+        ref_groups: Vec<String>,
+        /// Optional provenance of the receiving definition.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provenance: Option<Box<Provenance>>,
+    },
+
     /// A duplicate attribute id error.
     #[error("The attribute id `{attribute_id}` is declared multiple times in the following groups:\n{group_ids:?}")]
     DuplicateAttributeId {
@@ -423,13 +575,15 @@ pub enum Error {
     },
 
     /// A span link targets a span type that is neither defined in nor imported into the registry.
-    #[error("Span '{link_ref}' (linked by {span_id}) not found among span definitions.{provenance}", provenance = format_provenance(.provenance))]
+    #[error("Span '{link_ref}' (linked by {signal_type} {signal_name}) not found among span definitions.{provenance}", provenance = format_provenance(.provenance))]
     #[diagnostic(help(
         "Define the span `{link_ref}` in this registry or import it from a dependency."
     ))]
     SpanLinkTargetNotFound {
+        /// The kind of signal declaring the link (always `span`).
+        signal_type: String,
         /// The type of the span declaring the link.
-        span_id: String,
+        signal_name: String,
         /// The span type the link points at.
         link_ref: String,
         /// The provenance of the span declaring the link.
@@ -437,13 +591,13 @@ pub enum Error {
     },
 
     /// A `deprecated.renamed_to` target is not defined in the registry or its dependencies.
-    #[error("{signal} `{id}` is renamed to `{renamed_to}`, but no {signal_lc} `{renamed_to}` is defined{upgraded}.{provenance}", signal_lc = .signal.to_lowercase(), upgraded = .upgraded_url.as_ref().map(|u| format!(" in upgraded dependency `{u}`")).unwrap_or_default(), provenance = format_provenance(.provenance))]
+    #[error("The {signal_type} `{signal_name}` is renamed to `{renamed_to}`, but no {signal_type} `{renamed_to}` is defined{upgraded}.{provenance}", upgraded = .upgraded_url.as_ref().map(|u| format!(" in upgraded dependency `{u}`")).unwrap_or_default(), provenance = format_provenance(.provenance))]
     #[diagnostic(help("Define `{renamed_to}` or fix `deprecated.renamed_to`."))]
     RenamedToTargetNotFound {
-        /// The signal type of the deprecated item (e.g. `Attribute`, `Metric`).
-        signal: String,
-        /// The id of the deprecated item.
-        id: String,
+        /// The kind of the deprecated signal or refinement.
+        signal_type: String,
+        /// The name of the deprecated signal or refinement id.
+        signal_name: String,
         /// The `renamed_to` value.
         renamed_to: String,
         /// The chosen dependency version the target was removed from, if any.
@@ -452,26 +606,52 @@ pub enum Error {
         provenance: Option<Box<Provenance>>,
     },
 
+    /// An attribute's `deprecated.renamed_to` target is not defined in the registry or its dependencies.
+    #[error("Attribute `{attribute_key}` is renamed to `{renamed_to}`, but no attribute `{renamed_to}` is defined{upgraded}.{provenance}", upgraded = .upgraded_url.as_ref().map(|u| format!(" in upgraded dependency `{u}`")).unwrap_or_default(), provenance = format_provenance(.provenance))]
+    #[diagnostic(help("Define `{renamed_to}` or fix `deprecated.renamed_to`."))]
+    AttributeRenamedToTargetNotFound {
+        /// The key of the deprecated attribute.
+        attribute_key: String,
+        /// The `renamed_to` value.
+        renamed_to: String,
+        /// The chosen dependency version the target was removed from, if any.
+        upgraded_url: Option<String>,
+        /// The provenance of the deprecated attribute.
+        provenance: Option<Box<Provenance>>,
+    },
+
     /// A `deprecated.renamed_to` points at the deprecated item itself.
-    #[error("{signal} `{id}` is renamed to itself.{provenance}", provenance = format_provenance(.provenance))]
+    #[error("The {signal_type} `{signal_name}` is renamed to itself.{provenance}", provenance = format_provenance(.provenance))]
     #[diagnostic(help("Set `deprecated.renamed_to` to the new name."))]
     RenamedToItself {
-        /// The signal type of the deprecated item (e.g. `Attribute`, `Metric`).
-        signal: String,
-        /// The id of the deprecated item.
-        id: String,
+        /// The kind of the deprecated signal or refinement.
+        signal_type: String,
+        /// The name of the deprecated signal or refinement id.
+        signal_name: String,
         /// The provenance of the deprecated item.
         provenance: Option<Box<Provenance>>,
     },
 
+    /// An attribute's `deprecated.renamed_to` points at the attribute itself.
+    #[error("Attribute `{attribute_key}` is renamed to itself.{provenance}", provenance = format_provenance(.provenance))]
+    #[diagnostic(help("Set `deprecated.renamed_to` to the new name."))]
+    AttributeRenamedToItself {
+        /// The key of the deprecated attribute.
+        attribute_key: String,
+        /// The provenance of the deprecated attribute.
+        provenance: Option<Box<Provenance>>,
+    },
+
     /// An attribute used in a span name template is not referenced on the span.
-    #[error("Span `{span_id}` uses attribute `{attribute_key}` in its name templates, but the attribute is not declared or inherited on the span.{provenance}", provenance = format_provenance(.provenance))]
+    #[error("The {signal_type} `{signal_name}` uses attribute `{attribute_key}` in its name templates, but the attribute is not declared or inherited on the span.{provenance}", provenance = format_provenance(.provenance))]
     #[diagnostic(help(
         "Add `{attribute_key}` to the span's `attributes` list, or remove it from the name template."
     ))]
     SpanNameAttributeNotOnSpan {
-        /// The id/type of the span.
-        span_id: String,
+        /// The kind of signal (always `span`).
+        signal_type: String,
+        /// The span type or span refinement id.
+        signal_name: String,
         /// The attribute key referenced in the template.
         attribute_key: String,
         /// The provenance of the span.
@@ -511,13 +691,13 @@ pub enum Error {
     },
 
     /// Attribute was removed or missing in an upgraded dependency version.
-    #[error("Attribute '{attribute_name}' defined in '{original_url}' was not found in upgraded dependency schema '{upgraded_url}'.")]
+    #[error("Attribute '{attribute_key}' defined in '{original_url}' was not found in upgraded dependency schema '{upgraded_url}'.")]
     #[diagnostic(help(
-        "Ensure that upgraded schema `{upgraded_url}` provides attribute `{attribute_name}`, or update the reference."
+        "Ensure that upgraded schema `{upgraded_url}` provides attribute `{attribute_key}`, or update the reference."
     ))]
     AttributeNotFoundInUpgradedSchema {
-        /// Name of the attribute.
-        attribute_name: String,
+        /// Key of the attribute.
+        attribute_key: String,
         /// Original dependency schema URL.
         original_url: String,
         /// Chosen upgraded dependency schema URL.
@@ -532,6 +712,22 @@ pub enum Error {
     GroupNotFoundInUpgradedSchema {
         /// ID of the group/signal.
         group_id: String,
+        /// Original dependency schema URL.
+        original_url: String,
+        /// Chosen upgraded dependency schema URL.
+        upgraded_url: String,
+    },
+
+    /// A v2 signal or attribute group was removed or missing in an upgraded dependency version.
+    #[error("The {signal_type} '{signal_name}' defined in '{original_url}' was not found in upgraded dependency schema '{upgraded_url}'.")]
+    #[diagnostic(help(
+        "Ensure that upgraded schema `{upgraded_url}` provides {signal_type} `{signal_name}`, or update the reference."
+    ))]
+    SignalNotFoundInUpgradedSchema {
+        /// The kind of definition (a signal type or `attribute_group`).
+        signal_type: String,
+        /// The name of the definition.
+        signal_name: String,
         /// Original dependency schema URL.
         original_url: String,
         /// Chosen upgraded dependency schema URL.

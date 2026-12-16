@@ -162,15 +162,17 @@ fn format_provenance(provenance: &Option<String>) -> String {
 #[non_exhaustive]
 pub enum Error {
     /// An attribute reference is duplicated within the same signal, group, entity, or refinement.
-    #[error("Duplicate attribute ref `{attr}` in {context}{provenance}", provenance = format_provenance(.provenance))]
+    #[error("Duplicate attribute ref `{attribute_key}` in {signal_type} `{signal_name}`{provenance}", provenance = format_provenance(.provenance))]
     #[diagnostic(help(
-        "Remove the duplicate attribute reference `{attr}` or rename one of them."
+        "Remove the duplicate attribute reference `{attribute_key}` or rename one of them."
     ))]
     DuplicateAttributeRef {
+        /// The kind of definition (a signal type or `attribute_group`).
+        signal_type: String,
+        /// The name of the definition.
+        signal_name: String,
         /// The duplicate attribute key.
-        attr: String,
-        /// Where the duplicate occurred (e.g. `span 'http.client'`).
-        context: String,
+        attribute_key: String,
         /// Optional provenance of the duplicate reference.
         #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<String>,
@@ -383,31 +385,80 @@ pub enum Error {
         group_id: String,
     },
 
+    /// A v2 signal does not set a requirement level.
+    /// It is treated as a non-critical warning unless the `--future` flag is enabled.
+    /// With the `--future` flag, this warning is elevated to an error.
+    #[error("The {signal_type} `{signal_name}` does not set `requirement_level`. This will be required in the future.\nProvenance: {path_or_url:?}")]
+    #[diagnostic(severity(Warning))]
+    SignalMissingRequirementLevelWarning {
+        /// The path or URL of the semantic convention asset.
+        path_or_url: String,
+        /// The kind of signal (`metric`, `span`, `event`, or `entity`).
+        signal_type: String,
+        /// The name of the signal.
+        signal_name: String,
+    },
+
+    /// The semantic convention spec contains an invalid v2 signal or refinement definition.
+    #[error(
+        "Invalid {signal_type} `{signal_name}` detected while resolving '{path_or_url:?}'. {error}"
+    )]
+    InvalidSignal {
+        /// The path or URL of the semantic convention asset.
+        path_or_url: String,
+        /// The kind of signal (`metric`, `span`, `event`, or `entity`).
+        signal_type: String,
+        /// The name of the signal or refinement id.
+        signal_name: String,
+        /// The reason of the error.
+        error: String,
+    },
+
+    /// A v2 signal or refinement contains an invalid attribute reference.
+    #[error("Invalid attribute definition detected while resolving '{path_or_url:?}' ({signal_type}=`{signal_name}`, attribute_key=`{attribute_key}`). {error}")]
+    #[diagnostic(severity(Warning))]
+    InvalidSignalAttributeWarning {
+        /// The path or URL of the semantic convention asset.
+        path_or_url: String,
+        /// The kind of signal (`metric`, `span`, `event`, or `entity`).
+        signal_type: String,
+        /// The name of the signal or refinement id.
+        signal_name: String,
+        /// The attribute key.
+        attribute_key: String,
+        /// The reason of the error.
+        error: String,
+    },
+
     /// An attribute is listed under both `identity` and `description` of the
     /// same entity or entity refinement.
-    #[error("The attribute `{attribute_id}` is listed under both `identity` and `description` of `{group_id}`.\nProvenance: {path_or_url:?}")]
+    #[error("The attribute `{attribute_key}` is listed under both `identity` and `description` of {signal_type} `{signal_name}`.\nProvenance: {path_or_url:?}")]
     #[diagnostic(help(
         "List the attribute only once: under `identity` if it identifies the entity, under `description` otherwise."
     ))]
     AttributeInIdentityAndDescription {
         /// The path or URL of the semantic convention asset.
         path_or_url: String,
-        /// The id of the entity or entity refinement.
-        group_id: String,
+        /// The kind of signal (always `entity`).
+        signal_type: String,
+        /// The entity type or entity refinement id.
+        signal_name: String,
         /// The attribute listed in both lists.
-        attribute_id: String,
+        attribute_key: String,
     },
 
     /// An entity does not declare any `identity` attributes.
-    #[error("The entity `{group_id}` does not declare any `identity` attributes.\nProvenance: {path_or_url:?}")]
+    #[error("The {signal_type} `{signal_name}` does not declare any `identity` attributes.\nProvenance: {path_or_url:?}")]
     #[diagnostic(help(
         "List at least one attribute under `identity`; these are the attributes that uniquely identify the entity."
     ))]
     EntityMissingIdentity {
         /// The path or URL of the semantic convention asset.
         path_or_url: String,
-        /// The id of the entity.
-        group_id: String,
+        /// The kind of signal (always `entity`).
+        signal_type: String,
+        /// The entity type.
+        signal_name: String,
     },
 
     /// The semantic convention asset contains an invalid metric definition.

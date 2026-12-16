@@ -85,6 +85,18 @@ pub struct UnresolvedGroup {
     pub provenance: Option<Provenance>,
 }
 
+/// Returns the `signal_type` used in diagnostics for a v1 group type.
+fn group_type_name(group_type: &GroupType) -> &'static str {
+    match group_type {
+        GroupType::AttributeGroup => "attribute_group",
+        GroupType::Span => "span",
+        GroupType::Metric => "metric",
+        GroupType::Event => "event",
+        GroupType::Entity => "entity",
+        _ => "group",
+    }
+}
+
 /// Resolves attribute prefixes, `extends` and `include_groups` inheritance, attribute references,
 /// dependency imports, and entity associations into a validated `Registry`.
 pub(crate) fn resolve_registry_with_dependencies<C: SchemaCacheLookup>(
@@ -308,7 +320,8 @@ fn check_span_name_attributes(
 
         for attr in missing_attrs {
             errors.push(Error::SpanNameAttributeNotOnSpan {
-                span_id: group.id.clone(),
+                signal_type: group_type_name(&group.r#type).to_owned(),
+                signal_name: group.id.clone(),
                 attribute_key: attr.to_owned(),
                 provenance: group.provenance().map(Box::new),
             });
@@ -797,9 +810,10 @@ fn collect_included_group_attrs<'a>(
                 _ => "signal",
             };
             pending_warnings.push(Error::DeprecatedSignalRefGroup {
-                used_in: group.group.id.clone(),
+                signal_type: group_type_name(&group.group.r#type).to_owned(),
+                signal_name: group.group.id.clone(),
                 ref_group: include_group.clone(),
-                signal_type: signal_type.to_owned(),
+                ref_signal_type: signal_type.to_owned(),
                 provenance: group.provenance.clone().map(Box::new),
             });
         }
@@ -881,10 +895,10 @@ fn inherit_v2_refinement_fields(
 ) -> BTreeMap<String, SchemaUrl> {
     if refinement.group.r#type != parent.r#type {
         errors.push(Error::InvalidRefinement {
-            refinement_id: refinement.group.id.clone(),
+            signal_type: group_type_name(&refinement.group.r#type).to_owned(),
+            signal_name: refinement.group.id.clone(),
             r#ref: extends.to_owned(),
-            refinement_type: format!("{:?}", refinement.group.r#type),
-            signal_type: format!("{:?}", parent.r#type),
+            ref_signal_type: group_type_name(&parent.r#type).to_owned(),
         });
     }
 
@@ -1207,6 +1221,7 @@ fn attribute_unref_errors(
         .collect();
 
     validate_attribute_unrefs(
+        group_type_name(&group.group.r#type),
         &group.group.id,
         parent_ref,
         group.attribute_unrefs.iter().map(String::as_str),
@@ -2526,11 +2541,11 @@ groups:
         assert_eq!(errors.len(), 1);
         match &errors[0] {
             ResolverError::SpanNameAttributeNotOnSpan {
-                span_id,
+                signal_name,
                 attribute_key,
                 ..
             } => {
-                assert_eq!(span_id, "span.http.client");
+                assert_eq!(signal_name, "span.http.client");
                 assert_eq!(attribute_key, "url.template");
             }
             other => panic!("expected SpanNameAttributeNotOnSpan, got {other:?}"),

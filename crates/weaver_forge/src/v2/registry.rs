@@ -508,8 +508,9 @@ impl ForgeResolvedRegistry {
                         requirement_level: ar.requirement_level.clone(),
                     });
                     if attr.is_none() {
-                        errors.push(Error::AttributeNotFound {
-                            group_id: format!("metric.{}", metric.name),
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "metric".to_owned(),
+                            signal_name: metric.name.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -547,8 +548,9 @@ impl ForgeResolvedRegistry {
                         requirement_level: ar.requirement_level.clone(),
                     });
                     if attr.is_none() {
-                        errors.push(Error::AttributeNotFound {
-                            group_id: format!("metric.{}", metric.metric.name),
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "metric".to_owned(),
+                            signal_name: metric.id.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -589,8 +591,9 @@ impl ForgeResolvedRegistry {
                         sampling_relevant: ar.sampling_relevant,
                     });
                     if attr.is_none() {
-                        errors.push(Error::AttributeNotFound {
-                            group_id: format!("span.{}", span.r#type),
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "span".to_owned(),
+                            signal_name: span.r#type.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -628,8 +631,9 @@ impl ForgeResolvedRegistry {
                         sampling_relevant: ar.sampling_relevant,
                     });
                     if attr.is_none() {
-                        errors.push(Error::AttributeNotFound {
-                            group_id: format!("span.{}", span.id),
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "span".to_owned(),
+                            signal_name: span.id.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -669,8 +673,9 @@ impl ForgeResolvedRegistry {
                         requirement_level: ar.requirement_level.clone(),
                     });
                     if attr.is_none() {
-                        errors.push(Error::AttributeNotFound {
-                            group_id: format!("event.{}", event.name),
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "event".to_owned(),
+                            signal_name: event.name.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -706,8 +711,9 @@ impl ForgeResolvedRegistry {
                         requirement_level: ar.requirement_level.clone(),
                     });
                     if attr.is_none() {
-                        errors.push(Error::AttributeNotFound {
-                            group_id: format!("event.{}", event.id),
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "event".to_owned(),
+                            signal_name: event.id.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -728,31 +734,34 @@ impl ForgeResolvedRegistry {
         }
         event_refinements.sort_by(|l, r| l.id.cmp(&r.id));
 
-        let convert_identity_attrs =
-            |attrs: &[AttributeRef], group_id: &str, errors: &mut Vec<Error>| -> Vec<Attribute> {
-                attrs
-                    .iter()
-                    .filter_map(|ar| {
-                        let attr = attribute_lookup(ar).map(|a| Attribute {
-                            key: a.key.clone(),
-                            r#type: a.r#type.clone(),
-                            examples: a.examples.clone(),
-                            common: a.common.clone(),
-                            provenance: resolve_provenance(&a.provenance),
+        let convert_identity_attrs = |attrs: &[AttributeRef],
+                                      signal_name: &str,
+                                      errors: &mut Vec<Error>|
+         -> Vec<Attribute> {
+            attrs
+                .iter()
+                .filter_map(|ar| {
+                    let attr = attribute_lookup(ar).map(|a| Attribute {
+                        key: a.key.clone(),
+                        r#type: a.r#type.clone(),
+                        examples: a.examples.clone(),
+                        common: a.common.clone(),
+                        provenance: resolve_provenance(&a.provenance),
+                    });
+                    if attr.is_none() {
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "entity".to_owned(),
+                            signal_name: signal_name.to_owned(),
+                            attr_ref: ar.0,
                         });
-                        if attr.is_none() {
-                            errors.push(Error::AttributeNotFound {
-                                group_id: group_id.to_owned(),
-                                attr_ref: ar.0,
-                            });
-                        }
-                        attr
-                    })
-                    .collect()
-            };
+                    }
+                    attr
+                })
+                .collect()
+        };
 
         let convert_entity_attrs = |attrs: &[EntityAttributeRef],
-                                    group_id: &str,
+                                    signal_name: &str,
                                     errors: &mut Vec<Error>|
          -> Vec<EntityAttribute> {
             attrs
@@ -769,8 +778,9 @@ impl ForgeResolvedRegistry {
                         requirement_level: ar.requirement_level.clone(),
                     });
                     if attr.is_none() {
-                        errors.push(Error::AttributeNotFound {
-                            group_id: group_id.to_owned(),
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "entity".to_owned(),
+                            signal_name: signal_name.to_owned(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -781,9 +791,9 @@ impl ForgeResolvedRegistry {
 
         let mut entities = Vec::new();
         for e in schema.registry.entities {
-            let group_id = format!("entity.{}", e.r#type);
-            let identity = convert_identity_attrs(&e.identity, &group_id, &mut errors);
-            let description = convert_entity_attrs(&e.description, &group_id, &mut errors);
+            let signal_name = e.r#type.to_string();
+            let identity = convert_identity_attrs(&e.identity, &signal_name, &mut errors);
+            let description = convert_entity_attrs(&e.description, &signal_name, &mut errors);
             entities.push(Entity {
                 r#type: e.r#type,
                 identity,
@@ -797,9 +807,10 @@ impl ForgeResolvedRegistry {
 
         let mut entity_refinements = Vec::new();
         for e in schema.refinements.entities {
-            let group_id = format!("entity.{}", e.id);
-            let identity = convert_identity_attrs(&e.entity.identity, &group_id, &mut errors);
-            let description = convert_entity_attrs(&e.entity.description, &group_id, &mut errors);
+            let signal_name = e.id.to_string();
+            let identity = convert_identity_attrs(&e.entity.identity, &signal_name, &mut errors);
+            let description =
+                convert_entity_attrs(&e.entity.description, &signal_name, &mut errors);
             entity_refinements.push(EntityRefinement {
                 id: e.id,
                 entity: Entity {
@@ -831,8 +842,9 @@ impl ForgeResolvedRegistry {
                         requirement_level: ar.requirement_level.clone(),
                     });
                     if attr.is_none() {
-                        errors.push(Error::AttributeNotFound {
-                            group_id: format!("attribute_group.{}", ag.id),
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "attribute_group".to_owned(),
+                            signal_name: ag.id.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -1961,31 +1973,36 @@ pub(crate) mod tests {
             assert_eq!(errors.len(), 11);
 
             let mut expected_errors = vec![
-                ("span.my-span", 10),
-                ("metric.my-metric", 11),
-                ("event.my-event", 12),
-                ("entity.my-entity", 13),
-                ("entity.my-entity", 14),
-                ("attribute_group.my-group", 15),
-                ("span.refined-span", 16),
-                ("metric.my-metric", 17),
-                ("event.refined-event", 18),
-                ("entity.refined-entity", 19),
-                ("entity.refined-entity", 20),
+                ("span", "my-span", 10),
+                ("metric", "my-metric", 11),
+                ("event", "my-event", 12),
+                ("entity", "my-entity", 13),
+                ("entity", "my-entity", 14),
+                ("attribute_group", "my-group", 15),
+                ("span", "refined-span", 16),
+                ("metric", "refined-metric", 17),
+                ("event", "refined-event", 18),
+                ("entity", "refined-entity", 19),
+                ("entity", "refined-entity", 20),
             ];
 
             for err in &errors {
-                if let Error::AttributeNotFound { group_id, attr_ref } = err {
+                if let Error::SignalAttributeNotFound {
+                    signal_type,
+                    signal_name,
+                    attr_ref,
+                } = err
+                {
                     if let Some(pos) = expected_errors
                         .iter()
-                        .position(|(gid, r)| gid == group_id && r == attr_ref)
+                        .position(|(t, n, r)| t == signal_type && n == signal_name && r == attr_ref)
                     {
                         let _ = expected_errors.remove(pos);
                     } else {
                         panic!("Unexpected error: {err:?}");
                     }
                 } else {
-                    panic!("Expected AttributeNotFound, got {err:?}");
+                    panic!("Expected SignalAttributeNotFound, got {err:?}");
                 }
             }
 

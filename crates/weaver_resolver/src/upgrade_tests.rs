@@ -151,7 +151,7 @@ fn test_attribute_upgrade_success_and_failure() {
 
     match upgrade_attribute(missing_aws, &lookup_ctx) {
         Err(Error::AttributeNotFoundInUpgradedSchema {
-            attribute_name,
+            attribute_key: attribute_name,
             original_url,
             upgraded_url,
         }) => {

@@ -334,7 +334,8 @@ fn attrs(schema: &SchemaWrapper, id: &str) -> Vec<AttrInfo> {
 fn unref_error(error: &Error) -> (&str, &str, &str) {
     match error {
         Error::InvalidAttributeUnref {
-            refinement_id,
+            signal_type: _,
+            signal_name: refinement_id,
             attribute_key,
             reason,
             provenance,

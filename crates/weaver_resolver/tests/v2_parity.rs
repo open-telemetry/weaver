@@ -109,6 +109,7 @@ fn resolve_fixture(test_dir: &str, target: ResolutionTarget) -> Result<V2Schema,
                         | Error::DuplicateMetricName { .. }
                         | Error::DuplicateGroupName { .. }
                         | Error::DuplicateGroupId { .. }
+                        | Error::DuplicateSignal { .. }
                         | Error::UnmatchedImport { .. }
                         | Error::FailToResolveDefinition(
                             weaver_semconv::Error::UnstableFileFormat { .. }
@@ -116,6 +117,7 @@ fn resolve_fixture(test_dir: &str, target: ResolutionTarget) -> Result<V2Schema,
                                 | weaver_semconv::Error::DeprecatedVersionField { .. }
                                 | weaver_semconv::Error::MissingManifestFileFormat { .. }
                                 | weaver_semconv::Error::MissingRequirementLevelWarning { .. }
+                                | weaver_semconv::Error::SignalMissingRequirementLevelWarning { .. }
                                 | weaver_semconv::Error::InvalidGroupStability { .. }
                         )
                 );
@@ -261,7 +263,7 @@ spans:
     let res = resolver.load_and_resolve_schema(repo, DefaultSchemaVisitor);
     match res {
         WResult::FatalErr(Error::SpanNameAttributeNotOnSpan {
-            span_id,
+            signal_name: span_id,
             attribute_key,
             ..
         }) => {
@@ -306,7 +308,10 @@ entities:
         WeaverResolver::new(WeaverResolverConfig::default().with_target(ResolutionTarget::V2));
     let res = resolver.load_and_resolve_schema(repo, DefaultSchemaVisitor);
     match res {
-        WResult::FatalErr(Error::EntityMissingIdentity { entity_type, .. }) => {
+        WResult::FatalErr(Error::EntityMissingIdentity {
+            signal_name: entity_type,
+            ..
+        }) => {
             assert_eq!(entity_type, "my.entity");
         }
         WResult::FatalErr(Error::FailToResolveDefinition(semconv_err)) => {
@@ -517,6 +522,10 @@ spans:
 "#;
 
     for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
+        let expected_used_in = match target {
+            ResolutionTarget::V1 => "span.leaky.span",
+            ResolutionTarget::V2 => "leaky.span",
+        };
         let res = resolve_from_yaml(yaml, target);
         match res {
             WResult::FatalErr(Error::CompoundError(errs)) => {
@@ -524,14 +533,22 @@ spans:
                     errs.iter().any(|e| matches!(
                         e,
                         Error::ExcludedFromDependencyResolution { id, used_in, .. }
-                            if id == "attrs.excluded" && used_in == "span.leaky.span"
+                        | Error::ReferencesExcludedDefinition { id, signal_name: used_in, .. }
+                            if id == "attrs.excluded" && used_in == expected_used_in
                     )),
-                    "Target {target:?} expected ExcludedFromDependencyResolution for attrs.excluded in span.leaky.span, got: {errs:?}"
+                    "Target {target:?} expected ExcludedFromDependencyResolution for attrs.excluded in {expected_used_in}, got: {errs:?}"
                 );
             }
-            WResult::FatalErr(Error::ExcludedFromDependencyResolution { id, used_in, .. }) => {
+            WResult::FatalErr(
+                Error::ExcludedFromDependencyResolution { id, used_in, .. }
+                | Error::ReferencesExcludedDefinition {
+                    id,
+                    signal_name: used_in,
+                    ..
+                },
+            ) => {
                 assert_eq!(id, "attrs.excluded");
-                assert_eq!(used_in, "span.leaky.span");
+                assert_eq!(used_in, expected_used_in);
             }
             WResult::Ok(_) | WResult::OkWithNFEs(..) => {
                 panic!("Target {target:?} expected FatalErr, got Ok")
@@ -591,6 +608,10 @@ spans:
       - ref_group: attrs.internal
 "#;
     for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
+        let expected_used_in = match target {
+            ResolutionTarget::V1 => "span.leaks",
+            ResolutionTarget::V2 => "leaks",
+        };
         let res = resolve_from_yaml(leak_yaml, target);
         match res {
             WResult::FatalErr(Error::CompoundError(errs)) => {
@@ -598,14 +619,22 @@ spans:
                     errs.iter().any(|e| matches!(
                         e,
                         Error::ExcludedFromDependencyResolution { id, used_in, .. }
-                            if id == "secret.value" && used_in == "span.leaks"
+                        | Error::ReferencesExcludedAttribute { attribute_key: id, signal_name: used_in, .. }
+                            if id == "secret.value" && used_in == expected_used_in
                     )),
-                    "Target {target:?} expected ExcludedFromDependencyResolution for secret.value in span.leaks, got: {errs:?}"
+                    "Target {target:?} expected ExcludedFromDependencyResolution for secret.value in {expected_used_in}, got: {errs:?}"
                 );
             }
-            WResult::FatalErr(Error::ExcludedFromDependencyResolution { id, used_in, .. }) => {
+            WResult::FatalErr(
+                Error::ExcludedFromDependencyResolution { id, used_in, .. }
+                | Error::ReferencesExcludedAttribute {
+                    attribute_key: id,
+                    signal_name: used_in,
+                    ..
+                },
+            ) => {
                 assert_eq!(id, "secret.value");
-                assert_eq!(used_in, "span.leaks");
+                assert_eq!(used_in, expected_used_in);
             }
             WResult::Ok(_) | WResult::OkWithNFEs(..) => {
                 panic!("Target {target:?} expected FatalErr, got Ok")
@@ -881,7 +910,9 @@ spans:
 "#;
     match resolve_from_yaml(yaml, ResolutionTarget::V2) {
         WResult::FatalErr(Error::SpanLinkTargetNotFound {
-            span_id, link_ref, ..
+            signal_name: span_id,
+            link_ref,
+            ..
         }) => {
             assert_eq!(span_id, "my.span");
             assert_eq!(link_ref, "missing.span");
@@ -1148,12 +1179,18 @@ spans:
         )
     };
     match resolve_from_yaml(&yaml(false), ResolutionTarget::V2) {
-        WResult::FatalErr(Error::ExcludedFromDependencyResolution { id, used_in, .. }) => {
+        WResult::FatalErr(Error::ReferencesExcludedDefinition {
+            id,
+            signal_type,
+            signal_name,
+            ..
+        }) => {
             assert_eq!(id, "internal.batch");
-            assert_eq!(used_in, "messaging.process");
+            assert_eq!(signal_type, "span");
+            assert_eq!(signal_name, "messaging.process");
         }
         WResult::FatalErr(other) => {
-            panic!("Expected ExcludedFromDependencyResolution, got: {other}")
+            panic!("Expected ReferencesExcludedDefinition, got: {other}")
         }
         WResult::Ok(_) | WResult::OkWithNFEs(..) => panic!("Expected FatalErr, got Ok"),
     }
@@ -1233,17 +1270,19 @@ spans:
         root.parent().unwrap().to_str().unwrap(),
         ResolutionTarget::V2,
     ) {
-        WResult::FatalErr(Error::GroupNotFoundInUpgradedSchema {
-            group_id,
+        WResult::FatalErr(Error::SignalNotFoundInUpgradedSchema {
+            signal_type,
+            signal_name,
             original_url,
             upgraded_url,
         }) => {
-            assert_eq!(group_id, "c.target");
+            assert_eq!(signal_type, "span");
+            assert_eq!(signal_name, "c.target");
             assert_eq!(original_url, c1_url);
             assert_eq!(upgraded_url, c2_url);
         }
         WResult::FatalErr(other) => {
-            panic!("Expected GroupNotFoundInUpgradedSchema, got: {other}")
+            panic!("Expected SignalNotFoundInUpgradedSchema, got: {other}")
         }
         WResult::Ok(_) | WResult::OkWithNFEs(..) => panic!("Expected FatalErr, got Ok"),
     }
@@ -1908,8 +1947,8 @@ fn test_parity_top_rival_import() {
     .expect_err("Native V2 treats rival imported definitions as fatal");
     let msg = native_err.to_string();
     assert!(
-        msg.contains("entity.host") && msg.contains("host"),
-        "Expected duplicate entity.host / host error, got: {msg}"
+        msg.contains("The entity `host` is declared multiple times"),
+        "Expected duplicate host error, got: {msg}"
     );
 }
 
@@ -2177,9 +2216,9 @@ fn test_parity_entity_assoc_fatal_error_cases() {
             assert!(
                 matches!(
                     unwrap_compound_error(&native_err),
-                    Error::UnresolvedEntityAssociation { entity_type, .. } if entity_type == "host"
+                    Error::UnresolvedSignalEntityAssociation { entity_type, .. } if entity_type == "host"
                 ),
-                "Native expected UnresolvedEntityAssociation for middle_excluded_assoc: {native_err:?}"
+                "Native expected UnresolvedSignalEntityAssociation for middle_excluded_assoc: {native_err:?}"
             );
             assert!(
                 matches!(
@@ -2196,7 +2235,11 @@ fn test_parity_entity_assoc_fatal_error_cases() {
             unwrap_compound_error(&legacy_err),
         ) {
             (
-                Error::UnresolvedEntityAssociation {
+                Error::UnresolvedSignalEntityAssociation {
+                    entity_type: n_type,
+                    ..
+                }
+                | Error::UnresolvedEntityAssociation {
                     entity_type: n_type,
                     ..
                 },
@@ -2211,9 +2254,9 @@ fn test_parity_entity_assoc_fatal_error_cases() {
                 );
             }
             (
-                Error::ExcludedFromDependencyResolution {
+                Error::ReferencesExcludedDefinition {
                     id: n_id,
-                    used_in: n_used,
+                    signal_name: n_used,
                     r#type: n_type,
                     ..
                 },
@@ -2229,7 +2272,8 @@ fn test_parity_entity_assoc_fatal_error_cases() {
                     "ExcludedFromDependencyResolution id mismatch for {fixture}"
                 );
                 assert_eq!(
-                    n_used, l_used,
+                    n_used,
+                    strip_signal_prefix(l_used),
                     "ExcludedFromDependencyResolution used_in mismatch for {fixture}"
                 );
                 assert_eq!(
@@ -2238,7 +2282,7 @@ fn test_parity_entity_assoc_fatal_error_cases() {
                 );
             }
             (
-                Error::AmbiguousEntityAssociation {
+                Error::AmbiguousSignalEntityAssociation {
                     entity_type: n_type,
                     registries: n_regs,
                     ..
@@ -2376,7 +2420,11 @@ metrics:
         let mut dups = Vec::new();
         for err in errs {
             match err {
-                Error::DuplicateGroupId { group_id, .. } => {
+                Error::DuplicateGroupId { group_id, .. }
+                | Error::DuplicateSignal {
+                    signal_name: group_id,
+                    ..
+                } => {
                     dups.push(format!("group:{group_id}"));
                 }
                 Error::DuplicateMetricName { metric_name, .. } => {
@@ -2385,7 +2433,11 @@ metrics:
                 Error::CompoundError(inner) => {
                     for sub in inner {
                         match sub {
-                            Error::DuplicateGroupId { group_id, .. } => {
+                            Error::DuplicateGroupId { group_id, .. }
+                            | Error::DuplicateSignal {
+                                signal_name: group_id,
+                                ..
+                            } => {
                                 dups.push(format!("group:{group_id}"));
                             }
                             Error::DuplicateMetricName { metric_name, .. } => {
@@ -2427,7 +2479,10 @@ metrics:
         legacy_dups,
         vec!["group:metric.shared.metric", "metric:shared.metric"]
     );
-    assert_eq!(native_dups, legacy_dups);
+    assert_eq!(
+        native_dups,
+        vec!["group:shared.metric", "metric:shared.metric"]
+    );
 }
 
 #[test]
@@ -2602,17 +2657,19 @@ events:
 
     assert_v2_schema_eq(&native_v2, &legacy_v2);
 
-    let assert_has_warning = |nfes: &[Error], engine: &str| {
+    let assert_has_warning = |nfes: &[Error], engine: &str, expected_signal_name: &str| {
         let found = nfes.iter().any(|e| match e {
             Error::DeprecatedSignalRefGroup {
-                used_in,
-                ref_group,
                 signal_type,
+                signal_name,
+                ref_group,
+                ref_signal_type,
                 ..
             } => {
-                used_in == "event.gen_ai.client.inference.operation.details"
+                signal_type == "event"
+                    && signal_name == expected_signal_name
                     && ref_group == "span.gen_ai.client.inference"
-                    && signal_type == "span"
+                    && ref_signal_type == "span"
             }
             _ => false,
         });
@@ -2622,8 +2679,16 @@ events:
         );
     };
 
-    assert_has_warning(&legacy_nfes, "Legacy");
-    assert_has_warning(&native_nfes, "Native");
+    assert_has_warning(
+        &legacy_nfes,
+        "Legacy",
+        "event.gen_ai.client.inference.operation.details",
+    );
+    assert_has_warning(
+        &native_nfes,
+        "Native",
+        "gen_ai.client.inference.operation.details",
+    );
 }
 
 #[test]
@@ -2667,17 +2732,23 @@ metrics:
                 assert!(
                     errs.iter().any(|e| matches!(
                         e,
-                        weaver_semconv::Error::DuplicateAttributeRef { attr, context, .. }
-                            if attr == "experimental.attr" && context == "metric 'stable.metric'"
+                        weaver_semconv::Error::DuplicateAttributeRef { signal_type, signal_name, attribute_key, .. }
+                            if attribute_key == "experimental.attr" && signal_type == "metric" && signal_name == "stable.metric"
                     )),
                     "Target {target:?} expected DuplicateAttributeRef in CompoundError, got: {errs:?}"
                 );
             }
             WResult::FatalErr(Error::FailToResolveDefinition(
-                weaver_semconv::Error::DuplicateAttributeRef { attr, context, .. },
+                weaver_semconv::Error::DuplicateAttributeRef {
+                    signal_type,
+                    signal_name,
+                    attribute_key,
+                    ..
+                },
             )) => {
-                assert_eq!(attr, "experimental.attr");
-                assert_eq!(context, "metric 'stable.metric'");
+                assert_eq!(attribute_key, "experimental.attr");
+                assert_eq!(signal_type, "metric");
+                assert_eq!(signal_name, "stable.metric");
             }
             WResult::Ok(_) | WResult::OkWithNFEs(..) => {
                 panic!("Target {target:?} expected FatalErr for duplicate inline ref, got Ok");
@@ -3001,7 +3072,7 @@ fn test_parity_upgrade_newly_excluded_items_fail() {
             match kind {
                 "attribute" => match res {
                     Err(Error::AttributeNotFoundInUpgradedSchema {
-                        attribute_name,
+                        attribute_key: attribute_name,
                         original_url,
                         upgraded_url,
                     }) => {
@@ -3028,11 +3099,19 @@ fn test_parity_upgrade_newly_excluded_items_fail() {
                     ),
                 },
                 "metric" => match res {
-                    Err(Error::GroupNotFoundInUpgradedSchema {
-                        group_id,
-                        original_url,
-                        upgraded_url,
-                    }) => {
+                    Err(
+                        Error::GroupNotFoundInUpgradedSchema {
+                            group_id,
+                            original_url,
+                            upgraded_url,
+                        }
+                        | Error::SignalNotFoundInUpgradedSchema {
+                            signal_name: group_id,
+                            original_url,
+                            upgraded_url,
+                            ..
+                        },
+                    ) => {
                         assert!(
                             group_id == "c.item" || group_id == "metric.c.item",
                             "unexpected group_id: {group_id}"
@@ -3090,24 +3169,23 @@ spans:
 
     let res = resolve_fixture(dir.path().to_str().unwrap(), ResolutionTarget::V2);
     match res {
-        Err(Error::ExcludedFromDependencyResolution {
+        Err(Error::ReferencesExcludedDefinition {
             id,
             r#type,
-            used_in,
+            signal_type,
+            signal_name,
             provenance,
         }) => {
             assert_eq!(id, "base.secret");
             assert_eq!(r#type, "attribute_group");
-            assert!(
-                used_in == "public.span" || used_in == "span.public.span",
-                "unexpected used_in: {used_in}"
-            );
+            assert_eq!(signal_type, "span");
+            assert_eq!(signal_name, "public.span");
             assert!(
                 provenance.is_some(),
-                "expected provenance on ExcludedFromDependencyResolution"
+                "expected provenance on ReferencesExcludedDefinition"
             );
         }
-        other => panic!("Expected ExcludedFromDependencyResolution, got {other:?}"),
+        other => panic!("Expected ReferencesExcludedDefinition, got {other:?}"),
     }
 }
 
@@ -3173,11 +3251,16 @@ metric_refinements:
 
     let res = resolve_fixture_raw(dir.path().to_str().unwrap(), ResolutionTarget::V2);
     match res {
-        WResult::FatalErr(Error::DuplicateGroupId { group_id, .. }) => {
-            assert_eq!(group_id, "test.metric");
+        WResult::FatalErr(Error::DuplicateSignal {
+            signal_type,
+            signal_name,
+            ..
+        }) => {
+            assert_eq!(signal_type, "metric");
+            assert_eq!(signal_name, "test.metric");
         }
         WResult::FatalErr(other) => {
-            panic!("Expected FatalErr(DuplicateGroupId), got FatalErr({other})")
+            panic!("Expected FatalErr(DuplicateSignal), got FatalErr({other})")
         }
         WResult::Ok(_) | WResult::OkWithNFEs(..) => {
             panic!("Expected FatalErr for normalized refinement id collision")
@@ -3323,11 +3406,16 @@ metric_refinements:
         ResolutionTarget::V2,
     );
     match res {
-        WResult::FatalErr(Error::DuplicateGroupId { group_id, .. }) => {
-            assert_eq!(group_id, "dep.metric");
+        WResult::FatalErr(Error::DuplicateSignal {
+            signal_type,
+            signal_name,
+            ..
+        }) => {
+            assert_eq!(signal_type, "metric");
+            assert_eq!(signal_name, "dep.metric");
         }
         WResult::FatalErr(other) => {
-            panic!("Expected FatalErr(DuplicateGroupId), got FatalErr({other})")
+            panic!("Expected FatalErr(DuplicateSignal), got FatalErr({other})")
         }
         WResult::Ok(_) | WResult::OkWithNFEs(..) => {
             panic!("Expected FatalErr when refinement id collides with imported signal")
@@ -3468,8 +3556,8 @@ spans:
 
         let res = resolve_fixture_raw(dir.path().to_str().unwrap(), ResolutionTarget::V2);
         match res {
-            WResult::FatalErr(Error::UnresolvedAttributeRef {
-                attribute_ref,
+            WResult::FatalErr(Error::UnresolvedSignalAttributeRef {
+                attribute_key: attribute_ref,
                 provenance,
                 ..
             }) => {
@@ -3976,7 +4064,8 @@ fn test_v2_dependency_nfe_forwarding_and_authoring_lint_scoping() {
 #[test]
 fn test_v2_diagnostic_provenance_formatting() {
     let no_prov = Error::UnresolvedRefGroup {
-        used_in: "span.demo".to_owned(),
+        signal_type: "span".to_owned(),
+        signal_name: "demo".to_owned(),
         ref_group: "missing.group".to_owned(),
         provenance: None,
     };
@@ -4034,7 +4123,10 @@ fn test_inherited_ref_negative_fixtures_v1_and_v2() {
             let mut resolver =
                 WeaverResolver::new(WeaverResolverConfig::default().with_target(target));
             match resolver.load_and_resolve_schema(repo, DefaultSchemaVisitor) {
-                WResult::FatalErr(Error::UnresolvedAttributeRef { attribute_ref, .. }) => {
+                WResult::FatalErr(
+                    Error::UnresolvedAttributeRef { attribute_ref, .. }
+                    | Error::UnresolvedSignalAttributeRef { attribute_key: attribute_ref, .. },
+                ) => {
                     assert_eq!(attribute_ref, expected_attr);
                 }
                 WResult::FatalErr(Error::CompoundError(errs)) => {
@@ -4042,6 +4134,7 @@ fn test_inherited_ref_negative_fixtures_v1_and_v2() {
                         errs.iter().any(|e| matches!(
                             e,
                             Error::UnresolvedAttributeRef { attribute_ref, .. }
+                                | Error::UnresolvedSignalAttributeRef { attribute_key: attribute_ref, .. }
                                 if attribute_ref == expected_attr
                         )),
                         "Expected UnresolvedAttributeRef({expected_attr}) for {fixture} under {target:?}, got: {errs:?}"
@@ -4536,14 +4629,27 @@ fn test_renamed_to_target_not_found() {
         .iter()
         .map(|e| match e {
             Error::RenamedToTargetNotFound {
-                signal,
-                id,
+                signal_type,
+                signal_name,
                 renamed_to,
                 provenance,
                 ..
             } => {
                 assert!(provenance.is_some());
-                (signal.as_str(), id.as_str(), renamed_to.as_str())
+                (
+                    signal_type.as_str(),
+                    signal_name.as_str(),
+                    renamed_to.as_str(),
+                )
+            }
+            Error::AttributeRenamedToTargetNotFound {
+                attribute_key,
+                renamed_to,
+                provenance,
+                ..
+            } => {
+                assert!(provenance.is_some());
+                ("attribute", attribute_key.as_str(), renamed_to.as_str())
             }
             other => panic!("Expected RenamedToTargetNotFound, got: {other}"),
         })
@@ -4552,11 +4658,11 @@ fn test_renamed_to_target_not_found() {
     assert_eq!(
         found,
         vec![
-            ("Attribute", "old.attr", "missing.attr"),
-            ("Entity", "old.entity", "missing.entity"),
-            ("Event", "old.event", "missing.event"),
-            ("Metric", "old.metric", "new.attr"),
-            ("Span", "old.span", "missing.span"),
+            ("attribute", "old.attr", "missing.attr"),
+            ("entity", "old.entity", "missing.entity"),
+            ("event", "old.event", "missing.event"),
+            ("metric", "old.metric", "new.attr"),
+            ("span", "old.span", "missing.span"),
         ]
     );
 }
@@ -4672,8 +4778,12 @@ metrics:
     // Refinement ids, other signals, and excluded definitions are not rename targets.
     for target in ["dep.metric.refined", "dep.span", "dep.metric.excluded"] {
         match resolve(target) {
-            WResult::FatalErr(Error::RenamedToTargetNotFound { id, renamed_to, .. }) => {
-                assert_eq!(id, "old.metric");
+            WResult::FatalErr(Error::RenamedToTargetNotFound {
+                signal_name,
+                renamed_to,
+                ..
+            }) => {
+                assert_eq!(signal_name, "old.metric");
                 assert_eq!(renamed_to, target);
             }
             WResult::FatalErr(other) => {
@@ -4728,9 +4838,13 @@ metrics:
       renamed_to: my.metric
 "#;
     match resolve_from_yaml(yaml, ResolutionTarget::V2) {
-        WResult::FatalErr(Error::RenamedToItself { signal, id, .. }) => {
-            assert_eq!(signal, "Metric");
-            assert_eq!(id, "my.metric");
+        WResult::FatalErr(Error::RenamedToItself {
+            signal_type,
+            signal_name,
+            ..
+        }) => {
+            assert_eq!(signal_type, "metric");
+            assert_eq!(signal_name, "my.metric");
         }
         WResult::FatalErr(other) => panic!("Expected RenamedToItself, got: {other}"),
         WResult::Ok(_) | WResult::OkWithNFEs(..) => panic!("Expected FatalErr, got Ok"),
@@ -4757,12 +4871,16 @@ attributes:
         exclude: true
 "#;
     match resolve_from_yaml(yaml, ResolutionTarget::V2) {
-        WResult::FatalErr(Error::ExcludedFromDependencyResolution { id, used_in, .. }) => {
-            assert_eq!(id, "new.attr");
-            assert_eq!(used_in, "old.attr");
+        WResult::FatalErr(Error::AttributeRenamedToExcluded {
+            attribute_key,
+            renamed_to,
+            ..
+        }) => {
+            assert_eq!(attribute_key, "old.attr");
+            assert_eq!(renamed_to, "new.attr");
         }
         WResult::FatalErr(other) => {
-            panic!("Expected ExcludedFromDependencyResolution, got: {other}")
+            panic!("Expected AttributeRenamedToExcluded, got: {other}")
         }
         WResult::Ok(_) | WResult::OkWithNFEs(..) => panic!("Expected FatalErr, got Ok"),
     }
@@ -4798,13 +4916,13 @@ span_refinements:
     }
     match resolve_from_yaml(&yaml("missing.refined"), ResolutionTarget::V2) {
         WResult::FatalErr(Error::RenamedToTargetNotFound {
-            signal,
-            id,
+            signal_type,
+            signal_name,
             renamed_to,
             ..
         }) => {
-            assert_eq!(signal, "Span refinement");
-            assert_eq!(id, "old.refined");
+            assert_eq!(signal_type, "span");
+            assert_eq!(signal_name, "old.refined");
             assert_eq!(renamed_to, "missing.refined");
         }
         WResult::FatalErr(other) => panic!("Expected RenamedToTargetNotFound, got: {other}"),
@@ -4884,12 +5002,12 @@ spans:
         ResolutionTarget::V2,
     ) {
         WResult::FatalErr(Error::RenamedToTargetNotFound {
-            id,
+            signal_name,
             renamed_to,
             upgraded_url,
             ..
         }) => {
-            assert_eq!(id, "my.span");
+            assert_eq!(signal_name, "my.span");
             assert_eq!(renamed_to, "c.target");
             assert_eq!(upgraded_url.as_deref(), Some(c2_url));
         }
@@ -4917,9 +5035,10 @@ attribute_groups:
             WResult::FatalErr(err) => {
                 let found = match &err {
                     Error::CompoundError(errs) => errs.iter().any(|e| {
-                        matches!(e, Error::UnresolvedAttributeRef { attribute_ref, .. } if attribute_ref == "does.not.exist")
+                        matches!(e, Error::UnresolvedAttributeRef { attribute_ref, .. } | Error::UnresolvedSignalAttributeRef { attribute_key: attribute_ref, .. } if attribute_ref == "does.not.exist")
                     }),
-                    Error::UnresolvedAttributeRef { attribute_ref, .. } => {
+                    Error::UnresolvedAttributeRef { attribute_ref, .. }
+                    | Error::UnresolvedSignalAttributeRef { attribute_key: attribute_ref, .. } => {
                         attribute_ref == "does.not.exist"
                     }
                     _ => false,
@@ -5002,7 +5121,7 @@ fn test_v2_unused_internal_group_inherited_attribute_removed_in_selected_version
         ResolutionTarget::V2,
     ) {
         Err(Error::AttributeNotFoundInUpgradedSchema {
-            attribute_name,
+            attribute_key: attribute_name,
             original_url,
             upgraded_url,
         }) => {
@@ -5012,4 +5131,12 @@ fn test_v2_unused_internal_group_inherited_attribute_removed_in_selected_version
         }
         other => panic!("expected AttributeNotFoundInUpgradedSchema, got {other:?}"),
     }
+}
+
+/// Drops the `<signal>.` prefix legacy (v1) group ids carry, so they compare with native v2 ids.
+fn strip_signal_prefix(id: &str) -> &str {
+    ["metric.", "span.", "event.", "entity."]
+        .iter()
+        .find_map(|p| id.strip_prefix(p))
+        .unwrap_or(id)
 }
