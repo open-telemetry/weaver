@@ -580,6 +580,7 @@ impl From<V2RegistryManifest> for V1RegistryManifest {
 pub(crate) fn v2_metric_to_v1(metric: Metric) -> V1GroupSpec {
     let (attribute_refs, include_groups) = split_attributes_and_groups_to_v1(metric.attributes);
     V1GroupSpec {
+        requirement_level: None,
         id: format!("metric.{}", metric.name),
         r#type: V1GroupType::Metric,
         brief: metric.common.brief,
@@ -622,6 +623,7 @@ pub(crate) fn v2_metric_refinement_to_v1(r: MetricRefinement) -> V1GroupSpec {
     let (attribute_refs, include_groups, attribute_unrefs) =
         split_attribute_refinements_to_v1(r.attributes);
     V1GroupSpec {
+        requirement_level: None,
         id: r.id.to_string(),
         r#type: V1GroupType::Metric,
         brief: r.brief.unwrap_or_default(),
@@ -664,6 +666,7 @@ pub(crate) fn v2_metric_refinement_to_v1(r: MetricRefinement) -> V1GroupSpec {
 pub(crate) fn v2_span_to_v1(span: Span) -> V1GroupSpec {
     let (attribute_refs, include_groups) = split_span_attributes_and_groups_to_v1(span.attributes);
     V1GroupSpec {
+        requirement_level: None,
         id: format!("span.{}", span.r#type),
         r#type: V1GroupType::Span,
         brief: span.common.brief,
@@ -706,6 +709,7 @@ pub(crate) fn v2_span_refinement_to_v1(r: SpanRefinement) -> V1GroupSpec {
     let (attribute_refs, include_groups, attribute_unrefs) =
         split_span_attribute_refinements_to_v1(r.attributes);
     V1GroupSpec {
+        requirement_level: None,
         id: r.id.to_string(),
         r#type: V1GroupType::Span,
         brief: r.brief.unwrap_or_default(),
@@ -748,6 +752,7 @@ pub(crate) fn v2_span_refinement_to_v1(r: SpanRefinement) -> V1GroupSpec {
 pub(crate) fn v2_event_to_v1(event: Event) -> V1GroupSpec {
     let (attribute_refs, include_groups) = split_attributes_and_groups_to_v1(event.attributes);
     V1GroupSpec {
+        requirement_level: None,
         id: format!("event.{}", event.name),
         r#type: V1GroupType::Event,
         brief: event.common.brief,
@@ -790,6 +795,7 @@ pub(crate) fn v2_event_refinement_to_v1(r: EventRefinement) -> V1GroupSpec {
     let (attribute_refs, include_groups, attribute_unrefs) =
         split_attribute_refinements_to_v1(r.attributes);
     V1GroupSpec {
+        requirement_level: None,
         id: r.id.to_string(),
         r#type: V1GroupType::Event,
         brief: r.brief.unwrap_or_default(),
@@ -843,6 +849,7 @@ pub(crate) fn v2_entity_to_v1(entity: Entity) -> V1GroupSpec {
         .collect();
 
     V1GroupSpec {
+        requirement_level: None,
         id: format!("entity.{}", entity.r#type),
         r#type: V1GroupType::Entity,
         brief: entity.common.brief,
@@ -894,6 +901,7 @@ pub(crate) fn v2_entity_refinement_to_v1(r: EntityRefinement) -> V1GroupSpec {
     }
 
     V1GroupSpec {
+        requirement_level: None,
         id: r.id.to_string(),
         r#type: V1GroupType::Entity,
         brief: r.brief.unwrap_or_default(),
@@ -935,6 +943,7 @@ pub(crate) fn v2_attribute_group_to_v1(ag: AttributeGroup) -> V1GroupSpec {
                 split_attributes_and_groups_to_v1(internal.attributes);
 
             V1GroupSpec {
+                requirement_level: None,
                 id: format!("{}", internal.id),
                 r#type: V1GroupType::AttributeGroup,
                 brief: format!("{}", internal.id),
@@ -966,6 +975,7 @@ pub(crate) fn v2_attribute_group_to_v1(ag: AttributeGroup) -> V1GroupSpec {
             let (attributes, include_groups) = split_attributes_and_groups_to_v1(public.attributes);
 
             V1GroupSpec {
+                requirement_level: None,
                 id: format!("{}", public.id),
                 r#type: V1GroupType::AttributeGroup,
                 brief: public.common.brief,

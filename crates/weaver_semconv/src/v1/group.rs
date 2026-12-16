@@ -488,6 +488,11 @@ pub struct GroupSpec {
     #[serde(skip_serializing, skip_deserializing)]
     #[schemars(skip)]
     pub span_links: Vec<SpanLink>,
+
+    /// Ignored: group-level `requirement_level` is not supported, but released registries set it.
+    #[serde(default, skip_serializing)]
+    #[schemars(skip)]
+    pub requirement_level: Option<crate::v2::Ignored>,
 }
 
 /// Represents a wildcard expression to import one or several groups defined in an imported
@@ -500,6 +505,13 @@ impl GroupSpec {
     #[allow(deprecated)]
     pub(crate) fn validate(&self, path_or_url: &str) -> WResult<(), Error> {
         let mut errors = vec![];
+
+        if self.requirement_level.is_some() {
+            errors.push(Error::RemovedSignalRequirementLevelWarning {
+                path_or_url: path_or_url.to_owned(),
+                group_id: self.id.clone(),
+            });
+        }
 
         if !self.prefix.is_empty() {
             errors.push(Error::InvalidGroupUsesPrefix {
@@ -1090,6 +1102,7 @@ mod tests {
     #[test]
     fn test_validate_group() {
         let mut group = GroupSpec {
+            requirement_level: None,
             id: "test".to_owned(),
             r#type: GroupType::Span,
             brief: "test".to_owned(),
@@ -1261,6 +1274,7 @@ mod tests {
     #[test]
     fn test_validate_attribute() {
         let mut group = GroupSpec {
+            requirement_level: None,
             id: "test".to_owned(),
             r#type: GroupType::Span,
             brief: "test".to_owned(),
@@ -1568,6 +1582,7 @@ mod tests {
     #[test]
     fn test_validate_event() {
         let mut group = GroupSpec {
+            requirement_level: None,
             id: "test".to_owned(),
             r#type: GroupType::Event,
             name: Some("test_event".to_owned()),
@@ -1791,6 +1806,7 @@ mod tests {
     #[test]
     fn test_validate_event_stability() {
         let mut group = GroupSpec {
+            requirement_level: None,
             id: "test".to_owned(),
             r#type: GroupType::Event,
             name: Some("test_event".to_owned()),
@@ -1937,6 +1953,7 @@ mod tests {
     #[test]
     fn test_validate_group_stability() {
         let mut group = GroupSpec {
+            requirement_level: None,
             id: "test".to_owned(),
             r#type: GroupType::AttributeGroup,
             brief: "test".to_owned(),
@@ -2128,6 +2145,7 @@ mod tests {
             role: Default::default(),
         }];
         let mut group = GroupSpec {
+            requirement_level: None,
             id: "test".to_owned(),
             r#type: GroupType::AttributeGroup,
             brief: "test".to_owned(),
@@ -2286,6 +2304,7 @@ mod tests {
             },
         ];
         let mut group = GroupSpec {
+            requirement_level: None,
             id: "test".to_owned(),
             r#type: GroupType::AttributeGroup,
             brief: "test".to_owned(),
@@ -2337,6 +2356,7 @@ mod tests {
     #[test]
     fn test_validate_entity_associations() {
         let mut group = GroupSpec {
+            requirement_level: None,
             id: "test".to_owned(),
             r#type: GroupType::Metric,
             brief: "test".to_owned(),

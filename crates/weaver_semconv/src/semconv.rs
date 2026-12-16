@@ -449,6 +449,29 @@ mod tests {
     }
 
     #[test]
+    fn test_v1_group_requirement_level_is_ignored() {
+        let spec = r#"
+        groups:
+          - id: entity.test
+            type: entity
+            name: test
+            stability: development
+            requirement_level: opt_in
+            brief: Test entity
+            attributes:
+              - ref: test.id
+                role: identifying
+        "#;
+        let (_, warnings) = semconv_from_file(spec)
+            .into_result_with_non_fatal()
+            .unwrap();
+        assert!(warnings.iter().any(|w| matches!(
+            w,
+            Error::RemovedSignalRequirementLevelWarning { group_id, .. } if group_id == "entity.test"
+        )));
+    }
+
+    #[test]
     fn test_v2_signal_requirement_level_is_ignored() {
         let spec = r#"
         file_format: definition/2

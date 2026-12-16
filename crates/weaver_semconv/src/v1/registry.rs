@@ -300,6 +300,7 @@ mod tests {
                 provenance: Provenance::new(schema_url.clone(), "data/c1.yaml"),
                 spec: Versioned::V1(SemConvSpecV1 {
                     groups: vec![GroupSpec {
+                        requirement_level: None,
                         id: "group1".to_owned(),
                         r#type: GroupType::AttributeGroup,
                         attributes: vec![AttributeSpec::Id {
@@ -348,6 +349,7 @@ mod tests {
                 provenance: Provenance::new(schema_url, "data/c2.yaml"),
                 spec: Versioned::V1(SemConvSpecV1 {
                     groups: vec![GroupSpec {
+                        requirement_level: None,
                         id: "group2".to_owned(),
                         r#type: GroupType::AttributeGroup,
                         attributes: vec![],
