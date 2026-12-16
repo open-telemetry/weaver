@@ -925,18 +925,21 @@ fn from_vdir<T: DeserializeOwned>(
         Ok(value) => Ok((value, vec![])),
         Err(e) => {
             // Schemas published before signal-level `requirement_level` was removed still carry it.
+            let roots = ["registry", "refinements"];
+            let Some(blanked) =
+                weaver_semconv::semconv::blank_signal_requirement_level(&raw_yaml, &roots)
+            else {
+                return Err(conversion_error(&e));
+            };
             let mut value: serde_json::Value =
                 serde_saphyr::from_str(&raw_yaml).map_err(|_| conversion_error(&e))?;
             let mut stripped = vec![];
-            for root in ["registry", "refinements"] {
+            for root in roots {
                 if let Some(section) = value.get_mut(root) {
                     stripped.extend(weaver_semconv::semconv::strip_signal_requirement_level(
                         section,
                     ));
                 }
-            }
-            if stripped.is_empty() {
-                return Err(conversion_error(&e));
             }
             let warnings = stripped
                 .into_iter()
@@ -949,7 +952,7 @@ fn from_vdir<T: DeserializeOwned>(
                     )
                 })
                 .collect();
-            serde_json::from_value(value)
+            serde_saphyr::from_str(&blanked)
                 .map(|value| (value, warnings))
                 .map_err(|e| conversion_error(&e))
         }
@@ -1497,6 +1500,7 @@ mod tests {
             panic!("Expected the schema to load with warnings");
         };
         assert_eq!(schema.registry.metrics.len(), 1);
+        assert_eq!(schema.registry.metrics[0].unit, "1");
         let ignored: Vec<_> = warnings
             .iter()
             .map(|w| match w {

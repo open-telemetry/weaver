@@ -231,6 +231,66 @@ pub fn strip_signal_requirement_level(value: &mut Value) -> Vec<String> {
     stripped
 }
 
+/// Blanks out signal-level `requirement_level` entries in `raw_yaml` with spaces, keeping line
+/// and column positions, so the text still deserializes with YAML type rules (e.g. `unit: 1`).
+/// `roots` holds the keys of the mappings that contain the signal lists, `""` for the document
+/// root. Returns `None` when there is nothing to remove.
+#[must_use]
+pub fn blank_signal_requirement_level(raw_yaml: &str, roots: &[&str]) -> Option<String> {
+    let docs =
+        <saphyr::MarkedYaml<'_> as saphyr::LoadableYamlNode>::load_from_str(raw_yaml).ok()?;
+    let doc = docs.first()?;
+    let mut ranges = vec![];
+    for root in roots {
+        let parent = if root.is_empty() {
+            doc
+        } else {
+            let Some(parent) = doc.data.as_mapping_get(root) else {
+                continue;
+            };
+            parent
+        };
+        for section in ["metrics", "spans", "events", "entities"] {
+            let Some(signals) = parent
+                .data
+                .as_mapping_get(section)
+                .and_then(|s| s.data.as_sequence())
+            else {
+                continue;
+            };
+            for signal in signals {
+                let Some(fields) = signal.data.as_mapping() else {
+                    continue;
+                };
+                for (key, value) in fields {
+                    if key.data.as_str() == Some("requirement_level") {
+                        ranges.push(
+                            key.span.start.index()
+                                ..value.span.end.index().max(key.span.end.index()),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    if ranges.is_empty() {
+        return None;
+    }
+    Some(
+        raw_yaml
+            .chars()
+            .enumerate()
+            .map(|(i, c)| {
+                if c != '\n' && ranges.iter().any(|r| r.contains(&i)) {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect(),
+    )
+}
+
 /// Runs JSON Schema validation to produce a span-annotated error when serde deserialization fails.
 fn better_error(
     value: &Value,
@@ -357,13 +417,14 @@ fn from_yaml_str(
         }
     }));
 
+    let blanked = if has_stripped {
+        blank_signal_requirement_level(raw_yaml, &[""])
+    } else {
+        None
+    };
+    let raw_yaml = blanked.as_deref().unwrap_or(raw_yaml);
+
     match format {
-        FileFormat::V2 if has_stripped => {
-            serde_json::from_value::<RawSemConvSpecV2>(cleaned.clone())
-                .map(SemConvSpecV2::from)
-                .map(Versioned::V2)
-                .map_err(|e| better_error(&cleaned, raw_yaml, provenance, validator, e))
-        }
         FileFormat::V2 => serde_saphyr::from_str_with_options::<RawSemConvSpecV2>(raw_yaml, opts)
             .map(SemConvSpecV2::from)
             .map(Versioned::V2)
@@ -501,7 +562,7 @@ mod tests {
         metrics:
           - name: test.metric
             instrument: counter
-            unit: "1"
+            unit: 1
             brief: Test metric
             stability: development
             requirement_level: opt_in
@@ -531,6 +592,7 @@ mod tests {
             panic!("Expected a v2 spec");
         };
         assert_eq!(spec.metrics().len(), 1);
+        assert_eq!(spec.metrics()[0].unit, "1");
         assert_eq!(spec.spans().len(), 1);
         assert_eq!(spec.events().len(), 1);
         assert_eq!(spec.entities().len(), 1);
