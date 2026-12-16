@@ -443,14 +443,18 @@ mod tests {
         span::{Span, SpanAttributeRef, SpanRefinement},
         ResolvedTelemetrySchema,
     };
-    use weaver_semconv::v2::{
-        attribute::{
-            AttributeType, BasicRequirementLevelSpec, PrimitiveOrArrayTypeSpec, RequirementLevel,
+    use weaver_semconv::{
+        file_format::FileFormat,
+        v2::{
+            attribute::{
+                AttributeType, BasicRequirementLevelSpec, PrimitiveOrArrayTypeSpec,
+                RequirementLevel,
+            },
+            metric::InstrumentSpec,
+            signal_requirement_level::SignalRequirementLevel,
+            span::{SpanKindSpec, SpanName},
+            CommonFields,
         },
-        metric::InstrumentSpec,
-        signal_requirement_level::SignalRequirementLevel,
-        span::{SpanKindSpec, SpanName},
-        CommonFields,
     };
 
     use crate::{Error, MarkdownSnippetGenerator, SnipperGeneratorV2};
@@ -500,7 +504,7 @@ mod tests {
 
     fn test_registry() -> ResolvedTelemetrySchema {
         ResolvedTelemetrySchema {
-            file_format: "resolved/2.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "https://todo/1.0.0".try_into().unwrap(),
             attribute_catalog: vec![Attribute {
                 key: "attr1".to_owned(),

@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
 use weaver_common::error::{format_errors, WeaverError};
 use weaver_common::{log_error, serialize_normalized_path};
+use weaver_semconv::file_format::FileFormat;
 use weaver_semconv::provenance::Provenance;
 use weaver_semconv::schema_url::SchemaUrl;
 pub use weaver_semconv::AttributeRole;
@@ -613,10 +614,15 @@ pub enum Error {
     LoadingAbortedByVisitor,
 
     /// Registry mixes definition/1 and definition/2 files and falls back to V1 resolution.
-    #[error("Registry `{schema_url}` mixes definition/1 and definition/2 files; using the V1 resolution path")]
+    #[error(
+        "Registry `{schema_url}` mixes {v1} and {v2} files; using the V1 resolution path",
+        v1 = FileFormat::DefinitionV1.as_str(),
+        v2 = FileFormat::DefinitionV2.as_str(),
+    )]
     #[diagnostic(severity(Warning))]
     #[diagnostic(help(
-        "Migrate all files in registry `{schema_url}` to definition/2 to use the native V2 resolution path."
+        "Migrate all files in registry `{schema_url}` to {v2} to use the native V2 resolution path.",
+        v2 = FileFormat::DefinitionV2.as_str(),
     ))]
     MixedRegistryUsesV1Path {
         /// The schema URL of the registry.

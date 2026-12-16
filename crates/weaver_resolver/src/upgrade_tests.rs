@@ -9,6 +9,7 @@ use std::sync::Arc;
 use weaver_resolved_schema::v1::attribute::Attribute;
 use weaver_resolved_schema::v1::registry::{Group, Registry};
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema;
+use weaver_semconv::file_format::FileFormat;
 use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::v1::attribute::{AttributeType, PrimitiveOrArrayTypeSpec};
 use weaver_semconv::v1::group::GroupType;
@@ -69,7 +70,7 @@ fn test_attribute_upgrade_success_and_failure() {
         weaver_resolved_schema::v1::catalog::Catalog::new(vec![upgraded_attr], root_attributes);
 
     let schema_v1_1 = WeaverResolvedSchema::V1(ResolvedTelemetrySchema {
-        file_format: "resolved/1.0".to_owned(),
+        file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
         schema_url: "https://example.com/dep/1.1.0".to_owned(),
         registry_id: "dep".to_owned(),
         registry: Registry {
@@ -197,7 +198,7 @@ fn test_refinement_parent_upgrade() {
     };
 
     let schema_v1_1 = WeaverResolvedSchema::V1(ResolvedTelemetrySchema {
-        file_format: "resolved/1.0".to_owned(),
+        file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
         schema_url: "https://example.com/dep/1.1.0".to_owned(),
         registry_id: "dep".to_owned(),
         registry: Registry {

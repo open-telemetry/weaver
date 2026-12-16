@@ -779,6 +779,8 @@ impl EntityLookup for V1Dependency {
 
 #[cfg(test)]
 mod tests {
+    use weaver_semconv::file_format::FileFormat;
+
     use super::*;
     use std::collections::{BTreeSet, HashMap};
 
@@ -830,7 +832,7 @@ mod tests {
             is_v2: false,
         };
         V1Schema {
-            file_format: "resolved/1.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
             schema_url: "http://test/schemas/1.0.0".to_owned(),
             registry_id: "test".to_owned(),
             registry: weaver_resolved_schema::v1::registry::Registry {

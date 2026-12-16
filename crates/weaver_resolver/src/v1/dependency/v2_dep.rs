@@ -274,6 +274,7 @@ pub(crate) fn example_v2_schema() -> V2Schema {
     use weaver_resolved_schema::v2::refinements::Refinements;
     use weaver_resolved_schema::v2::registry::Registry as V2Registry;
     use weaver_resolved_schema::v2::span::Span;
+    use weaver_semconv::file_format::FileFormat;
     use weaver_semconv::v2::attribute::{
         AttributeType as V2AttributeType, BasicRequirementLevelSpec as V2BasicRequirementLevelSpec,
         PrimitiveOrArrayTypeSpec as V2PrimitiveOrArrayTypeSpec,
@@ -283,7 +284,7 @@ pub(crate) fn example_v2_schema() -> V2Schema {
     use weaver_semconv::v2::span::{SpanKindSpec as V2SpanKindSpec, SpanName as V2SpanName};
 
     V2Schema {
-        file_format: "resolved/2.0".to_owned(),
+        file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
         schema_url: "http://test/schemas/2.0.0".try_into().unwrap(),
         registry: V2Registry {
             attribute_groups: vec![AttributeGroup {

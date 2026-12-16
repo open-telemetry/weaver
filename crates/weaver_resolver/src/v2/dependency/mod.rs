@@ -526,7 +526,10 @@ mod tests {
     use weaver_resolved_schema::v2::provenance::Provenance;
     use weaver_resolved_schema::v2::refinements::Refinements;
     use weaver_resolved_schema::v2::registry::Registry;
-    use weaver_semconv::v2::attribute::{AttributeType, PrimitiveOrArrayTypeSpec};
+    use weaver_semconv::{
+        file_format::FileFormat,
+        v2::attribute::{AttributeType, PrimitiveOrArrayTypeSpec},
+    };
 
     #[test]
     fn test_v2_dependency_lookup_attribute() {
@@ -541,7 +544,7 @@ mod tests {
             },
         };
         let schema = weaver_resolved_schema::v2::ResolvedTelemetrySchema {
-            file_format: "resolved/2.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: SchemaUrl::try_from("https://example.com/v2/1.0.0").unwrap(),
             attribute_catalog: vec![attr],
             registry: Registry {
@@ -589,7 +592,7 @@ mod tests {
         };
 
         let schema = weaver_resolved_schema::v2::ResolvedTelemetrySchema {
-            file_format: "resolved/2.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: SchemaUrl::try_from("https://example.com/v2/1.0.0").unwrap(),
             attribute_catalog: vec![],
             registry: Registry {
@@ -637,7 +640,7 @@ mod tests {
             .map(|i| weaver_resolved_schema::v2::attribute::AttributeRef(i as u32))
             .collect();
         weaver_resolved_schema::v2::ResolvedTelemetrySchema {
-            file_format: "resolved/2.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: SchemaUrl::try_from(url_str).unwrap(),
             attribute_catalog: attrs,
             registry: Registry {

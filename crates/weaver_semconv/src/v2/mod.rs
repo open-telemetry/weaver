@@ -12,6 +12,7 @@ use serde_json::json;
 
 use weaver_common::result::WResult;
 
+use crate::file_format::FileFormat;
 use crate::{
     v2::deprecated::Deprecated,
     v2::{
@@ -266,7 +267,7 @@ impl SemConvSpecV2 {
                 json!({
                     "description": "The file format version.",
                     "type": "string",
-                    "const": "definition/2"
+                    "const": &FileFormat::DefinitionV2.as_str()
                 }),
             );
         }
@@ -636,7 +637,7 @@ mod tests {
             .expect("Expected 'file_format' in schema properties");
         assert_eq!(
             file_format.get("const").and_then(|v| v.as_str()),
-            Some("definition/2")
+            Some(FileFormat::DefinitionV2.as_str())
         );
     }
 

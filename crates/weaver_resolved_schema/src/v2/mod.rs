@@ -6,7 +6,9 @@ use std::collections::{BTreeSet, HashMap};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use weaver_semconv::{schema_url::SchemaUrl, v2::deprecated::Deprecated, v2::CommonFields};
+use weaver_semconv::{
+    file_format::FileFormat, schema_url::SchemaUrl, v2::deprecated::Deprecated, v2::CommonFields,
+};
 use weaver_version::v2::{RegistryChanges, SchemaChanges, SchemaItemChange};
 
 use crate::v2::{
@@ -26,9 +28,6 @@ pub mod registry;
 pub mod span;
 pub mod stats;
 
-/// Version string denoting V2 resolved schema.
-pub const V2_RESOLVED_FILE_FORMAT: &str = "resolved/2.0";
-
 /// A Resolved Telemetry Schema.
 /// A Resolved Telemetry Schema is self-contained and doesn't contain any
 /// external references to other schemas or semantic conventions.
@@ -38,7 +37,7 @@ pub const V2_RESOLVED_FILE_FORMAT: &str = "resolved/2.0";
 pub struct ResolvedTelemetrySchema {
     /// Version of the file structure.
     /// Always `"resolved/2.0"` in this version.
-    #[schemars(extend("const" = "resolved/2.0"))]
+    #[schemars(extend("const" = FileFormat::ResolvedRegistryV2.as_str()))]
     pub file_format: String,
     /// Schema URL that this file is published at.
     pub schema_url: SchemaUrl,
@@ -675,7 +674,7 @@ mod tests {
         ];
 
         let schema = ResolvedTelemetrySchema {
-            file_format: V2_RESOLVED_FILE_FORMAT.to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "http://test/schemas/1.0"
                 .try_into()
                 .expect("Should be valid schema url"),
@@ -1087,7 +1086,7 @@ mod tests {
 
     fn empty_v2_schema() -> ResolvedTelemetrySchema {
         ResolvedTelemetrySchema {
-            file_format: V2_RESOLVED_FILE_FORMAT.to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "http://test/schemas/1.0"
                 .try_into()
                 .expect("Should be valid schema url"),

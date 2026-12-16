@@ -2,6 +2,7 @@
 
 #![doc = include_str!("../README.md")]
 
+use crate::file_format::FileFormat;
 use crate::Error::CompoundError;
 use miette::{Diagnostic, NamedSource, SourceSpan};
 use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
@@ -19,6 +20,7 @@ pub mod attribute_role;
 pub use attribute_role::AttributeRole;
 pub mod convert;
 pub mod deprecated;
+pub mod file_format;
 pub mod json_schema;
 pub mod provenance;
 pub mod registry_repo;
@@ -493,7 +495,10 @@ pub enum Error {
     },
 
     /// This indicates the deprecated 'version' field is being used instead of 'file_format'.
-    #[error("The 'version' field is deprecated and will be removed in a future version. Please use 'file_format: definition/2' instead: {provenance}")]
+    #[error(
+        "The 'version' field is deprecated and will be removed in a future version. Please use 'file_format: {v2}' instead: {provenance}",
+        v2 = FileFormat::DefinitionV2.as_str(),
+    )]
     #[diagnostic(severity(Warning))]
     DeprecatedVersionField {
         /// The source using the deprecated field.
@@ -501,7 +506,11 @@ pub enum Error {
     },
 
     /// This indicates the file format (version) used is not yet stable.
-    #[error("Invalid file format: `{field_key}: {field_value}`. Expected 'file_format: definition/1' or 'file_format: definition/2'.")]
+    #[error(
+        "Invalid file format: `{field_key}: {field_value}`. Expected 'file_format: {v1}' or 'file_format: {v2}'.",
+        v1 = FileFormat::DefinitionV1.as_str(),
+        v2 = FileFormat::DefinitionV2.as_str(),
+    )]
     #[diagnostic(severity(Error))]
     InvalidFileFormat {
         /// The file_format or version field key.
@@ -841,7 +850,9 @@ impl Hash for YamlValue {
 
 #[cfg(test)]
 mod tests {
-    use crate::{schema_url::SchemaUrl, v1::registry::SemConvRegistry, YamlValue};
+    use crate::{
+        file_format::FileFormat, schema_url::SchemaUrl, v1::registry::SemConvRegistry, YamlValue,
+    };
     use std::{error::Error, vec};
     use weaver_common::diagnostic::DiagnosticMessages;
 
@@ -930,7 +941,7 @@ mod tests {
 
         let missing = crate::Error::MissingManifestFileFormat {
             path: std::path::PathBuf::from(r"data\v2\manifest.yaml"),
-            expected_format: "definition_manifest/2.0".to_owned(),
+            expected_format: FileFormat::DefinitionManifestV2.as_str().to_owned(),
         };
         let missing_json = serde_json::to_value(&missing).unwrap();
         assert_eq!(
