@@ -1,7 +1,0 @@
-file_format: definition_manifest/2.0
-name: consumer_clean
-description: Depends on a V1 dependency whose own metric associates with a converted entity.
-schema_url: https://consumer-clean.example.com/schemas/1.0.0
-dependencies:
-  - schema_url: https://dep-assoc.example.com/schemas/1.0.0
-    registry_path: data/v2-entity-without-identity/dep_with_assoc

@@ -5,9 +5,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error::{
-    AttributeNotFound, CompoundError, EntityAssociationNotFound, EntityMissingIdentity,
-    EventNameNotFound, InvalidSchemaUrl, MissingMetricField, RefinementBaseNotFound,
-    SpanLinkAttributeNotFound, SpanLinkTargetNotFound,
+    AttributeNotFound, CompoundError, EntityAssociationConvertedToAttributeGroup,
+    EntityAssociationNotFound, EntityMissingIdentity, EventNameNotFound, InvalidSchemaUrl,
+    MissingMetricField, RefinementBaseNotFound, SpanLinkAttributeNotFound, SpanLinkTargetNotFound,
 };
 use crate::v1::attribute::AttributeRef;
 
@@ -54,6 +54,15 @@ pub enum Error {
         /// Group id.
         group_id: String,
         /// The entity type that nothing defines.
+        entity_type: String,
+    },
+
+    /// An entity association names an entity that was converted to an attribute group because it had no identifying attributes.
+    #[error("Group {group_id} is associated with entity {entity_type}, which was converted to an attribute group because it has no identifying attributes. Add at least one `role: identifying` attribute to `entity.{entity_type}` or upgrade the dependency (e.g. semconv 1.44+).")]
+    EntityAssociationConvertedToAttributeGroup {
+        /// Group id.
+        group_id: String,
+        /// The entity type that was converted.
         entity_type: String,
     },
 
@@ -125,6 +134,7 @@ impl Error {
                     e @ EventNameNotFound { .. } => vec![e],
                     e @ RefinementBaseNotFound { .. } => vec![e],
                     e @ EntityAssociationNotFound { .. } => vec![e],
+                    e @ EntityAssociationConvertedToAttributeGroup { .. } => vec![e],
                     e @ EntityMissingIdentity { .. } => vec![e],
                     e @ InvalidSchemaUrl { .. } => vec![e],
                     e @ MissingMetricField { .. } => vec![e],
@@ -179,6 +189,13 @@ mod tests {
         assert!(err4
             .to_string()
             .contains("Group span.db is associated with entity db.instance"));
+        let err_converted = EntityAssociationConvertedToAttributeGroup {
+            group_id: "metric.cicd.pipeline.run.active".to_owned(),
+            entity_type: "cicd.pipeline".to_owned(),
+        };
+        assert!(err_converted
+            .to_string()
+            .contains("converted to an attribute group because it has no identifying attributes"));
         assert!(err5
             .to_string()
             .contains("invalid schema URL: invalid::url"));

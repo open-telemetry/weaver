@@ -593,6 +593,11 @@ fn resolve_entity_associations<C: SchemaCacheLookup>(
                         registries: registries.iter().map(|url| url.to_string()).collect(),
                     });
                 }
+                EntityResolution::Converted => errors.push(Error::ConvertedEntityAssociation {
+                    group_id: g.group.id.clone(),
+                    entity_type: name.to_owned(),
+                    provenance: g.provenance.clone().map(Box::new),
+                }),
                 EntityResolution::Unknown => errors.push(Error::UnresolvedEntityAssociation {
                     group_id: g.group.id.clone(),
                     entity_type: name.to_owned(),

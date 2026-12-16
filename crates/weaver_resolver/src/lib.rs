@@ -3509,10 +3509,10 @@ groups:
                 .into_result_with_non_fatal()
                 .expect_err("association to a converted entity must fail");
             // A local association fails when converting to V2, a dependency one during resolution.
-            let message = format!("{error:?}");
+            let message = error.to_string();
             assert!(
-                (message.contains("UnresolvedEntityAssociation")
-                    || message.contains("is associated with entity legacy"))
+                message.contains("converted to an attribute group")
+                    && message.contains("no identifying attributes")
                     && message.contains("legacy"),
                 "{name}: {message}"
             );
@@ -3585,23 +3585,20 @@ groups:
     }
 
     /// An unmodified V1 dependency whose own signal associates with a converted
-    /// entity still resolves for V2, dropping that association.
+    /// entity fails under V2 with an error explaining the conversion and suggesting
+    /// upgrading the dependency.
     #[test]
     fn test_entity_without_identity_in_dependency_with_own_association() {
-        let v2 = resolve_without_identity_fixture("consumer_clean", ResolutionTarget::V2)
+        let error = resolve_without_identity_fixture("dep_with_assoc", ResolutionTarget::V2)
             .into_result_with_non_fatal()
-            .expect("consumer of unmodified dependency must resolve under V2")
-            .0;
-        let registry = &v2.as_v2().unwrap().registry;
-        let metric = registry
-            .metrics
-            .iter()
-            .find(|m| &*m.name == "legacy.active")
-            .expect("metric legacy.active should be imported");
+            .expect_err("dependency with association to a converted entity must fail");
+        let message = error.to_string();
         assert!(
-            metric.entity_associations.is_empty(),
-            "expected dropped entity association, got {:?}",
-            metric.entity_associations
+            message.contains("legacy")
+                && message.contains("converted to an attribute group")
+                && message.contains("no identifying attributes")
+                && message.contains("semconv 1.44+"),
+            "unexpected error: {message}"
         );
     }
 }
