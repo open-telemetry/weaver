@@ -302,8 +302,7 @@ mod tests {
                 .any(|msg| format!("{msg:?}").contains("invalid_metric_attr")));
             assert_eq!(
                 diag_msgs.len(),
-                1 /* Unstable file version */
-                + 1 /* post-resolution metric error */
+                1 /* post-resolution metric error */
             );
         }
     }
@@ -345,8 +344,7 @@ mod tests {
             );
             assert_eq!(
                 diag_msgs.len(),
-                2 /* Unstable file version, one per registry */
-                + 1 /* the unstable entity association */
+                1 /* the unstable entity association */
             );
         }
     }
@@ -384,8 +382,7 @@ mod tests {
                     .contains("cannot change required/recommended attributes")));
             assert_eq!(
                 diag_msgs.len(),
-                1 /* Unstable file version */
-                + 1 /* baseline error checking */
+                1 /* baseline error checking */
             );
         }
     }
@@ -420,8 +417,7 @@ mod tests {
                 .any(|msg| format!("{msg:?}").contains("is unsupported with V2")));
             assert_eq!(
                 diag_msgs.len(),
-                1 /* Unstable file version */
-                + 1 /* before_resolution warning */
+                1 /* before_resolution warning */
             );
         }
     }

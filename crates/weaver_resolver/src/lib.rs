@@ -339,7 +339,6 @@ mod tests {
         let mut resolver = WeaverResolver::new(WeaverResolverConfig::default());
         let resolved = resolver
             .load_and_resolve_schema(registry_repo, DefaultSchemaVisitor)
-            .ignore(is_unstable_format_warning)
             .into_result_failing_non_fatal()
             .expect("A refinement must preserve identity inherited from a v1 attribute definition")
             .into_v1()
@@ -383,7 +382,6 @@ mod tests {
         let mut resolver = WeaverResolver::new(WeaverResolverConfig::default());
         let resolved = resolver
             .load_and_resolve_schema(registry_repo, DefaultSchemaVisitor)
-            .ignore(is_unstable_format_warning)
             .into_result_failing_non_fatal()
             .expect("A refinement must preserve identity from a dependency attribute")
             .into_v1()
@@ -418,7 +416,6 @@ mod tests {
         let mut resolver = WeaverResolver::new(WeaverResolverConfig::default());
         let error = resolver
             .load_and_resolve_schema(registry_repo, DefaultSchemaVisitor)
-            .ignore(is_unstable_format_warning)
             .into_result_failing_non_fatal()
             .expect_err("Promoting a descriptive attribute to identity must fail");
         let message = format!("{error:?}");
@@ -443,7 +440,6 @@ mod tests {
         let mut resolver = WeaverResolver::new(WeaverResolverConfig::default());
         let error = resolver
             .load_and_resolve_schema(registry_repo, DefaultSchemaVisitor)
-            .ignore(is_unstable_format_warning)
             .into_result_failing_non_fatal()
             .expect_err("Removing an inherited identity attribute must fail");
         let message = format!("{error:?}");
@@ -615,8 +611,7 @@ mod tests {
                                 e,
                                 Error::V1DependencyUsesV1Path { .. }
                                     | Error::FailToResolveDefinition(
-                                        weaver_semconv::Error::UnstableFileFormat { .. }
-                                            | weaver_semconv::Error::MissingManifestFileFormat { .. },
+                                        weaver_semconv::Error::MissingManifestFileFormat { .. },
                                     )
                             )
                         })
@@ -2027,15 +2022,6 @@ groups:
         Ok(())
     }
 
-    /// True for the "`definition/2` is not yet stable" warning. Every file in
-    /// these fixtures gives this warning, and these tests ignore it.
-    fn is_unstable_format_warning(e: &Error) -> bool {
-        matches!(
-            e,
-            Error::FailToResolveDefinition(weaver_semconv::Error::UnstableFileFormat { .. })
-        )
-    }
-
     fn load_entity_assoc_fixture_with_engine(
         name: &str,
         target: ResolutionTarget,
@@ -2079,7 +2065,6 @@ groups:
         };
         let nfes = nfes
             .into_iter()
-            .filter(|e| !is_unstable_format_warning(e))
             .filter(|e| !matches!(e, Error::V1DependencyUsesV1Path { .. }))
             .collect();
         (v2, nfes)
@@ -3454,7 +3439,6 @@ groups:
             .expect("Failed to load the registry");
         WeaverResolver::new(WeaverResolverConfig::default().with_target(target))
             .load_and_resolve_schema(registry_repo, DefaultSchemaVisitor)
-            .ignore(is_unstable_format_warning)
     }
 
     fn is_converted_warning(nfes: &[Error]) -> bool {

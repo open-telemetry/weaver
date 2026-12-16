@@ -111,8 +111,7 @@ fn resolve_fixture(test_dir: &str, target: ResolutionTarget) -> Result<V2Schema,
                         | Error::DuplicateGroupId { .. }
                         | Error::UnmatchedImport { .. }
                         | Error::FailToResolveDefinition(
-                            weaver_semconv::Error::UnstableFileFormat { .. }
-                                | weaver_semconv::Error::LegacyRegistryManifest { .. }
+                            weaver_semconv::Error::LegacyRegistryManifest { .. }
                                 | weaver_semconv::Error::DeprecatedVersionField { .. }
                                 | weaver_semconv::Error::MissingManifestFileFormat { .. }
                                 | weaver_semconv::Error::InvalidGroupStability { .. }

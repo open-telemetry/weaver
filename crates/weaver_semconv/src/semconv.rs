@@ -118,7 +118,7 @@ enum FileFormat {
 
 impl FileFormat {
     /// Detects the file format of a semantic convention spec from its YAML representation
-    /// and produces warnings for deprecated or unstable formats.
+    /// and produces warnings for deprecated formats.
     /// Returns an error if the file format is invalid.
     fn detect(
         yaml_value: &Value,
@@ -148,10 +148,6 @@ impl FileFormat {
             file_format == Some("definition/1".to_owned()) || version == Some("1".to_owned());
 
         if is_v2 {
-            warnings.push(Error::UnstableFileFormat {
-                file_format: "definition/2".to_owned(),
-                provenance: provenance.to_owned(),
-            });
             Ok(FileFormat::V2)
         } else if is_v1 {
             Ok(FileFormat::V1)
@@ -703,6 +699,7 @@ mod tests {
             unit: "1"
             brief: Test metric
             stability: development
+            requirement_level: required
         "#;
         let temp_file = make_temp_file(valid_with_warnings);
         let (spec, nfes) = SemConvSpecWithProvenance::from_file_with_mapped_path(
@@ -716,7 +713,8 @@ mod tests {
         assert_eq!(spec.provenance.path, "data/sub/metrics.yaml");
         assert!(nfes.iter().any(|e| matches!(
             e,
-            Error::UnstableFileFormat { provenance, .. } if provenance == "data/sub/metrics.yaml"
+            Error::RemovedSignalRequirementLevelWarning { path_or_url, .. }
+                if path_or_url == "data/sub/metrics.yaml"
         )));
 
         let duplicate_ref_spec = r#"
