@@ -1,7 +1,7 @@
 //! Span related definitions structs.
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use weaver_semconv::v2::{
     attribute::RequirementLevel,
     signal_id::SignalId,
@@ -121,7 +121,7 @@ pub struct SpanAttributeRef {
 /// A refinement represents a "view" of a Span that is highly optimised for a particular implementation.
 /// e.g. for HTTP spans, there may be a refinement that provides only the necessary information for dealing with Java's HTTP
 /// client library, and drops optional or extraneous information from the underlying http span.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema)]
+#[derive(Serialize, Debug, Clone, PartialEq, JsonSchema)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SpanRefinement {
     /// The identity of the refinement
@@ -134,6 +134,14 @@ pub struct SpanRefinement {
     /// The definition of the span refinement.
     #[serde(flatten)]
     pub span: Span,
+}
+
+impl<'de> Deserialize<'de> for SpanRefinement {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let (id, span) =
+            crate::v2::refinements::deserialize_refinement(deserializer, "a span refinement")?;
+        Ok(Self { id, span })
+    }
 }
 impl Signal for Span {
     fn id(&self) -> &str {

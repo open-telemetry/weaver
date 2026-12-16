@@ -4,7 +4,7 @@ use crate::v2::{
     attribute::AttributeRef, entity::EntityAssociation, provenance::Provenance, Signal,
 };
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use weaver_semconv::v2::{
     attribute::RequirementLevel, metric::InstrumentSpec, signal_id::SignalId,
     signal_requirement_level::SignalRequirementLevel, CommonFields,
@@ -77,7 +77,7 @@ pub struct MetricAttributeRef {
 /// A refinement represents a "view" of a Metric that is highly optimised for a particular implementation.
 /// e.g. for HTTP metrics, there may be a refinement that provides only the necessary information for dealing with Java's HTTP
 /// client library, and drops optional or extraneous information from the underlying http metric.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema)]
+#[derive(Serialize, Debug, Clone, PartialEq, JsonSchema)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct MetricRefinement {
     /// The identity of the refinement.
@@ -90,6 +90,14 @@ pub struct MetricRefinement {
     /// The definition of the metric refinement.
     #[serde(flatten)]
     pub metric: Metric,
+}
+
+impl<'de> Deserialize<'de> for MetricRefinement {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let (id, metric) =
+            crate::v2::refinements::deserialize_refinement(deserializer, "a metric refinement")?;
+        Ok(Self { id, metric })
+    }
 }
 
 impl Signal for Metric {
