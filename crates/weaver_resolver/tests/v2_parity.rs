@@ -3203,6 +3203,20 @@ metric_refinements:
         "refinement id must keep its prefix"
     );
 
+    // The legacy path strips the prefix when converting v1 group ids back to v2.
+    let legacy = match resolve_from_yaml(&yaml("test.metric"), ResolutionTarget::V1) {
+        WResult::Ok(r) | WResult::OkWithNFEs(r, _) => into_v2(&r),
+        WResult::FatalErr(e) => panic!("Legacy resolution failed: {e}"),
+    };
+    assert!(
+        legacy
+            .refinements
+            .metrics
+            .iter()
+            .any(|r| &*r.id == "test.metric.refined"),
+        "legacy output drops the prefix"
+    );
+
     match resolve_from_yaml(&yaml("metric.test.metric"), ResolutionTarget::V2) {
         WResult::FatalErr(e) => assert!(
             e.to_string().contains("refers to `metric.test.metric`"),

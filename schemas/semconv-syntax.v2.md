@@ -322,7 +322,7 @@ Use `unref` to unreference an attribute inherited from a base signal:
 
 ```yaml
 span_refinements:
-  - id: span.db.hbase.client
+  - id: db.hbase.client
     ref: db.client
     attributes:
       - unref: db.query.text
