@@ -1,7 +1,7 @@
 //! Entity related definition structs.
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use weaver_semconv::v2::{
     attribute::RequirementLevel, signal_id::SignalId,
     signal_requirement_level::SignalRequirementLevel, CommonFields,
@@ -133,7 +133,7 @@ pub struct EntityAttributeRef {
 /// Describes an entity optimized for a specific environment,
 /// for example, a host entity might be refined for a specific OS
 /// and describe how base entity attributes are obtained in that OS.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema)]
+#[derive(Serialize, Debug, Clone, PartialEq, JsonSchema)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EntityRefinement {
     /// The identity of the refinement.
@@ -142,6 +142,14 @@ pub struct EntityRefinement {
     /// The definition of the entity refinement.
     #[serde(flatten)]
     pub entity: Entity,
+}
+
+impl<'de> Deserialize<'de> for EntityRefinement {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let (id, entity) =
+            crate::v2::refinements::deserialize_refinement(deserializer, "an entity refinement")?;
+        Ok(Self { id, entity })
+    }
 }
 
 impl Signal for Entity {

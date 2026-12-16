@@ -24,6 +24,7 @@ utoipa = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json.workspace = true
+serde-saphyr.workspace = true
 
 [features]
 openapi = ["utoipa", "weaver_semconv/openapi"]

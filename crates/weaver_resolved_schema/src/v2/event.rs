@@ -1,7 +1,7 @@
 //! Event related definition structs.
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use weaver_semconv::v2::{
     attribute::RequirementLevel, signal_id::SignalId,
     signal_requirement_level::SignalRequirementLevel, CommonFields,
@@ -67,7 +67,7 @@ pub struct EventAttributeRef {
 /// A refinement represents a "view" of a Event that is highly optimised for a particular implementation.
 /// e.g. for HTTP events, there may be a refinement that provides only the necessary information for dealing with Java's HTTP
 /// client library, and drops optional or extraneous information from the underlying http event.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema)]
+#[derive(Serialize, Debug, Clone, PartialEq, JsonSchema)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EventRefinement {
     /// The identity of the refinement
@@ -80,6 +80,14 @@ pub struct EventRefinement {
     /// The definition of the event refinement.
     #[serde(flatten)]
     pub event: Event,
+}
+
+impl<'de> Deserialize<'de> for EventRefinement {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let (id, event) =
+            crate::v2::refinements::deserialize_refinement(deserializer, "an event refinement")?;
+        Ok(Self { id, event })
+    }
 }
 
 impl Signal for Event {
