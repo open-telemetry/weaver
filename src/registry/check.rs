@@ -300,10 +300,7 @@ mod tests {
                 .into_inner()
                 .iter()
                 .any(|msg| format!("{msg:?}").contains("invalid_metric_attr")));
-            assert_eq!(
-                diag_msgs.len(),
-                1 /* post-resolution metric error */
-            );
+            assert_eq!(diag_msgs.len(), 1 /* post-resolution metric error */);
         }
     }
 
@@ -380,10 +377,7 @@ mod tests {
                 .iter()
                 .any(|msg| format!("{msg:?}")
                     .contains("cannot change required/recommended attributes")));
-            assert_eq!(
-                diag_msgs.len(),
-                1 /* baseline error checking */
-            );
+            assert_eq!(diag_msgs.len(), 1 /* baseline error checking */);
         }
     }
 
@@ -415,10 +409,7 @@ mod tests {
                 .into_inner()
                 .iter()
                 .any(|msg| format!("{msg:?}").contains("is unsupported with V2")));
-            assert_eq!(
-                diag_msgs.len(),
-                1 /* before_resolution warning */
-            );
+            assert_eq!(diag_msgs.len(), 1 /* before_resolution warning */);
         }
     }
 
