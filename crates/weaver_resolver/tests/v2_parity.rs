@@ -4849,6 +4849,99 @@ metrics:
 }
 
 #[test]
+fn test_v2_refinement_of_wrong_signal_type() {
+    let yaml = r#"file_format: definition/2
+spans:
+  - type: my.span
+    kind: client
+    name:
+      note: my span
+    brief: span
+    stability: development
+metric_refinements:
+  - id: my.metric.refined
+    ref: my.span
+"#;
+    match resolve_from_yaml(yaml, ResolutionTarget::V2) {
+        WResult::FatalErr(e) => assert!(
+            matches!(
+                unwrap_compound_error(&e),
+                Error::InvalidRefinement { signal_type, signal_name, r#ref, ref_signal_type }
+                    if signal_type == "metric"
+                        && signal_name == "my.metric.refined"
+                        && r#ref == "my.span"
+                        && ref_signal_type == "span"
+            ),
+            "Expected InvalidRefinement, got: {e:?}"
+        ),
+        WResult::Ok(_) | WResult::OkWithNFEs(..) => panic!("Expected FatalErr, got Ok"),
+    }
+}
+
+#[test]
+fn test_v2_duplicate_attribute_group() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let reg_dir = dir.path().join("registry");
+    std::fs::create_dir_all(&reg_dir).expect("create_dir");
+    let group = r#"file_format: definition/2
+attribute_groups:
+  - id: dup.group
+    visibility: internal
+    attributes: []
+"#;
+    std::fs::write(reg_dir.join("a.yaml"), group).expect("write a");
+    std::fs::write(reg_dir.join("b.yaml"), group).expect("write b");
+    match resolve_fixture_raw(dir.path().to_str().unwrap(), ResolutionTarget::V2) {
+        WResult::FatalErr(e) => assert!(
+            matches!(
+                unwrap_compound_error(&e),
+                Error::DuplicateSignal { signal_type, signal_name, .. }
+                    if signal_type == "attribute_group" && signal_name == "dup.group"
+            ),
+            "Expected DuplicateSignal, got: {e:?}"
+        ),
+        WResult::Ok(_) | WResult::OkWithNFEs(..) => panic!("Expected FatalErr, got Ok"),
+    }
+}
+
+#[test]
+fn test_v2_signal_renamed_to_excluded_signal() {
+    let yaml = r#"file_format: definition/2
+metrics:
+  - name: old.metric
+    brief: old
+    instrument: counter
+    unit: "1"
+    stability: development
+    deprecated:
+      reason: renamed
+      renamed_to: new.metric
+  - name: new.metric
+    brief: new
+    instrument: counter
+    unit: "1"
+    stability: development
+    annotations:
+      dependency_resolution:
+        exclude: true
+"#;
+    match resolve_from_yaml(yaml, ResolutionTarget::V2) {
+        WResult::FatalErr(e) => assert!(
+            matches!(
+                unwrap_compound_error(&e),
+                Error::ReferencesExcludedDefinition { r#ref, ref_signal_type, signal_type, signal_name, .. }
+                    if r#ref == "new.metric"
+                        && ref_signal_type == "metric"
+                        && signal_type == "metric"
+                        && signal_name == "old.metric"
+            ),
+            "Expected ReferencesExcludedDefinition, got: {e:?}"
+        ),
+        WResult::Ok(_) | WResult::OkWithNFEs(..) => panic!("Expected FatalErr, got Ok"),
+    }
+}
+
+#[test]
 fn test_attribute_renamed_to_itself() {
     let yaml = r#"file_format: definition/2
 attributes:
