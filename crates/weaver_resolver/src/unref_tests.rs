@@ -323,7 +323,7 @@ fn refinement(kind: &str, entries: &str) -> String {
         "attributes"
     };
     format!(
-        "\n{kind}_refinements:\n  - id: {kind}.refined\n    ref: {kind}_base\n    {field}:\n{entries}\n"
+        "\n{kind}_refinements:\n  - id: refined\n    ref: {kind}_base\n    {field}:\n{entries}\n"
     )
 }
 
@@ -520,7 +520,7 @@ fn unref_all_attributes_leaves_an_empty_span_refinement() {
 #[test]
 fn unref_does_not_affect_sibling_or_local_overrides() {
     for_both_targets(|| {
-        let yaml = format!("{BASE}{}\n  - id: span.sibling\n    ref: span_base\n", refinement("span",
+        let yaml = format!("{BASE}{}\n  - id: sibling\n    ref: span_base\n", refinement("span",
             "      - unref: test.remove\n      - ref: test.keep\n        brief: Override\n        sampling_relevant: false\n      - ref: test.unused"));
         let resolved = resolve(&yaml).unwrap();
         let refined = attrs(&resolved, "span.refined");

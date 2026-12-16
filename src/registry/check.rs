@@ -449,7 +449,7 @@ mod tests {
         if let Err(diag_msgs) = cmd_result.command_result {
             let messages = format!("{diag_msgs:?}");
             assert!(
-                messages.contains("Entity refinement `tiny.legacy.refined` cannot refine `entity.tiny.legacy`: `entity.tiny.legacy` does not declare any `identity` attributes and is not valid under the v2 schema"),
+                messages.contains("Entity refinement `entity.tiny.legacy.refined` cannot refine `entity.tiny.legacy`: `entity.tiny.legacy` does not declare any `identity` attributes and is not valid under the v2 schema"),
                 "expected refinement without identity error, got: {messages}"
             );
         }

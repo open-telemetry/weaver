@@ -466,9 +466,9 @@ attributes:
     brief: Consumer ID.
     stability: development
 span_refinements:
-  - id: span.consumer.span.step1
+  - id: consumer.span.step1
     ref: dep.span
-  - id: span.consumer.span.step2
+  - id: consumer.span.step2
     ref: consumer.span.step1
 "#;
 

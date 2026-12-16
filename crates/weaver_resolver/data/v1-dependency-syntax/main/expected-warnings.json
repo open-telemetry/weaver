@@ -11,7 +11,7 @@
     "FailToResolveDefinition": {
       "MissingRequirementLevelWarning": {
         "path_or_url": "data/v1-dependency-syntax/dep/semconv.yaml",
-        "group_id": "metric.dep.uptime"
+        "group_id": "dep.uptime"
       }
     }
   }

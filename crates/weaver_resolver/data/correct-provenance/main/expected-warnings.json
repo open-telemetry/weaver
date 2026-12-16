@@ -3,7 +3,7 @@
     "FailToResolveDefinition": {
       "MissingRequirementLevelWarning": {
         "path_or_url": "data/correct-provenance/middle/semconv.yaml",
-        "group_id": "metric.middle.throughput"
+        "group_id": "middle.throughput"
       }
     }
   },
@@ -11,7 +11,7 @@
     "FailToResolveDefinition": {
       "MissingRequirementLevelWarning": {
         "path_or_url": "data/correct-provenance/base/semconv.yaml",
-        "group_id": "metric.base.uptime"
+        "group_id": "base.uptime"
       }
     }
   },
@@ -19,7 +19,7 @@
     "FailToResolveDefinition": {
       "MissingRequirementLevelWarning": {
         "path_or_url": "data/correct-provenance/base/semconv.yaml",
-        "group_id": "metric.base.uptime"
+        "group_id": "base.uptime"
       }
     }
   }

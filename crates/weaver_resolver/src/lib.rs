@@ -481,8 +481,12 @@ mod tests {
                 ),
                 Err(e) => {
                     let msg = e.to_string();
+                    let group = match target {
+                        ResolutionTarget::V1 => "'metric.user.metric'",
+                        ResolutionTarget::V2 => "'user.metric'",
+                    };
                     assert!(
-                        msg.contains("metric.user.metric") && msg.contains("base.attr"),
+                        msg.contains(group) && msg.contains("base.attr"),
                         "Expected an unresolved attribute reference on target {target:?}, got: {msg}"
                     );
                 }
@@ -514,8 +518,12 @@ mod tests {
                 Ok(_) => panic!("expected `base.attr` to be unresolvable in `refiner.user.metric` on target {target:?}"),
                 Err(e) => {
                     let msg = e.to_string();
+                    let group = match target {
+                        ResolutionTarget::V1 => "'metric.refiner.user.metric'",
+                        ResolutionTarget::V2 => "'refiner.user.metric'",
+                    };
                     assert!(
-                        msg.contains("metric.refiner.user.metric") && msg.contains("base.attr"),
+                        msg.contains(group) && msg.contains("base.attr"),
                         "Expected an unresolved attribute reference on target {target:?}, got: {msg}"
                     );
                 }
@@ -543,9 +551,14 @@ mod tests {
                 }
                 WResult::FatalErr(e) => {
                     let msg = e.to_string();
+                    let refinement = match target {
+                        ResolutionTarget::V1 => "entity.demoted.host",
+                        ResolutionTarget::V2 => "demoted.host",
+                    };
                     assert!(
-                        msg.contains("Entity refinement `demoted.host` changes the identity of")
-                            && msg.contains("referencing `host.id` under `Descriptive`"),
+                        msg.contains(&format!(
+                            "Entity refinement `{refinement}` changes the identity of"
+                        )) && msg.contains("referencing `host.id` under `Descriptive`"),
                         "Expected identity demotion error on target {target:?}, got: {msg}"
                     );
                 }
@@ -815,7 +828,7 @@ metrics:
                                 group_id,
                                 attribute_ref,
                                 ..
-                            } if group_id == "metric.consumer.requests" && attribute_ref == "parent.excluded"
+                            } if group_id == "consumer.requests" && attribute_ref == "parent.excluded"
                         )),
                         "expected UnresolvedAttributeRef for parent.excluded, got {errors:#?}"
                     );
@@ -971,7 +984,7 @@ metrics:
                                 group_id,
                                 attribute_ref,
                                 ..
-                            } if group_id == "metric.consumer.also.excluded" && attribute_ref == "parent.excluded"
+                            } if group_id == "consumer.also.excluded" && attribute_ref == "parent.excluded"
                         )),
                         "expected UnresolvedAttributeRef for parent.excluded, got {errors:#?}"
                     );
@@ -1307,11 +1320,11 @@ attributes:
                     ..Default::default()
                 },
             );
-            let expected_id = match target {
-                ResolutionTarget::V1 => "metric.parent.base",
-                ResolutionTarget::V2 => "parent.base",
+            let (expected_id, expected_used_in) = match target {
+                ResolutionTarget::V1 => ("metric.parent.base", "metric.child.refined"),
+                ResolutionTarget::V2 => ("parent.base", "child.refined"),
             };
-            assert_exclusion_errors(res, &[(expected_id, "child.refined")]);
+            assert_exclusion_errors(res, &[(expected_id, expected_used_in)]);
         }
     }
 
@@ -1443,7 +1456,7 @@ spans:
     attributes:
       - ref_group: parent.group
 span_refinements:
-  - id: span.refined
+  - id: refined
     ref: base.span
     brief: Refined span
     attributes:
@@ -2912,11 +2925,15 @@ groups:
         for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
             let errors =
                 entity_assoc_fixture_fatal_errors_with_engine("local_private_assoc", target);
+            let expected_used_in = match target {
+                ResolutionTarget::V1 => "metric.private.request.count",
+                ResolutionTarget::V2 => "private.request.count",
+            };
             assert!(
                 matches!(
                     errors.as_slice(),
                     [Error::ExcludedFromDependencyResolution { id, used_in, .. }]
-                        if id == "host" && used_in == "metric.private.request.count"
+                        if id == "host" && used_in == expected_used_in
                 ),
                 "a public metric must not export a reference to a private entity: {errors:?}"
             );

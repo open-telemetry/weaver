@@ -65,7 +65,7 @@ flowchart LR
    - Builds isolated, typed symbol tables and rejects duplicates as fatal errors:
      - `attributes`: local attribute definitions (`DuplicateAttributeId`).
      - `attribute_groups`: local attribute groups (`DuplicateGroupId`).
-     - `spans`, `metrics`, `events`, `entities`: base signals and refinements, including normalized base-vs-refinement ID collisions (`DuplicateGroupId`, `DuplicateGroupName`, `DuplicateMetricName`).
+     - `spans`, `metrics`, `events`, `entities`: base signals and refinements, including base-vs-refinement ID collisions (`DuplicateGroupId`, `DuplicateGroupName`, `DuplicateMetricName`).
    - Handles `--include-unreferenced` by generating an implicit wildcard import with typed `ImportOrigin::IncludeUnreferenced` (emitting `DeprecatedIncludeUnreferencedWarning`).
 
 2. **`attributes` (`v2::attributes`)**:
@@ -105,7 +105,7 @@ flowchart LR
 
 8. **`emit` (`v2::emit`)**:
    - Infallibly assembles and emits the final `weaver_resolved_schema::v2::ResolvedTelemetrySchema` from the validated catalog, signals, refinements, imports, and linearized `dependencies`.
-   - Populates and sorts signals, public attribute groups, and refinement lookup tables (sorted by normalized `id`).
+   - Populates and sorts signals, public attribute groups, and refinement lookup tables (sorted by `id`).
 
 ---
 

@@ -61,23 +61,6 @@ impl SignalKind {
             Self::Entity => "Entity",
         }
     }
-
-    /// Optional leading `<kind>.` prefix stripped when normalizing refinement IDs.
-    #[must_use]
-    pub const fn prefix(self) -> &'static str {
-        match self {
-            Self::Metric => "metric.",
-            Self::Span => "span.",
-            Self::Event => "event.",
-            Self::Entity => "entity.",
-        }
-    }
-
-    /// Strips an optional leading `<kind>.` prefix from `id`.
-    #[must_use]
-    pub fn normalize_id(self, id: &str) -> SignalId {
-        SignalId::from(id.strip_prefix(self.prefix()).unwrap_or(id))
-    }
 }
 
 /// Converts an [`IdentityAttributeRef`] into an [`AttributeRef`] so identity references share override resolution.
@@ -287,10 +270,9 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             source: None,
             path: indexed_m.provenance.path.clone(),
         };
-        let used_in = format!("metric.{name}");
         let attributes = resolve_expanded_attributes(
             groups.items_for(&ExpandKey::Metric(name.clone())),
-            &used_in,
+            name.as_ref(),
             is_excluded(&m.common.annotations),
             &indexed_m.provenance,
             catalog,
@@ -318,7 +300,6 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             path: indexed_s.provenance.path.clone(),
         };
         let s_excluded = is_excluded(&s.common.annotations);
-        let used_in = format!("span.{type_id}");
 
         let expanded_items = groups.items_for(&ExpandKey::Span(type_id.clone()));
 
@@ -328,7 +309,7 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
         for item in expanded_items {
             let resolved_attr = catalog.resolve_group_item(
                 item,
-                &used_in,
+                type_id.as_ref(),
                 s_excluded,
                 Some(&indexed_s.provenance),
             )?;
@@ -356,7 +337,7 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             for la in &link.attributes {
                 let resolved_attr = catalog.resolve_attribute_ref(
                     &la.base,
-                    &used_in,
+                    type_id.as_ref(),
                     s_excluded,
                     Some(&indexed_s.provenance),
                 )?;
@@ -392,10 +373,9 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             source: None,
             path: indexed_e.provenance.path.clone(),
         };
-        let used_in = format!("event.{name}");
         let attributes = resolve_expanded_attributes(
             groups.items_for(&ExpandKey::Event(name.clone())),
-            &used_in,
+            name.as_ref(),
             is_excluded(&e.common.annotations),
             &indexed_e.provenance,
             catalog,
@@ -421,7 +401,6 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             path: indexed_en.provenance.path.clone(),
         };
         let en_excluded = is_excluded(&en.common.annotations);
-        let used_in = format!("entity.{type_id}");
 
         if en.identity.is_empty() {
             validation_errors.push(Error::EntityMissingIdentity {
@@ -435,7 +414,7 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             let aref = entity_identity_to_attr_ref(id_ref);
             let resolved_attr = catalog.resolve_attribute_ref(
                 &aref,
-                &used_in,
+                type_id.as_ref(),
                 en_excluded,
                 Some(&indexed_en.provenance),
             )?;
@@ -447,7 +426,7 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
         for desc_ref in &en.description {
             let resolved_attr = catalog.resolve_attribute_ref(
                 desc_ref,
-                &used_in,
+                type_id.as_ref(),
                 en_excluded,
                 Some(&indexed_en.provenance),
             )?;

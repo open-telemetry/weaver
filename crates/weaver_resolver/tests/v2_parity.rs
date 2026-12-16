@@ -517,6 +517,10 @@ spans:
 "#;
 
     for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
+        let expected_used_in = match target {
+            ResolutionTarget::V1 => "span.leaky.span",
+            ResolutionTarget::V2 => "leaky.span",
+        };
         let res = resolve_from_yaml(yaml, target);
         match res {
             WResult::FatalErr(Error::CompoundError(errs)) => {
@@ -524,14 +528,14 @@ spans:
                     errs.iter().any(|e| matches!(
                         e,
                         Error::ExcludedFromDependencyResolution { id, used_in, .. }
-                            if id == "attrs.excluded" && used_in == "span.leaky.span"
+                            if id == "attrs.excluded" && used_in == expected_used_in
                     )),
-                    "Target {target:?} expected ExcludedFromDependencyResolution for attrs.excluded in span.leaky.span, got: {errs:?}"
+                    "Target {target:?} expected ExcludedFromDependencyResolution for attrs.excluded in {expected_used_in}, got: {errs:?}"
                 );
             }
             WResult::FatalErr(Error::ExcludedFromDependencyResolution { id, used_in, .. }) => {
                 assert_eq!(id, "attrs.excluded");
-                assert_eq!(used_in, "span.leaky.span");
+                assert_eq!(used_in, expected_used_in);
             }
             WResult::Ok(_) | WResult::OkWithNFEs(..) => {
                 panic!("Target {target:?} expected FatalErr, got Ok")
@@ -591,6 +595,10 @@ spans:
       - ref_group: attrs.internal
 "#;
     for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
+        let expected_used_in = match target {
+            ResolutionTarget::V1 => "span.leaks",
+            ResolutionTarget::V2 => "leaks",
+        };
         let res = resolve_from_yaml(leak_yaml, target);
         match res {
             WResult::FatalErr(Error::CompoundError(errs)) => {
@@ -598,14 +606,14 @@ spans:
                     errs.iter().any(|e| matches!(
                         e,
                         Error::ExcludedFromDependencyResolution { id, used_in, .. }
-                            if id == "secret.value" && used_in == "span.leaks"
+                            if id == "secret.value" && used_in == expected_used_in
                     )),
-                    "Target {target:?} expected ExcludedFromDependencyResolution for secret.value in span.leaks, got: {errs:?}"
+                    "Target {target:?} expected ExcludedFromDependencyResolution for secret.value in {expected_used_in}, got: {errs:?}"
                 );
             }
             WResult::FatalErr(Error::ExcludedFromDependencyResolution { id, used_in, .. }) => {
                 assert_eq!(id, "secret.value");
-                assert_eq!(used_in, "span.leaks");
+                assert_eq!(used_in, expected_used_in);
             }
             WResult::Ok(_) | WResult::OkWithNFEs(..) => {
                 panic!("Target {target:?} expected FatalErr, got Ok")
@@ -1512,7 +1520,7 @@ spans:
     attributes:
       - ref_group: parent.group
 span_refinements:
-  - id: span.refined
+  - id: refined
     ref: base.span
     brief: Refined span
     attributes:
@@ -1908,8 +1916,8 @@ fn test_parity_top_rival_import() {
     .expect_err("Native V2 treats rival imported definitions as fatal");
     let msg = native_err.to_string();
     assert!(
-        msg.contains("entity.host") && msg.contains("host"),
-        "Expected duplicate entity.host / host error, got: {msg}"
+        msg.contains("The group id `host` is declared multiple times"),
+        "Expected duplicate host error, got: {msg}"
     );
 }
 
@@ -2229,7 +2237,8 @@ fn test_parity_entity_assoc_fatal_error_cases() {
                     "ExcludedFromDependencyResolution id mismatch for {fixture}"
                 );
                 assert_eq!(
-                    n_used, l_used,
+                    n_used,
+                    strip_signal_prefix(l_used),
                     "ExcludedFromDependencyResolution used_in mismatch for {fixture}"
                 );
                 assert_eq!(
@@ -2427,7 +2436,10 @@ metrics:
         legacy_dups,
         vec!["group:metric.shared.metric", "metric:shared.metric"]
     );
-    assert_eq!(native_dups, legacy_dups);
+    assert_eq!(
+        native_dups,
+        vec!["group:shared.metric", "metric:shared.metric"]
+    );
 }
 
 #[test]
@@ -2602,7 +2614,7 @@ events:
 
     assert_v2_schema_eq(&native_v2, &legacy_v2);
 
-    let assert_has_warning = |nfes: &[Error], engine: &str| {
+    let assert_has_warning = |nfes: &[Error], engine: &str, expected_used_in: &str| {
         let found = nfes.iter().any(|e| match e {
             Error::DeprecatedSignalRefGroup {
                 used_in,
@@ -2610,7 +2622,7 @@ events:
                 signal_type,
                 ..
             } => {
-                used_in == "event.gen_ai.client.inference.operation.details"
+                used_in == expected_used_in
                     && ref_group == "span.gen_ai.client.inference"
                     && signal_type == "span"
             }
@@ -2622,8 +2634,16 @@ events:
         );
     };
 
-    assert_has_warning(&legacy_nfes, "Legacy");
-    assert_has_warning(&native_nfes, "Native");
+    assert_has_warning(
+        &legacy_nfes,
+        "Legacy",
+        "event.gen_ai.client.inference.operation.details",
+    );
+    assert_has_warning(
+        &native_nfes,
+        "Native",
+        "gen_ai.client.inference.operation.details",
+    );
 }
 
 #[test]
@@ -3153,6 +3173,62 @@ span_refinements:
 }
 
 #[test]
+fn test_v2_refinement_ids_and_refs_are_used_as_written() {
+    let yaml = |r#ref: &str| {
+        format!(
+            r#"file_format: definition/2
+metrics:
+  - name: test.metric
+    instrument: counter
+    unit: "1"
+    brief: Base metric
+    stability: stable
+metric_refinements:
+  - id: metric.test.metric.refined
+    ref: {ref}
+"#
+        )
+    };
+
+    let schema = match resolve_from_yaml(&yaml("test.metric"), ResolutionTarget::V2) {
+        WResult::Ok(r) | WResult::OkWithNFEs(r, _) => into_v2(&r),
+        WResult::FatalErr(e) => panic!("Resolution failed: {e}"),
+    };
+    assert!(
+        schema
+            .refinements
+            .metrics
+            .iter()
+            .any(|r| &*r.id == "metric.test.metric.refined"),
+        "refinement id must keep its prefix"
+    );
+
+    // The legacy path strips the prefix when converting v1 group ids back to v2.
+    let legacy = match resolve_from_yaml(&yaml("test.metric"), ResolutionTarget::V1) {
+        WResult::Ok(r) | WResult::OkWithNFEs(r, _) => into_v2(&r),
+        WResult::FatalErr(e) => panic!("Legacy resolution failed: {e}"),
+    };
+    assert!(
+        legacy
+            .refinements
+            .metrics
+            .iter()
+            .any(|r| &*r.id == "test.metric.refined"),
+        "legacy output drops the prefix"
+    );
+
+    match resolve_from_yaml(&yaml("metric.test.metric"), ResolutionTarget::V2) {
+        WResult::FatalErr(e) => assert!(
+            e.to_string().contains("refers to `metric.test.metric`"),
+            "Expected unresolved parent, got: {e}"
+        ),
+        WResult::Ok(_) | WResult::OkWithNFEs(..) => {
+            panic!("`ref: metric.test.metric` must not resolve to `test.metric`")
+        }
+    }
+}
+
+#[test]
 fn test_v2_refinement_id_collision_is_fatal() {
     let dir = tempfile::tempdir().expect("tempdir");
     let reg_dir = dir.path().join("registry");
@@ -3166,7 +3242,7 @@ metrics:
     brief: Base metric
     stability: stable
 metric_refinements:
-  - id: metric.test.metric
+  - id: test.metric
     ref: test.metric
 "#;
     std::fs::write(reg_dir.join("schema.yaml"), yaml).expect("write schema");
@@ -3180,7 +3256,7 @@ metric_refinements:
             panic!("Expected FatalErr(DuplicateGroupId), got FatalErr({other})")
         }
         WResult::Ok(_) | WResult::OkWithNFEs(..) => {
-            panic!("Expected FatalErr for normalized refinement id collision")
+            panic!("Expected FatalErr for refinement id collision")
         }
     }
 }
@@ -3377,21 +3453,21 @@ events:
     entity_associations:
       - host
 metric_refinements:
-  - id: metric.inherits
+  - id: inherits
     ref: base.metric
-  - id: metric.clears
+  - id: clears
     ref: base.metric
     entity_associations: []
 span_refinements:
-  - id: span.inherits
+  - id: inherits
     ref: base.span
-  - id: span.clears
+  - id: clears
     ref: base.span
     entity_associations: []
 event_refinements:
-  - id: event.inherits
+  - id: inherits
     ref: base.event
-  - id: event.clears
+  - id: clears
     ref: base.event
     entity_associations: []
 "#;
@@ -5012,4 +5088,12 @@ fn test_v2_unused_internal_group_inherited_attribute_removed_in_selected_version
         }
         other => panic!("expected AttributeNotFoundInUpgradedSchema, got {other:?}"),
     }
+}
+
+/// Drops the `<signal>.` prefix legacy (v1) group ids carry, so they compare with native v2 ids.
+fn strip_signal_prefix(id: &str) -> &str {
+    ["metric.", "span.", "event.", "entity."]
+        .iter()
+        .find_map(|p| id.strip_prefix(p))
+        .unwrap_or(id)
 }
