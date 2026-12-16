@@ -203,13 +203,41 @@ fn clean_yaml_mapping(yaml_value: Value, provenance: &str) -> Result<Value, Erro
     Ok(Value::Object(mapping))
 }
 
+/// Drops the removed signal-level `requirement_level` from the `metrics`, `spans`, `events` and
+/// `entities` lists of `value`, so files written before its removal keep loading.
+/// Returns the ids of the signals it was removed from.
+pub fn strip_signal_requirement_level(value: &mut Value) -> Vec<String> {
+    let mut stripped = vec![];
+    for (section, kind, id_key) in [
+        ("metrics", "metric", "name"),
+        ("spans", "span", "type"),
+        ("events", "event", "name"),
+        ("entities", "entity", "type"),
+    ] {
+        let Some(Value::Array(signals)) = value.get_mut(section) else {
+            continue;
+        };
+        for signal in signals.iter_mut().filter_map(Value::as_object_mut) {
+            if signal.remove("requirement_level").is_some() {
+                let id = signal
+                    .get("id")
+                    .or_else(|| signal.get(id_key))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                stripped.push(format!("{kind}.{id}"));
+            }
+        }
+    }
+    stripped
+}
+
 /// Runs JSON Schema validation to produce a span-annotated error when serde deserialization fails.
 fn better_error(
     value: &Value,
     raw_yaml: &str,
     provenance: &str,
     validator: &JsonSchemaValidator,
-    e: serde_saphyr::Error,
+    e: impl std::fmt::Display,
 ) -> Error {
     let fallback = Error::DeserializationError {
         path_or_url: provenance.to_owned(),
@@ -313,11 +341,29 @@ fn from_yaml_str(
         error: e.to_string(),
     })?;
     let format = FileFormat::detect(&yaml_value, provenance, warnings)?;
-    let cleaned = clean_yaml_mapping(yaml_value, provenance)?;
+    let mut cleaned = clean_yaml_mapping(yaml_value, provenance)?;
     let validator = format.validator();
     let opts = serde_saphyr::options! { strict_booleans: true };
 
+    let stripped = match format {
+        FileFormat::V2 => strip_signal_requirement_level(&mut cleaned),
+        FileFormat::V1 | FileFormat::Unversioned => vec![],
+    };
+    let has_stripped = !stripped.is_empty();
+    warnings.extend(stripped.into_iter().map(|group_id| {
+        Error::RemovedSignalRequirementLevelWarning {
+            path_or_url: provenance.to_owned(),
+            group_id,
+        }
+    }));
+
     match format {
+        FileFormat::V2 if has_stripped => {
+            serde_json::from_value::<RawSemConvSpecV2>(cleaned.clone())
+                .map(SemConvSpecV2::from)
+                .map(Versioned::V2)
+                .map_err(|e| better_error(&cleaned, raw_yaml, provenance, validator, e))
+        }
         FileFormat::V2 => serde_saphyr::from_str_with_options::<RawSemConvSpecV2>(raw_yaml, opts)
             .map(SemConvSpecV2::from)
             .map(Versioned::V2)
@@ -446,6 +492,84 @@ mod tests {
     fn semconv_from_file(spec: &str) -> WResult<SemConvSpecWithProvenance, Error> {
         let temp_file = make_temp_file(spec);
         SemConvSpecWithProvenance::from_file(SchemaUrl::new_unknown(), temp_file.path())
+    }
+
+    #[test]
+    fn test_v2_signal_requirement_level_is_ignored() {
+        let spec = r#"
+        file_format: definition/2
+        metrics:
+          - name: test.metric
+            instrument: counter
+            unit: "1"
+            brief: Test metric
+            stability: development
+            requirement_level: opt_in
+        spans:
+          - type: test.span
+            kind: client
+            name:
+              note: Test
+            brief: Test span
+            stability: development
+            requirement_level: opt_in
+        events:
+          - name: test.event
+            brief: Test event
+            stability: development
+            requirement_level: opt_in
+        entities:
+          - type: test.entity
+            identity:
+              - ref: test.id
+            brief: Test entity
+            stability: development
+            requirement_level: opt_in
+        "#;
+        let mut warnings = vec![];
+        let Versioned::V2(spec) = from_yaml_str(spec, "test.yaml", &mut warnings).unwrap() else {
+            panic!("Expected a v2 spec");
+        };
+        assert_eq!(spec.metrics().len(), 1);
+        assert_eq!(spec.spans().len(), 1);
+        assert_eq!(spec.events().len(), 1);
+        assert_eq!(spec.entities().len(), 1);
+        let mut ignored: Vec<_> = warnings
+            .iter()
+            .filter_map(|w| match w {
+                Error::RemovedSignalRequirementLevelWarning {
+                    path_or_url,
+                    group_id,
+                } => {
+                    assert_eq!(path_or_url, "test.yaml");
+                    Some(group_id.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        ignored.sort_unstable();
+        assert_eq!(
+            ignored,
+            [
+                "entity.test.entity",
+                "event.test.event",
+                "metric.test.metric",
+                "span.test.span"
+            ]
+        );
+
+        let invalid = r#"
+        file_format: definition/2
+        metrics:
+          - name: test.metric
+            instrument: counter
+            unit: "1"
+            brief: Test metric
+            stability: development
+            requirement_level: opt_in
+            unknown_field: true
+        "#;
+        assert!(from_yaml_str(invalid, "test.yaml", &mut warnings).is_err());
     }
 
     #[test]
@@ -614,11 +738,6 @@ mod tests {
             e,
             Error::UnstableFileFormat { provenance, .. } if provenance == "data/sub/metrics.yaml"
         )));
-        assert!(nfes.iter().any(|e| matches!(
-            e,
-            Error::MissingRequirementLevelWarning { path_or_url, .. }
-                if path_or_url == "data/sub/metrics.yaml"
-        )));
 
         let duplicate_ref_spec = r#"
         file_format: 'definition/2'
@@ -628,7 +747,6 @@ mod tests {
             unit: "1"
             brief: Test metric
             stability: development
-            requirement_level: recommended
             attributes:
               - ref: dup.attr
               - ref: dup.attr
@@ -680,7 +798,6 @@ mod tests {
           stability: "stable"
           brief: "description2"
           kind: "server"
-          requirement_level: recommended
           name:
            note: "{myspan}"
           attributes:

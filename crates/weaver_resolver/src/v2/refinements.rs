@@ -702,7 +702,6 @@ impl RefinementKindSpec for MetricRefinementSpec {
             name,
             instrument,
             unit,
-            requirement_level,
             attributes,
         } = dep_signal.payload
         else {
@@ -721,7 +720,6 @@ impl RefinementKindSpec for MetricRefinementSpec {
                 attributes: resolved_attrs,
                 entity_associations: dep_signal.entity_associations,
                 association_origins: dep_signal.association_origins,
-                requirement_level,
                 common: dep_signal.common,
                 provenance: SchemaProvenance::default(),
             },
@@ -776,7 +774,6 @@ impl RefinementKindSpec for MetricRefinementSpec {
             attributes,
             entity_associations,
             association_origins,
-            requirement_level: parent.requirement_level,
             common,
             provenance: schema_provenance,
         })
@@ -824,7 +821,6 @@ impl RefinementKindSpec for SpanRefinementSpec {
             r#type,
             kind,
             name,
-            requirement_level,
             attributes,
             links,
         } = dep_signal.payload
@@ -861,7 +857,6 @@ impl RefinementKindSpec for SpanRefinementSpec {
                 links: resolved_links,
                 entity_associations: dep_signal.entity_associations,
                 association_origins: dep_signal.association_origins,
-                requirement_level,
                 common: dep_signal.common,
                 provenance: SchemaProvenance::default(),
             },
@@ -934,7 +929,6 @@ impl RefinementKindSpec for SpanRefinementSpec {
             links: parent.links,
             entity_associations,
             association_origins,
-            requirement_level: parent.requirement_level,
             common,
             provenance: schema_provenance,
         })
@@ -978,12 +972,7 @@ impl RefinementKindSpec for EventRefinementSpec {
         dep_signal: DepSignal,
         catalog: &mut Catalog<'_, C>,
     ) -> Result<Option<ParentSnapshot<Self::Resolved>>, Error> {
-        let DepSignalPayload::Event {
-            name,
-            requirement_level,
-            attributes,
-        } = dep_signal.payload
-        else {
+        let DepSignalPayload::Event { name, attributes } = dep_signal.payload else {
             return Ok(None);
         };
         let mut resolved_attrs = Vec::with_capacity(attributes.len());
@@ -997,7 +986,6 @@ impl RefinementKindSpec for EventRefinementSpec {
                 attributes: resolved_attrs,
                 entity_associations: dep_signal.entity_associations,
                 association_origins: dep_signal.association_origins,
-                requirement_level,
                 common: dep_signal.common,
                 provenance: SchemaProvenance::default(),
             },
@@ -1050,7 +1038,6 @@ impl RefinementKindSpec for EventRefinementSpec {
             attributes,
             entity_associations,
             association_origins,
-            requirement_level: parent.requirement_level,
             common,
             provenance: schema_provenance,
         })
@@ -1098,7 +1085,6 @@ impl RefinementKindSpec for EntityRefinementSpec {
             r#type,
             identity,
             description,
-            requirement_level,
         } = dep_signal.payload
         else {
             return Ok(None);
@@ -1118,7 +1104,6 @@ impl RefinementKindSpec for EntityRefinementSpec {
                 r#type,
                 identity: resolved_ident,
                 description: resolved_desc,
-                requirement_level,
                 common: dep_signal.common,
                 provenance: SchemaProvenance::default(),
             },
@@ -1203,7 +1188,6 @@ impl RefinementKindSpec for EntityRefinementSpec {
             r#type: parent.r#type,
             identity: identity_attrs,
             description,
-            requirement_level: parent.requirement_level,
             common,
             provenance: schema_provenance,
         })

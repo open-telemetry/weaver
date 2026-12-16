@@ -13,7 +13,6 @@ registry:
     - type: host
       provenance:
         source: 1
-    requirement_level: recommended
     brief: Count of requests, defined in top.
     stability: stable
   events: []
@@ -29,7 +28,6 @@ refinements:
     - type: host
       provenance:
         source: 1
-    requirement_level: recommended
     brief: Count of requests, defined in top.
     stability: stable
   events: []

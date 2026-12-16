@@ -104,7 +104,6 @@ fn emit_metric(cat: &FinalCatalog, m: ResolvedMetric) -> V2Metric {
         unit: m.unit,
         attributes,
         entity_associations,
-        requirement_level: m.requirement_level,
         common: m.common,
         provenance: m.provenance,
     }
@@ -141,7 +140,6 @@ fn emit_span(cat: &FinalCatalog, s: ResolvedSpan) -> V2Span {
         attributes,
         entity_associations,
         links,
-        requirement_level: s.requirement_level,
         common: s.common,
         provenance: s.provenance,
     }
@@ -162,7 +160,6 @@ fn emit_event(cat: &FinalCatalog, e: ResolvedEvent) -> V2Event {
         name: e.name,
         attributes,
         entity_associations,
-        requirement_level: e.requirement_level,
         common: e.common,
         provenance: e.provenance,
     }
@@ -190,7 +187,6 @@ fn emit_entity(cat: &FinalCatalog, en: ResolvedEntity, sort_identity: bool) -> V
         r#type: en.r#type,
         identity,
         description,
-        requirement_level: en.requirement_level,
         common: en.common,
         provenance: en.provenance,
     }

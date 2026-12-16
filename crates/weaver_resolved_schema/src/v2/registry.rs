@@ -324,7 +324,6 @@ mod test {
                 attributes: vec![],
                 entity_associations: vec![],
                 links: vec![],
-                requirement_level: None,
                 common: CommonFields {
                     brief: "test".to_owned(),
                     note: Some("span note".to_owned()),
@@ -342,7 +341,6 @@ mod test {
                 unit: "{tests}".to_owned(),
                 attributes: vec![],
                 entity_associations: vec![],
-                requirement_level: None,
                 common: CommonFields {
                     brief: "test".to_owned(),
                     note: Some("metric note".to_owned()),
@@ -358,7 +356,6 @@ mod test {
                 name: "test.event".to_owned().into(),
                 attributes: vec![],
                 entity_associations: vec![],
-                requirement_level: None,
                 common: CommonFields {
                     brief: "event brief".to_owned(),
                     note: Some("event note".to_owned()),
@@ -374,7 +371,6 @@ mod test {
                 r#type: "test.entity".to_owned().into(),
                 identity: vec![AttributeRef(0)],
                 description: vec![],
-                requirement_level: None,
                 common: CommonFields {
                     brief: "test".to_owned(),
                     note: Some("entity note".to_owned()),

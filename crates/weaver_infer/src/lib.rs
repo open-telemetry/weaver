@@ -252,7 +252,6 @@ impl AccumulatedSamples {
                     attributes,
                     entity_associations: vec![],
                     links: vec![],
-                    requirement_level: None,
                     common: inferred_common_fields(),
                 }
             })
@@ -280,7 +279,6 @@ impl AccumulatedSamples {
                     unit: metric.unit.clone(),
                     attributes,
                     entity_associations: vec![],
-                    requirement_level: None,
                     common: inferred_common_fields(),
                 }
             })
@@ -320,7 +318,6 @@ impl AccumulatedSamples {
                         .map(|attribute_name| attribute_or_group_ref(&attribute_name))
                         .collect(),
                     entity_associations: vec![],
-                    requirement_level: None,
                     common: inferred_common_fields(),
                 }
             })

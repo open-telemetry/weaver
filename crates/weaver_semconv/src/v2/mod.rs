@@ -34,7 +34,6 @@ pub mod event;
 pub mod manifest;
 pub mod metric;
 pub mod signal_id;
-pub mod signal_requirement_level;
 pub mod span;
 pub mod stability;
 
@@ -270,6 +269,21 @@ impl SemConvSpecV2 {
                 }),
             );
         }
+        // Signal-level `requirement_level` was removed but is still accepted and ignored.
+        for def in ["Metric", "Span", "Event", "Entity"] {
+            if let Some(props) = schema
+                .pointer_mut(&format!("/$defs/{def}/properties"))
+                .and_then(|p| p.as_object_mut())
+            {
+                let _ = props.insert(
+                    "requirement_level".to_owned(),
+                    json!({
+                        "description": "Deprecated: ignored.",
+                        "deprecated": true
+                    }),
+                );
+            }
+        }
         serde_json::from_value(schema).expect("Failed to deserialize modified schema")
     }
 
@@ -280,20 +294,7 @@ impl SemConvSpecV2 {
         let mut errors: Vec<Error> = vec![];
         let mut fatal_errors: Vec<Error> = vec![];
 
-        let mut check = |cond: bool, group_id: String| {
-            if cond {
-                errors.push(Error::MissingRequirementLevelWarning {
-                    path_or_url: provenance.to_owned(),
-                    group_id,
-                });
-            }
-        };
-
-        for m in &self.metrics {
-            check(m.requirement_level.is_none(), format!("metric.{}", m.name));
-        }
         for s in &self.spans {
-            check(s.requirement_level.is_none(), format!("span.{}", s.r#type));
             if s.name.templates.is_empty() && s.name.note.is_none() {
                 fatal_errors.push(Error::InvalidGroup {
                     path_or_url: provenance.to_owned(),
@@ -313,16 +314,6 @@ impl SemConvSpecV2 {
                 }
             }
         }
-        for e in &self.events {
-            check(e.requirement_level.is_none(), format!("event.{}", e.name));
-        }
-        for e in &self.entities {
-            check(
-                e.requirement_level.is_none(),
-                format!("entity.{}", e.r#type),
-            );
-        }
-
         let mut check_identity_requirement_level =
             |identity: &[IdentityAttributeRef], group_id: String| {
                 for attr in identity {
@@ -668,7 +659,6 @@ mod tests {
                 r#type: "service.instance".into(),
                 identity: vec![],
                 description: vec![],
-                requirement_level: None,
                 common: CommonFields {
                     brief: "Service instance entity".to_owned(),
                     note: None,
@@ -681,7 +671,6 @@ mod tests {
                 name: "user.login".into(),
                 attributes: vec![],
                 entity_associations: vec![],
-                requirement_level: None,
                 common: CommonFields {
                     brief: "User login event".to_owned(),
                     note: None,
@@ -696,7 +685,6 @@ mod tests {
                 unit: "ms".to_owned(),
                 attributes: vec![],
                 entity_associations: vec![],
-                requirement_level: None,
                 common: CommonFields {
                     brief: "HTTP server request duration".to_owned(),
                     note: None,
@@ -715,7 +703,6 @@ mod tests {
                 attributes: vec![],
                 entity_associations: vec![],
                 links: vec![],
-                requirement_level: None,
                 common: CommonFields {
                     brief: "HTTP server span".to_owned(),
                     note: None,
@@ -862,57 +849,8 @@ mod tests {
     }
 
     #[test]
-    fn test_validate_missing_requirement_level_warning() {
-        let spec = SemConvSpecV2 {
-            attributes: vec![],
-            entities: vec![Entity {
-                r#type: SignalId::from("k8s.pod"),
-                identity: vec![IdentityAttributeRef {
-                    r#ref: "k8s.pod.uid".to_owned(),
-                    brief: None,
-                    examples: None,
-                    requirement_level: None,
-                    note: None,
-                    annotations: Default::default(),
-                }],
-                description: vec![],
-                common: CommonFields {
-                    brief: "Kubernetes pod".to_owned(),
-                    note: None,
-                    stability: Stability::Stable,
-                    deprecated: None,
-                    annotations: Default::default(),
-                },
-                requirement_level: None, // Triggers warning
-            }],
-            events: vec![],
-            metrics: vec![],
-            spans: vec![],
-            attribute_groups: vec![],
-            entity_refinements: vec![],
-            event_refinements: vec![],
-            metric_refinements: vec![],
-            span_refinements: vec![],
-            imports: None,
-        };
-
-        let result = spec.validate("test_prov");
-        match result {
-            WResult::OkWithNFEs(_, warnings) => {
-                assert_eq!(warnings.len(), 1);
-                assert!(matches!(
-                    warnings[0],
-                    Error::MissingRequirementLevelWarning { .. }
-                ));
-            }
-            _ => panic!("Expected OkWithNFEs"),
-        }
-    }
-
-    #[test]
     fn test_validate_identity_requirement_level_warning() {
         use crate::v2::attribute::{BasicRequirementLevelSpec, RequirementLevel};
-        use crate::v2::signal_requirement_level::SignalRequirementLevel;
 
         let spec = SemConvSpecV2 {
             attributes: vec![],
@@ -936,7 +874,6 @@ mod tests {
                     deprecated: None,
                     annotations: Default::default(),
                 },
-                requirement_level: Some(SignalRequirementLevel::Recommended),
             }],
             events: vec![],
             metrics: vec![],
@@ -1008,7 +945,6 @@ mod tests {
                     deprecated: None,
                     annotations: Default::default(),
                 },
-                requirement_level: None,
             }],
             events: vec![],
             metrics: vec![],
@@ -1054,7 +990,6 @@ mod tests {
                     deprecated: None,
                     annotations: Default::default(),
                 },
-                requirement_level: None,
             }],
             events: vec![],
             metrics: vec![],
@@ -1090,7 +1025,6 @@ mod tests {
                 attributes: vec![],
                 entity_associations: vec![],
                 links: vec![],
-                requirement_level: None,
                 common: Default::default(),
             }],
             attribute_groups: vec![],
@@ -1155,7 +1089,6 @@ mod tests {
                     AttributeOrGroupRef::Attribute(duplicate_attr_ref.clone()),
                 ],
                 entity_associations: vec![],
-                requirement_level: None,
                 common: Default::default(),
             }],
             ..SemConvSpecV2::new(vec![], vec![], vec![], vec![], vec![])

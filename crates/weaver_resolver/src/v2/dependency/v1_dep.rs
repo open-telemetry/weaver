@@ -359,7 +359,6 @@ impl V1Dependency {
 
         let meta = self.group_meta(group, my_schema_url);
         let attrs = self.convert_group_attrs(group, my_schema_url);
-        let requirement_level = group.requirement_level.clone().map(Into::into);
 
         let payload = match kind {
             SignalKind::Metric => {
@@ -368,7 +367,6 @@ impl V1Dependency {
                     name,
                     instrument,
                     unit,
-                    requirement_level,
                     attributes: attrs
                         .into_iter()
                         .map(|a| (a.attr, a.req, a.origin))
@@ -381,7 +379,6 @@ impl V1Dependency {
                     r#type,
                     kind: span_kind,
                     name,
-                    requirement_level,
                     attributes: attrs
                         .into_iter()
                         .map(|a| (a.attr, a.req, a.sampling_relevant, a.origin))
@@ -392,7 +389,6 @@ impl V1Dependency {
             }
             SignalKind::Event => DepSignalPayload::Event {
                 name: Self::event_name(group, Some(id)),
-                requirement_level,
                 attributes: attrs
                     .into_iter()
                     .map(|a| (a.attr, a.req, a.origin))
@@ -410,7 +406,6 @@ impl V1Dependency {
                 }
                 DepSignalPayload::Entity {
                     r#type: Self::entity_type(group, Some(id)),
-                    requirement_level,
                     identity,
                     description,
                 }
@@ -503,7 +498,6 @@ impl V1Dependency {
                     name,
                     instrument,
                     unit,
-                    requirement_level: g.requirement_level.clone().map(Into::into),
                     attributes,
                     entity_associations,
                     association_origins,
@@ -538,7 +532,6 @@ impl V1Dependency {
                     r#type,
                     kind,
                     name,
-                    requirement_level: g.requirement_level.clone().map(Into::into),
                     attributes,
                     links: Vec::new(),
                     entity_associations,
@@ -571,7 +564,6 @@ impl V1Dependency {
                     .collect();
                 DepImportedEvent {
                     name: Self::event_name(g, None),
-                    requirement_level: g.requirement_level.clone().map(Into::into),
                     attributes,
                     entity_associations,
                     association_origins,
@@ -606,7 +598,6 @@ impl V1Dependency {
                 }
                 DepImportedEntity {
                     r#type: Self::entity_type(g, None),
-                    requirement_level: g.requirement_level.clone().map(Into::into),
                     identity,
                     description,
                     common: meta.common,
@@ -819,7 +810,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: None,
             lineage: None,
             display_name: None,
@@ -877,7 +867,6 @@ mod tests {
             metric_name: Some("hw.errors".to_owned()),
             instrument: Some(weaver_semconv::v1::group::InstrumentSpec::Counter),
             unit: Some("{error}".to_owned()),
-            requirement_level: None,
             name: None,
             lineage: None,
             display_name: None,
@@ -943,7 +932,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: None,
             lineage: None,
             display_name: None,

@@ -7,7 +7,6 @@ attributes:
     examples: ["abc123"]
 entities:
   - type: host
-    requirement_level: recommended
     stability: stable
     brief: A host, kept private to this registry.
     annotations:
@@ -18,7 +17,6 @@ entities:
 metrics:
   - name: private.request.count
     brief: Count of requests.
-    requirement_level: recommended
     instrument: counter
     unit: "{request}"
     stability: stable

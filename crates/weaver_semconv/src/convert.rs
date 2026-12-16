@@ -25,7 +25,6 @@ use crate::v1::{
         RegistryManifest as V1RegistryManifest,
     },
     semconv::{Imports as V1Imports, SemConvSpecV1},
-    signal_requirement_level::SignalRequirementLevel as V1SignalRequirementLevel,
     stability::Stability as V1Stability,
 };
 use crate::v2::deprecated::Deprecated as V2Deprecated;
@@ -47,7 +46,6 @@ use crate::v2::{
         RegistryManifest as V2RegistryManifest,
     },
     metric::{InstrumentSpec as V2InstrumentSpec, Metric, MetricRefinement},
-    signal_requirement_level::SignalRequirementLevel as V2SignalRequirementLevel,
     span::{
         LinkAttributeRef as V2LinkAttributeRef, Span, SpanAttributeOrGroupRef, SpanAttributeRef,
         SpanKindSpec as V2SpanKindSpec, SpanLink as V2SpanLink, SpanName as V2SpanName,
@@ -485,23 +483,6 @@ impl From<V2Stability> for V1Stability {
     }
 }
 
-/// Converts a V2 signal requirement level to V1.
-#[must_use]
-pub(crate) fn v2_signal_requirement_level_to_v1(
-    s: V2SignalRequirementLevel,
-) -> V1SignalRequirementLevel {
-    match s {
-        V2SignalRequirementLevel::Recommended => V1SignalRequirementLevel::Recommended,
-        V2SignalRequirementLevel::OptIn => V1SignalRequirementLevel::OptIn,
-    }
-}
-
-impl From<V2SignalRequirementLevel> for V1SignalRequirementLevel {
-    fn from(s: V2SignalRequirementLevel) -> Self {
-        v2_signal_requirement_level_to_v1(s)
-    }
-}
-
 /// Converts a V2 entity association to V1.
 #[must_use]
 pub(crate) fn v2_entity_association_to_v1(e: V2EntityAssociation) -> V1EntityAssociation {
@@ -632,9 +613,6 @@ pub(crate) fn v2_metric_to_v1(metric: Metric) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: metric
-            .requirement_level
-            .map(v2_signal_requirement_level_to_v1),
     }
 }
 
@@ -678,7 +656,6 @@ pub(crate) fn v2_metric_refinement_to_v1(r: MetricRefinement) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: None,
     }
 }
 
@@ -720,9 +697,6 @@ pub(crate) fn v2_span_to_v1(span: Span) -> V1GroupSpec {
         is_v2: true,
         span_name: Some(v2_span_name_to_v1(span.name)),
         span_links: span.links.into_iter().map(v2_span_link_to_v1).collect(),
-        requirement_level: span
-            .requirement_level
-            .map(v2_signal_requirement_level_to_v1),
     }
 }
 
@@ -766,7 +740,6 @@ pub(crate) fn v2_span_refinement_to_v1(r: SpanRefinement) -> V1GroupSpec {
         is_v2: true,
         span_name: r.name.map(v2_span_name_to_v1),
         span_links: Vec::new(),
-        requirement_level: None,
     }
 }
 
@@ -808,9 +781,6 @@ pub(crate) fn v2_event_to_v1(event: Event) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: event
-            .requirement_level
-            .map(v2_signal_requirement_level_to_v1),
     }
 }
 
@@ -854,7 +824,6 @@ pub(crate) fn v2_event_refinement_to_v1(r: EventRefinement) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: None,
     }
 }
 
@@ -903,9 +872,6 @@ pub(crate) fn v2_entity_to_v1(entity: Entity) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: entity
-            .requirement_level
-            .map(v2_signal_requirement_level_to_v1),
     }
 }
 
@@ -957,7 +923,6 @@ pub(crate) fn v2_entity_refinement_to_v1(r: EntityRefinement) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: None,
     }
 }
 
@@ -986,7 +951,6 @@ pub(crate) fn v2_attribute_group_to_v1(ag: AttributeGroup) -> V1GroupSpec {
                 metric_name: None,
                 instrument: None,
                 unit: None,
-                requirement_level: None,
                 name: None,
                 display_name: None,
                 body: None,
@@ -1018,7 +982,6 @@ pub(crate) fn v2_attribute_group_to_v1(ag: AttributeGroup) -> V1GroupSpec {
                 metric_name: None,
                 instrument: None,
                 unit: None,
-                requirement_level: None,
                 name: None,
                 display_name: None,
                 body: None,
@@ -1353,23 +1316,6 @@ impl TryFrom<V1Stability> for V2Stability {
 
     fn try_from(s: V1Stability) -> Result<Self, Self::Error> {
         v1_stability_to_v2(s)
-    }
-}
-
-/// Converts a V1 signal requirement level to V2.
-#[must_use]
-pub(crate) fn v1_signal_requirement_level_to_v2(
-    s: V1SignalRequirementLevel,
-) -> V2SignalRequirementLevel {
-    match s {
-        V1SignalRequirementLevel::Recommended => V2SignalRequirementLevel::Recommended,
-        V1SignalRequirementLevel::OptIn => V2SignalRequirementLevel::OptIn,
-    }
-}
-
-impl From<V1SignalRequirementLevel> for V2SignalRequirementLevel {
-    fn from(s: V1SignalRequirementLevel) -> Self {
-        v1_signal_requirement_level_to_v2(s)
     }
 }
 
@@ -1961,7 +1907,6 @@ note: Metric note
 stability: stable
 instrument: histogram
 unit: s
-requirement_level: opt_in
 annotations:
   custom: val
 attributes:
@@ -2041,7 +1986,6 @@ attributes:
             })],
             entity_associations: vec![],
             links: vec![],
-            requirement_level: None,
         };
 
         let v1_group = v2_span_to_v1(span);
@@ -2137,7 +2081,6 @@ attributes:
                 annotations: Default::default(),
             })],
             entity_associations: vec![],
-            requirement_level: None,
         };
 
         let v1_group = v2_event_to_v1(event);
@@ -2369,7 +2312,6 @@ stability: stable
                 },
                 attributes: vec![],
                 entity_associations: vec![],
-                requirement_level: None,
             }],
             events: vec![],
             entities: vec![],
@@ -2471,33 +2413,6 @@ stability: stable
                 note: "converted from no-note legacy V1 deprecation".to_owned()
             })
         );
-    }
-
-    #[test]
-    fn test_signal_requirement_level_conversions() {
-        use crate::v1::signal_requirement_level::SignalRequirementLevel as V1SigReq;
-        use crate::v2::signal_requirement_level::SignalRequirementLevel as V2SigReq;
-
-        assert_eq!(
-            v2_signal_requirement_level_to_v1(V2SigReq::Recommended),
-            V1SigReq::Recommended
-        );
-        assert_eq!(
-            v2_signal_requirement_level_to_v1(V2SigReq::OptIn),
-            V1SigReq::OptIn
-        );
-
-        assert_eq!(
-            v1_signal_requirement_level_to_v2(V1SigReq::Recommended),
-            V2SigReq::Recommended
-        );
-        assert_eq!(
-            v1_signal_requirement_level_to_v2(V1SigReq::OptIn),
-            V2SigReq::OptIn
-        );
-
-        assert_eq!(V1SigReq::from(V2SigReq::Recommended), V1SigReq::Recommended);
-        assert_eq!(V2SigReq::from(V1SigReq::Recommended), V2SigReq::Recommended);
     }
 
     #[test]

@@ -15,7 +15,6 @@ spans:
   brief: a local span
   note: a local span note
   kind: client
-  requirement_level: recommended
   stability: stable
   attributes:
   - ref: local.attr

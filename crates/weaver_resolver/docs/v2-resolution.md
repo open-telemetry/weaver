@@ -136,7 +136,6 @@ Refinements modify or specialize base signals. The native V2 engine applies fiel
 | event `name` | **Fixed from parent** | Event | Event refinements inherit the refined event's `name` (`id` uniquely identifies the refinement). |
 | `kind` | **Fixed from parent** | Span | Span kind (`Internal`, `Server`, `Client`, `Producer`, `Consumer`) cannot be modified by refinements. |
 | entity `type` | **Fixed from parent** | Entity | Entity type cannot be changed by refinements. |
-| signal `requirement_level` | **Fixed from parent** | All signals | Base signal requirement level is immutable in refinements. |
 | `brief` | **Inherit if unset or empty** | All signals | If refinement provides a non-empty `brief`, it overrides; otherwise inherits parent's `brief`. |
 | `note` | **Inherit if unset** | All signals | If refinement explicitly specifies `note` (even an empty string `""`), it overrides. If omitted (`None`), parent's `note` is inherited. |
 | `stability` | **Inherit if unset** | All signals | Overrides if specified on refinement; otherwise inherited from parent. |

@@ -632,7 +632,7 @@ fn load_resolved_repository(
     direct_dependencies: Vec<SchemaUrl>,
     max_yaml_file_size: Option<u64>,
 ) -> WResult<LoadedSemconvRegistry, Error> {
-    let schema: V2Schema = match from_vdir(path, vdir_loader, max_yaml_file_size) {
+    let (schema, warnings): (V2Schema, _) = match from_vdir(path, vdir_loader, max_yaml_file_size) {
         Ok(resolved) => resolved,
         Err(err) => return WResult::FatalErr(err),
     };
@@ -874,18 +874,24 @@ fn load_resolved_repository(
         }
     }
 
-    WResult::Ok(LoadedSemconvRegistry::ResolvedV2 {
+    let loaded = LoadedSemconvRegistry::ResolvedV2 {
         schema,
         direct_dependencies,
-    })
+    };
+    if warnings.is_empty() {
+        WResult::Ok(loaded)
+    } else {
+        WResult::OkWithNFEs(loaded, warnings)
+    }
 }
 
 /// Deserializes a value from a file in the given virtual directory path, enforcing `max_yaml_file_size`.
+/// Also returns non-fatal warnings found while reading it.
 fn from_vdir<T: DeserializeOwned>(
     f: &VirtualDirectoryPath,
     vdir_loader: &VirtualDirectoryLoader,
     max_yaml_file_size: Option<u64>,
-) -> Result<T, Error> {
+) -> Result<(T, Vec<Error>), Error> {
     let path = vdir_loader.open(f).map_err(|e| Error::InvalidUrl {
         url: f.to_string(),
         error: format!("Invalid weaver path reference: {e}"),
@@ -912,9 +918,42 @@ fn from_vdir<T: DeserializeOwned>(
             ));
         }
     };
-    serde_saphyr::from_str(&raw_yaml).map_err(|e| Error::ConversionError {
+    let conversion_error = |e: &dyn Display| Error::ConversionError {
         message: format!("Unable to read resolved schema: {e}"),
-    })
+    };
+    match serde_saphyr::from_str(&raw_yaml) {
+        Ok(value) => Ok((value, vec![])),
+        Err(e) => {
+            // Schemas published before signal-level `requirement_level` was removed still carry it.
+            let mut value: serde_json::Value =
+                serde_saphyr::from_str(&raw_yaml).map_err(|_| conversion_error(&e))?;
+            let mut stripped = vec![];
+            for root in ["registry", "refinements"] {
+                if let Some(section) = value.get_mut(root) {
+                    stripped.extend(weaver_semconv::semconv::strip_signal_requirement_level(
+                        section,
+                    ));
+                }
+            }
+            if stripped.is_empty() {
+                return Err(conversion_error(&e));
+            }
+            let warnings = stripped
+                .into_iter()
+                .map(|group_id| {
+                    Error::FailToResolveDefinition(
+                        weaver_semconv::Error::RemovedSignalRequirementLevelWarning {
+                            path_or_url: f.to_string(),
+                            group_id,
+                        },
+                    )
+                })
+                .collect();
+            serde_json::from_value(value)
+                .map(|value| (value, warnings))
+                .map_err(|e| conversion_error(&e))
+        }
+    }
 }
 
 /// Loads raw semantic convention specification files in parallel from `registry_repo`.
@@ -1444,6 +1483,32 @@ mod tests {
         assert!(dep.importable_events().is_empty());
         assert!(dep.importable_entities().is_empty());
         assert!(dep.importable_attribute_groups().is_empty());
+    }
+
+    #[test]
+    fn test_resolved_repository_warns_on_removed_signal_requirement_level() {
+        let loader = VirtualDirectoryLoader::new();
+        let path = VirtualDirectoryPath::LocalFolder {
+            path: "data/inherited-ref-test/middle_published/resolved.yaml".to_owned(),
+        };
+        let WResult::OkWithNFEs(LoadedSemconvRegistry::ResolvedV2 { schema, .. }, warnings) =
+            load_resolved_repository(&path, &loader, vec![], None)
+        else {
+            panic!("Expected the schema to load with warnings");
+        };
+        assert_eq!(schema.registry.metrics.len(), 1);
+        let ignored: Vec<_> = warnings
+            .iter()
+            .map(|w| match w {
+                Error::FailToResolveDefinition(
+                    weaver_semconv::Error::RemovedSignalRequirementLevelWarning {
+                        group_id, ..
+                    },
+                ) => group_id.as_str(),
+                other => panic!("Unexpected warning: {other:?}"),
+            })
+            .collect();
+        assert_eq!(ignored, ["metric.middle.metric", "metric.middle.metric"]);
     }
 
     #[test]

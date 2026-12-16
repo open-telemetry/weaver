@@ -12,7 +12,6 @@ spans:
     kind: internal
     brief: One checkout.
     stability: development
-    requirement_level: recommended
     attributes:
       - ref: myapp.checkout.id
         requirement_level: recommended

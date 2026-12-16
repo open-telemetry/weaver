@@ -19,7 +19,6 @@ use crate::v1::attribute::{
 use crate::v1::entity_association::EntityAssociation;
 use crate::v1::group::InstrumentSpec::{Counter, Gauge, Histogram, UpDownCounter};
 use crate::v1::semconv::Imports;
-use crate::v1::signal_requirement_level::SignalRequirementLevel;
 use crate::v1::stability::Stability;
 use crate::{Error, YamlValue};
 use weaver_common::result::WResult;
@@ -489,15 +488,6 @@ pub struct GroupSpec {
     #[serde(skip_serializing, skip_deserializing)]
     #[schemars(skip)]
     pub span_links: Vec<SpanLink>,
-
-    /// Requirement level of the signal (metric, span, event, entity).
-    /// This is a v2-only concept carried through the v1 intermediate
-    /// representation so it survives resolution; it must not be provided in
-    /// v1 yaml and is omitted from the v1 json schema and serialization.
-    #[serde(default)]
-    #[serde(skip_serializing)]
-    #[schemars(skip)]
-    pub requirement_level: Option<SignalRequirementLevel>,
 }
 
 /// Represents a wildcard expression to import one or several groups defined in an imported
@@ -1133,7 +1123,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: None,
             display_name: None,
             body: None,
@@ -1305,7 +1294,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: None,
             display_name: None,
             body: None,
@@ -1598,7 +1586,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             display_name: None,
             attributes: vec![],
             body: Some(AnyValueSpec::String {
@@ -1820,7 +1807,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             display_name: None,
             attributes: vec![],
             body: Some(AnyValueSpec::String {
@@ -1982,7 +1968,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: None,
             display_name: None,
             body: None,
@@ -2159,7 +2144,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: None,
             display_name: None,
             body: None,
@@ -2318,7 +2302,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: None,
             display_name: None,
             body: None,
@@ -2385,7 +2368,6 @@ mod tests {
             metric_name: Some("metric".to_owned()),
             instrument: Some(Gauge),
             unit: Some("{thing}".to_owned()),
-            requirement_level: None,
             name: None,
             display_name: None,
             body: None,

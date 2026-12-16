@@ -7,7 +7,6 @@ attributes:
 
 entities:
   - type: base.entity
-    requirement_level: recommended
     identity:
       - ref: test.attr
     brief: Base entity

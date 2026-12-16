@@ -738,7 +738,6 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
                             .collect(),
                         entity_associations: m.entity_associations,
                         association_origins: m.association_origins,
-                        requirement_level: m.requirement_level,
                         common: m.common,
                         provenance: m.provenance,
                     },
@@ -774,7 +773,6 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
                             .collect(),
                         entity_associations: s.entity_associations,
                         association_origins: s.association_origins,
-                        requirement_level: s.requirement_level,
                         common: s.common,
                         provenance: s.provenance,
                     },
@@ -794,7 +792,6 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
                             .collect(),
                         entity_associations: e.entity_associations,
                         association_origins: e.association_origins,
-                        requirement_level: e.requirement_level,
                         common: e.common,
                         provenance: e.provenance,
                     },
@@ -813,7 +810,6 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
                             .into_iter()
                             .map(|(a, req, _, _)| (a, req))
                             .collect(),
-                        requirement_level: en.requirement_level,
                         common: en.common,
                         provenance: en.provenance,
                     },

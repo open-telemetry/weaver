@@ -15,7 +15,6 @@ use crate::{
         attribute::{AttributeRef, AttributeUnref},
         entity_association::EntityAssociation,
         signal_id::SignalId,
-        signal_requirement_level::SignalRequirementLevel,
         stability::Stability,
         CommonFields,
     },
@@ -509,9 +508,6 @@ pub struct Span {
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<SpanLink>,
-    /// The requirement level of the span. Defaults to 'recommended' when omitted.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub requirement_level: Option<SignalRequirementLevel>,
     /// Common fields (like brief, note, annotations).
     #[serde(flatten)]
     pub common: CommonFields,

@@ -347,7 +347,6 @@ mod tests {
             unit: "s".to_owned(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: CommonFields::default(),
             provenance: Default::default(),
         });
@@ -358,7 +357,6 @@ mod tests {
             unit: "s".to_owned(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: CommonFields::default(),
             provenance: Default::default(),
         });
@@ -385,7 +383,6 @@ mod tests {
             r#type: "test.entity".to_owned().into(),
             identity: vec![],
             description: vec![],
-            requirement_level: None,
             provenance: Default::default(),
         });
         let mut latest = empty_v2_schema();
@@ -399,7 +396,6 @@ mod tests {
             r#type: "test.entity".to_owned().into(),
             identity: vec![],
             description: vec![],
-            requirement_level: None,
             provenance: Default::default(),
         });
         let diff = latest.diff(&baseline);
@@ -423,7 +419,6 @@ mod tests {
             name: "test.event".to_owned().into(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             provenance: Default::default(),
         });
         let mut latest = empty_v2_schema();
@@ -431,7 +426,6 @@ mod tests {
             name: "test.event".to_owned().into(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: CommonFields {
                 deprecated: Some(Deprecated::Obsoleted {
                     note: "note".to_owned(),
@@ -466,7 +460,6 @@ mod tests {
             },
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: CommonFields::default(),
             provenance: Default::default(),
         });
@@ -491,7 +484,6 @@ mod tests {
             },
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: CommonFields {
                 deprecated: Some(Deprecated::Renamed {
                     renamed_to: "http.client.v2".to_owned(),
@@ -541,7 +533,6 @@ mod tests {
             name: "same.event".to_owned().into(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: CommonFields {
                 deprecated: dep.clone(),
                 ..Default::default()
@@ -553,7 +544,6 @@ mod tests {
             name: "same.event".to_owned().into(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: CommonFields {
                 deprecated: dep,
                 ..Default::default()
@@ -705,7 +695,6 @@ mod tests {
                             sampling_relevant: Some(false),
                         }],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "Server request span".to_owned(),
                             note: None,
@@ -725,7 +714,6 @@ mod tests {
                         },
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "Internal background compute".to_owned(),
                             note: Some("Worker processing".to_owned()),
@@ -745,7 +733,6 @@ mod tests {
                         unit: "ms".to_owned(),
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "Server request duration".to_owned(),
                             note: None,
@@ -761,7 +748,6 @@ mod tests {
                         unit: "By".to_owned(),
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "Memory usage".to_owned(),
                             note: Some("RAM usage in bytes".to_owned()),
@@ -777,7 +763,6 @@ mod tests {
                         unit: "{requests}".to_owned(),
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "RPC requests".to_owned(),
                             note: None,
@@ -795,7 +780,6 @@ mod tests {
                         name: "process.crash".to_owned().into(),
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "Process crashed".to_owned(),
                             note: Some("Crash stacktrace included".to_owned()),
@@ -809,7 +793,6 @@ mod tests {
                         name: "user.auth_fail".to_owned().into(),
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "User auth failed".to_owned(),
                             note: None,
@@ -827,7 +810,6 @@ mod tests {
                         r#type: "k8s.pod".to_owned().into(),
                         identity: vec![AttributeRef(3), AttributeRef(2)],
                         description: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "Kubernetes pod".to_owned(),
                             note: None,
@@ -841,7 +823,6 @@ mod tests {
                         r#type: "host".to_owned().into(),
                         identity: vec![AttributeRef(2)],
                         description: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "Host machine".to_owned(),
                             note: Some("Physical or VM host".to_owned()),
@@ -880,7 +861,6 @@ mod tests {
                         },
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },

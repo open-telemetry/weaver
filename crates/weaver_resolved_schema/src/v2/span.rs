@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use weaver_semconv::v2::{
     attribute::RequirementLevel,
     signal_id::SignalId,
-    signal_requirement_level::SignalRequirementLevel,
     span::{SpanKindSpec, SpanName},
     CommonFields,
 };
@@ -45,10 +44,6 @@ pub struct Span {
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<SpanLink>,
-
-    /// The requirement level of the span. Defaults to 'recommended' when omitted.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub requirement_level: Option<SignalRequirementLevel>,
 
     /// Common fields (like brief, note, annotations).
     #[serde(flatten)]
@@ -161,7 +156,6 @@ mod tests {
             },
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: CommonFields {
                 brief: "Client span".to_owned(),
                 note: None,
