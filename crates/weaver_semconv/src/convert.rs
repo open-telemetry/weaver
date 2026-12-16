@@ -638,7 +638,7 @@ pub(crate) fn v2_metric_to_v1(metric: Metric) -> V1GroupSpec {
     }
 }
 
-/// Builds a v1 group id as `<kind>.<id>`, keeping `id` as is when it already has the prefix.
+/// Builds a v1 refinement group id as `<kind>.<id>`, keeping `id` as is when it already has the prefix.
 ///
 /// Mixed registries still author prefixed refinement ids to keep v1 group ids stable.
 fn v1_group_id(kind: &str, id: &str) -> String {
@@ -659,7 +659,7 @@ pub(crate) fn v2_metric_refinement_to_v1(r: MetricRefinement) -> V1GroupSpec {
         brief: r.brief.unwrap_or_default(),
         note: r.note,
         prefix: Default::default(),
-        extends: Some(v1_group_id("metric", &r.r#ref)),
+        extends: Some(format!("metric.{}", r.r#ref)),
         include_groups,
         attribute_unrefs,
         stability: r.stability.map(v2_stability_to_v1),
@@ -747,7 +747,7 @@ pub(crate) fn v2_span_refinement_to_v1(r: SpanRefinement) -> V1GroupSpec {
         brief: r.brief.unwrap_or_default(),
         note: r.note,
         prefix: Default::default(),
-        extends: Some(v1_group_id("span", &r.r#ref)),
+        extends: Some(format!("span.{}", r.r#ref)),
         include_groups,
         attribute_unrefs,
         stability: r.stability.map(v2_stability_to_v1),
@@ -835,7 +835,7 @@ pub(crate) fn v2_event_refinement_to_v1(r: EventRefinement) -> V1GroupSpec {
         brief: r.brief.unwrap_or_default(),
         note: r.note,
         prefix: Default::default(),
-        extends: Some(v1_group_id("event", &r.r#ref)),
+        extends: Some(format!("event.{}", r.r#ref)),
         include_groups,
         attribute_unrefs,
         stability: r.stability.map(v2_stability_to_v1),
@@ -943,7 +943,7 @@ pub(crate) fn v2_entity_refinement_to_v1(r: EntityRefinement) -> V1GroupSpec {
         brief: r.brief.unwrap_or_default(),
         note: r.note,
         prefix: Default::default(),
-        extends: Some(v1_group_id("entity", &r.r#ref)),
+        extends: Some(format!("entity.{}", r.r#ref)),
         include_groups: vec![],
         attribute_unrefs,
         stability: r.stability.map(v2_stability_to_v1),

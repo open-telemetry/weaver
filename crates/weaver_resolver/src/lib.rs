@@ -481,9 +481,12 @@ mod tests {
                 ),
                 Err(e) => {
                     let msg = e.to_string();
+                    let group = match target {
+                        ResolutionTarget::V1 => "'metric.user.metric'",
+                        ResolutionTarget::V2 => "'user.metric'",
+                    };
                     assert!(
-                        (msg.contains("'user.metric'") || msg.contains("'metric.user.metric'"))
-                            && msg.contains("base.attr"),
+                        msg.contains(group) && msg.contains("base.attr"),
                         "Expected an unresolved attribute reference on target {target:?}, got: {msg}"
                     );
                 }
@@ -515,9 +518,12 @@ mod tests {
                 Ok(_) => panic!("expected `base.attr` to be unresolvable in `refiner.user.metric` on target {target:?}"),
                 Err(e) => {
                     let msg = e.to_string();
+                    let group = match target {
+                        ResolutionTarget::V1 => "'metric.refiner.user.metric'",
+                        ResolutionTarget::V2 => "'refiner.user.metric'",
+                    };
                     assert!(
-                        (msg.contains("'refiner.user.metric'") || msg.contains("'metric.refiner.user.metric'"))
-                            && msg.contains("base.attr"),
+                        msg.contains(group) && msg.contains("base.attr"),
                         "Expected an unresolved attribute reference on target {target:?}, got: {msg}"
                     );
                 }
@@ -545,12 +551,14 @@ mod tests {
                 }
                 WResult::FatalErr(e) => {
                     let msg = e.to_string();
+                    let refinement = match target {
+                        ResolutionTarget::V1 => "entity.demoted.host",
+                        ResolutionTarget::V2 => "demoted.host",
+                    };
                     assert!(
-                        (msg.contains("Entity refinement `demoted.host` changes the identity of")
-                            || msg.contains(
-                                "Entity refinement `entity.demoted.host` changes the identity of"
-                            ))
-                            && msg.contains("referencing `host.id` under `Descriptive`"),
+                        msg.contains(&format!(
+                            "Entity refinement `{refinement}` changes the identity of"
+                        )) && msg.contains("referencing `host.id` under `Descriptive`"),
                         "Expected identity demotion error on target {target:?}, got: {msg}"
                     );
                 }

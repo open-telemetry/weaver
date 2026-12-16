@@ -3173,6 +3173,48 @@ span_refinements:
 }
 
 #[test]
+fn test_v2_refinement_ids_and_refs_are_used_as_written() {
+    let yaml = |r#ref: &str| {
+        format!(
+            r#"file_format: definition/2
+metrics:
+  - name: test.metric
+    instrument: counter
+    unit: "1"
+    brief: Base metric
+    stability: stable
+metric_refinements:
+  - id: metric.test.metric.refined
+    ref: {ref}
+"#
+        )
+    };
+
+    let schema = match resolve_from_yaml(&yaml("test.metric"), ResolutionTarget::V2) {
+        WResult::Ok(r) | WResult::OkWithNFEs(r, _) => into_v2(&r),
+        WResult::FatalErr(e) => panic!("Resolution failed: {e}"),
+    };
+    assert!(
+        schema
+            .refinements
+            .metrics
+            .iter()
+            .any(|r| &*r.id == "metric.test.metric.refined"),
+        "refinement id must keep its prefix"
+    );
+
+    match resolve_from_yaml(&yaml("metric.test.metric"), ResolutionTarget::V2) {
+        WResult::FatalErr(e) => assert!(
+            e.to_string().contains("refers to `metric.test.metric`"),
+            "Expected unresolved parent, got: {e}"
+        ),
+        WResult::Ok(_) | WResult::OkWithNFEs(..) => {
+            panic!("`ref: metric.test.metric` must not resolve to `test.metric`")
+        }
+    }
+}
+
+#[test]
 fn test_v2_refinement_id_collision_is_fatal() {
     let dir = tempfile::tempdir().expect("tempdir");
     let reg_dir = dir.path().join("registry");
