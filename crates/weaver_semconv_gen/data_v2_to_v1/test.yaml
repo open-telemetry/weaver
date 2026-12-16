@@ -13,7 +13,7 @@ metrics:
     stability: stable
 
 metric_refinements:
-  - id: metric.refined.metric
+  - id: refined.metric
     ref: base.metric
     brief: Refined metric
     attributes:

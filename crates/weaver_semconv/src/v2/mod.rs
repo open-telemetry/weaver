@@ -290,14 +290,14 @@ impl SemConvSpecV2 {
         };
 
         for m in &self.metrics {
-            check(m.requirement_level.is_none(), format!("metric.{}", m.name));
+            check(m.requirement_level.is_none(), m.name.to_string());
         }
         for s in &self.spans {
-            check(s.requirement_level.is_none(), format!("span.{}", s.r#type));
+            check(s.requirement_level.is_none(), s.r#type.to_string());
             if s.name.templates.is_empty() && s.name.note.is_none() {
                 fatal_errors.push(Error::InvalidGroup {
                     path_or_url: provenance.to_owned(),
-                    group_id: format!("span.{}", s.r#type),
+                    group_id: s.r#type.to_string(),
                     error: "Span must specify `templates` or a `note` for its name".to_owned(),
                 });
             }
@@ -314,13 +314,10 @@ impl SemConvSpecV2 {
             }
         }
         for e in &self.events {
-            check(e.requirement_level.is_none(), format!("event.{}", e.name));
+            check(e.requirement_level.is_none(), e.name.to_string());
         }
         for e in &self.entities {
-            check(
-                e.requirement_level.is_none(),
-                format!("entity.{}", e.r#type),
-            );
+            check(e.requirement_level.is_none(), e.r#type.to_string());
         }
 
         let mut check_identity_requirement_level =
@@ -349,7 +346,7 @@ impl SemConvSpecV2 {
                     group_id: e.r#type.to_string(),
                 });
             }
-            check_identity_requirement_level(&e.identity, format!("entity.{}", e.r#type));
+            check_identity_requirement_level(&e.identity, e.r#type.to_string());
         }
         for r in &self.entity_refinements {
             let description = r.description.iter().filter_map(|attr| match attr {
@@ -978,7 +975,7 @@ mod tests {
                         group_id,
                         attribute_id,
                         ..
-                    } if group_id == "entity.k8s.pod" && attribute_id == "k8s.pod.uid"
+                    } if group_id == "k8s.pod" && attribute_id == "k8s.pod.uid"
                 ));
                 assert!(matches!(
                     &warnings[1],

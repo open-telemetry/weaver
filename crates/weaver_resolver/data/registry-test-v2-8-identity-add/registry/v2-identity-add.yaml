@@ -19,7 +19,7 @@ entities:
 
 entity_refinements:
   # Valid: adds a brand new descriptive attribute.
-  - id: entity.refined.entity
+  - id: refined.entity
     ref: base.entity
     brief: Refined entity
     description:
@@ -27,7 +27,7 @@ entity_refinements:
         brief: Added descriptive attribute
   # Invalid: introduces a new identity attribute that base.entity does not
   # declare — refinements may only refine existing identity attributes.
-  - id: entity.adding.entity
+  - id: adding.entity
     ref: base.entity
     brief: Adding entity
     identity:

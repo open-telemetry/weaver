@@ -638,18 +638,28 @@ pub(crate) fn v2_metric_to_v1(metric: Metric) -> V1GroupSpec {
     }
 }
 
+/// Builds a v1 group id as `<kind>.<id>`, keeping `id` as is when it already has the prefix.
+///
+/// Mixed registries still author prefixed refinement ids to keep v1 group ids stable.
+fn v1_group_id(kind: &str, id: &str) -> String {
+    match id.strip_prefix(kind) {
+        Some(rest) if rest.starts_with('.') => id.to_owned(),
+        _ => format!("{kind}.{id}"),
+    }
+}
+
 /// Converts a V2 metric refinement into a V1 GroupSpec.
 #[must_use]
 pub(crate) fn v2_metric_refinement_to_v1(r: MetricRefinement) -> V1GroupSpec {
     let (attribute_refs, include_groups, attribute_unrefs) =
         split_attribute_refinements_to_v1(r.attributes);
     V1GroupSpec {
-        id: r.id.to_string(),
+        id: v1_group_id("metric", &r.id),
         r#type: V1GroupType::Metric,
         brief: r.brief.unwrap_or_default(),
         note: r.note,
         prefix: Default::default(),
-        extends: Some(format!("metric.{}", r.r#ref)),
+        extends: Some(v1_group_id("metric", &r.r#ref)),
         include_groups,
         attribute_unrefs,
         stability: r.stability.map(v2_stability_to_v1),
@@ -732,12 +742,12 @@ pub(crate) fn v2_span_refinement_to_v1(r: SpanRefinement) -> V1GroupSpec {
     let (attribute_refs, include_groups, attribute_unrefs) =
         split_span_attribute_refinements_to_v1(r.attributes);
     V1GroupSpec {
-        id: r.id.to_string(),
+        id: v1_group_id("span", &r.id),
         r#type: V1GroupType::Span,
         brief: r.brief.unwrap_or_default(),
         note: r.note,
         prefix: Default::default(),
-        extends: Some(format!("span.{}", r.r#ref)),
+        extends: Some(v1_group_id("span", &r.r#ref)),
         include_groups,
         attribute_unrefs,
         stability: r.stability.map(v2_stability_to_v1),
@@ -820,12 +830,12 @@ pub(crate) fn v2_event_refinement_to_v1(r: EventRefinement) -> V1GroupSpec {
     let (attribute_refs, include_groups, attribute_unrefs) =
         split_attribute_refinements_to_v1(r.attributes);
     V1GroupSpec {
-        id: r.id.to_string(),
+        id: v1_group_id("event", &r.id),
         r#type: V1GroupType::Event,
         brief: r.brief.unwrap_or_default(),
         note: r.note,
         prefix: Default::default(),
-        extends: Some(format!("event.{}", r.r#ref)),
+        extends: Some(v1_group_id("event", &r.r#ref)),
         include_groups,
         attribute_unrefs,
         stability: r.stability.map(v2_stability_to_v1),
@@ -928,12 +938,12 @@ pub(crate) fn v2_entity_refinement_to_v1(r: EntityRefinement) -> V1GroupSpec {
     }
 
     V1GroupSpec {
-        id: r.id.to_string(),
+        id: v1_group_id("entity", &r.id),
         r#type: V1GroupType::Entity,
         brief: r.brief.unwrap_or_default(),
         note: r.note,
         prefix: Default::default(),
-        extends: Some(format!("entity.{}", r.r#ref)),
+        extends: Some(v1_group_id("entity", &r.r#ref)),
         include_groups: vec![],
         attribute_unrefs,
         stability: r.stability.map(v2_stability_to_v1),
@@ -1983,6 +1993,20 @@ attributes:
     }
 
     #[test]
+    fn test_v1_group_id_keeps_existing_prefix() {
+        assert_eq!(
+            v1_group_id("metric", "hw.cpu.errors"),
+            "metric.hw.cpu.errors"
+        );
+        assert_eq!(
+            v1_group_id("metric", "metric.hw.cpu.errors"),
+            "metric.hw.cpu.errors"
+        );
+        assert_eq!(v1_group_id("metric", "metrics.x"), "metric.metrics.x");
+        assert_eq!(v1_group_id("span", "metric.x"), "span.metric.x");
+    }
+
+    #[test]
     fn test_metric_refinement_translation() {
         let refinement = MetricRefinement {
             id: SignalId::from("my_metric_refinement"),
@@ -2004,7 +2028,7 @@ attributes:
         };
 
         let v1_group = v2_metric_refinement_to_v1(refinement);
-        assert_eq!(v1_group.id, "my_metric_refinement");
+        assert_eq!(v1_group.id, "metric.my_metric_refinement");
         assert_eq!(v1_group.r#type, V1GroupType::Metric);
         assert_eq!(v1_group.extends, Some("metric.original_metric".to_owned()));
         assert_eq!(v1_group.brief, "Refined brief");
@@ -2078,7 +2102,7 @@ attributes:
         };
 
         let v1_group = v2_span_refinement_to_v1(refinement);
-        assert_eq!(v1_group.id, "http.client.refined");
+        assert_eq!(v1_group.id, "span.http.client.refined");
         assert_eq!(v1_group.r#type, V1GroupType::Span);
         assert_eq!(v1_group.extends, Some("span.http.client".to_owned()));
         assert_eq!(
@@ -2163,7 +2187,7 @@ attributes:
         };
 
         let v1_group = v2_event_refinement_to_v1(refinement);
-        assert_eq!(v1_group.id, "exception.refined");
+        assert_eq!(v1_group.id, "event.exception.refined");
         assert_eq!(v1_group.r#type, V1GroupType::Event);
         assert_eq!(v1_group.extends, Some("event.exception".to_owned()));
         assert!(v1_group.is_v2);
@@ -2247,7 +2271,7 @@ stability: stable
         };
 
         let v1_group = v2_entity_refinement_to_v1(refinement);
-        assert_eq!(v1_group.id, "host.refined");
+        assert_eq!(v1_group.id, "entity.host.refined");
         assert_eq!(v1_group.r#type, V1GroupType::Entity);
         assert_eq!(v1_group.extends, Some("entity.host".to_owned()));
         assert_eq!(v1_group.attributes.len(), 2);

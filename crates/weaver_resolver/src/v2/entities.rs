@@ -17,10 +17,9 @@ use super::dependency::V2Dependencies;
 use super::imports::{ImportedItem, ImportedItems};
 use super::index::Index;
 use super::refinements::ResolvedRefinements;
-use super::rules;
 use super::signals::{
     EntityAssociations, ResolvedEntity, ResolvedEvent, ResolvedMetric, ResolvedSignals,
-    ResolvedSpan, SignalKind,
+    ResolvedSpan,
 };
 use crate::error::Error;
 use crate::graph::chosen_versions::SchemaCacheLookup;
@@ -71,7 +70,6 @@ impl AssociationNode for ResolvedEntityAssociation {
 
 /// Uniform access to entity association fields on resolved metric, span, and event signals.
 trait AssociableSignal {
-    const KIND: SignalKind;
     fn signal_id(&self) -> &SignalId;
     fn provenance_path(&self) -> &str;
     fn is_excluded(&self) -> bool;
@@ -81,7 +79,6 @@ trait AssociableSignal {
 }
 
 impl AssociableSignal for ResolvedMetric {
-    const KIND: SignalKind = SignalKind::Metric;
     fn signal_id(&self) -> &SignalId {
         &self.name
     }
@@ -99,7 +96,6 @@ impl AssociableSignal for ResolvedMetric {
 }
 
 impl AssociableSignal for ResolvedSpan {
-    const KIND: SignalKind = SignalKind::Span;
     fn signal_id(&self) -> &SignalId {
         &self.r#type
     }
@@ -117,7 +113,6 @@ impl AssociableSignal for ResolvedSpan {
 }
 
 impl AssociableSignal for ResolvedEvent {
-    const KIND: SignalKind = SignalKind::Event;
     fn signal_id(&self) -> &SignalId {
         &self.name
     }
@@ -155,15 +150,7 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
             let path = sig.provenance_path().to_owned();
             let excluded = sig.is_excluded();
             let (assocs, origins) = sig.associations_and_origins();
-            self.resolve_signal(
-                assocs,
-                origins,
-                S::KIND.as_str(),
-                &id,
-                schema_url,
-                &path,
-                excluded,
-            );
+            self.resolve_signal(assocs, origins, &id, schema_url, &path, excluded);
         }
     }
 
@@ -177,15 +164,7 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
             let path = sig.provenance_path().to_owned();
             let excluded = sig.is_excluded();
             let (assocs, origins) = sig.associations_and_origins();
-            self.resolve_signal(
-                assocs,
-                origins,
-                S::KIND.as_str(),
-                ref_id,
-                schema_url,
-                &path,
-                excluded,
-            );
+            self.resolve_signal(assocs, origins, ref_id, schema_url, &path, excluded);
         }
     }
 
@@ -195,15 +174,7 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
             let id = entry.item.signal_id().clone();
             let path = entry.item.provenance_path().to_owned();
             let (assocs, origins) = entry.item.associations_and_origins();
-            self.resolve_signal(
-                assocs,
-                origins,
-                S::KIND.as_str(),
-                &id,
-                &entry.origin,
-                &path,
-                entry.excluded,
-            );
+            self.resolve_signal(assocs, origins, &id, &entry.origin, &path, entry.excluded);
         }
     }
     /// Resolves `assocs` in place when non-empty.
@@ -211,7 +182,6 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
         &mut self,
         assocs: &mut EntityAssociations,
         association_origins: &BTreeMap<String, SchemaUrl>,
-        kind_prefix: &str,
         id: &SignalId,
         origin_url: &SchemaUrl,
         provenance_path: &str,
@@ -220,13 +190,12 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
         if assocs.is_empty() {
             return;
         }
-        let signal_id = format!("{kind_prefix}.{id}");
         let provenance = SemconvProvenance::new(origin_url.clone(), provenance_path);
         let resolved = match assocs {
             EntityAssociations::Raw(raw_assocs) => self.resolve_slice(
                 raw_assocs,
                 association_origins,
-                &signal_id,
+                id.as_ref(),
                 referencing_is_excluded,
                 Some(&provenance),
                 0,
@@ -234,7 +203,7 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
             EntityAssociations::Resolved(resolved_assocs) => self.resolve_slice(
                 resolved_assocs,
                 association_origins,
-                &signal_id,
+                id.as_ref(),
                 referencing_is_excluded,
                 Some(&provenance),
                 0,
@@ -419,20 +388,11 @@ pub(crate) fn resolve_associations<C: SchemaCacheLookup>(
     }
 
     for (id, indexed_en) in index.entity_refinements() {
-        let norm_id = rules::normalize_refinement_id(SignalKind::Entity, id);
-        let excluded = is_excluded(&indexed_en.item.annotations);
-        _ = local_entities.insert(
-            norm_id.to_string(),
-            LocalEntityInfo {
-                type_id: norm_id.clone(),
-                excluded,
-            },
-        );
         _ = local_entities.insert(
             id.to_string(),
             LocalEntityInfo {
-                type_id: norm_id,
-                excluded,
+                type_id: id.clone(),
+                excluded: is_excluded(&indexed_en.item.annotations),
             },
         );
     }

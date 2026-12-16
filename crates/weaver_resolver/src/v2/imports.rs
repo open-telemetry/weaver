@@ -471,7 +471,6 @@ enum RivalNameWarning {
 /// Appends `DuplicateGroupId` and optional name collision warnings when multiple distinct origins define the same item.
 fn collect_rival_warnings(
     rivals: BTreeMap<String, Vec<SemconvProvenance>>,
-    id_prefix: Option<&str>,
     name_warning: RivalNameWarning,
     duplicate_group_ids: &mut Vec<Error>,
     duplicate_metric_names: &mut Vec<Error>,
@@ -480,12 +479,8 @@ fn collect_rival_warnings(
     for (name, provs) in rivals {
         let unique_provs: Vec<SemconvProvenance> = provs.into_iter().unique().collect();
         if unique_provs.len() > 1 {
-            let group_id = match id_prefix {
-                Some(prefix) => format!("{prefix}.{name}"),
-                None => name.clone(),
-            };
             duplicate_group_ids.push(Error::DuplicateGroupId {
-                group_id,
+                group_id: name.clone(),
                 provenances: unique_provs.clone(),
             });
             match name_warning {
@@ -642,7 +637,6 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
 
     collect_rival_warnings(
         metric_rivals,
-        Some("metric"),
         RivalNameWarning::MetricName,
         &mut duplicate_group_ids,
         &mut duplicate_metric_names,
@@ -650,7 +644,6 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
     );
     collect_rival_warnings(
         span_rivals,
-        Some("span"),
         RivalNameWarning::GroupName,
         &mut duplicate_group_ids,
         &mut duplicate_metric_names,
@@ -658,7 +651,6 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
     );
     collect_rival_warnings(
         event_rivals,
-        Some("event"),
         RivalNameWarning::GroupName,
         &mut duplicate_group_ids,
         &mut duplicate_metric_names,
@@ -666,7 +658,6 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
     );
     collect_rival_warnings(
         entity_rivals,
-        Some("entity"),
         RivalNameWarning::GroupName,
         &mut duplicate_group_ids,
         &mut duplicate_metric_names,
@@ -674,7 +665,6 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
     );
     collect_rival_warnings(
         ag_rivals,
-        None,
         RivalNameWarning::None,
         &mut duplicate_group_ids,
         &mut duplicate_metric_names,

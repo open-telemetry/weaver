@@ -350,8 +350,8 @@ fn test_v2_goldens_native_engine() {
                         .expect_err("Expected fatal error for rival import collision in native V2");
                     let msg = err.to_string();
                     assert!(
-                        msg.contains("entity.host") && msg.contains("host"),
-                        "Expected duplicate entity.host / host error, got: {msg}"
+                        msg.contains("The group id `host` is declared multiple times"),
+                        "Expected duplicate host error, got: {msg}"
                     );
                     continue;
                 }

@@ -98,23 +98,16 @@ impl<'a> BaseSignalIndex<'a> {
         }
     }
 
-    /// Looks up a local base signal index in `map` by `parent_ref` or `stripped_ref`.
-    fn lookup_index(
-        map: &HashMap<&'a str, usize>,
-        parent_ref: &SignalId,
-        stripped_ref: &SignalId,
-    ) -> Option<usize> {
-        let raw: &str = parent_ref.as_ref();
-        let stripped: &str = stripped_ref.as_ref();
-        map.get(raw).or_else(|| map.get(stripped)).copied()
+    /// Looks up a local base signal index in `map` by `parent_ref`.
+    fn lookup_index(map: &HashMap<&'a str, usize>, parent_ref: &SignalId) -> Option<usize> {
+        map.get(parent_ref.as_ref() as &str).copied()
     }
 
     /// Returns an `InvalidRefinement` error if `parent_ref` matches a local base signal of a different kind.
     fn check_wrong_kind(
         &self,
         parent_ref: &SignalId,
-        stripped_ref: &SignalId,
-        raw_id: &SignalId,
+        refinement_id: &SignalId,
         expected_kind: SignalKind,
     ) -> Option<Error> {
         for kind in [
@@ -127,18 +120,18 @@ impl<'a> BaseSignalIndex<'a> {
                 continue;
             }
             let matched_id: Option<&str> = match kind {
-                SignalKind::Span => Self::lookup_index(&self.spans, parent_ref, stripped_ref)
+                SignalKind::Span => Self::lookup_index(&self.spans, parent_ref)
                     .map(|i| self.signals.spans[i].r#type.as_ref()),
-                SignalKind::Metric => Self::lookup_index(&self.metrics, parent_ref, stripped_ref)
+                SignalKind::Metric => Self::lookup_index(&self.metrics, parent_ref)
                     .map(|i| self.signals.metrics[i].name.as_ref()),
-                SignalKind::Event => Self::lookup_index(&self.events, parent_ref, stripped_ref)
+                SignalKind::Event => Self::lookup_index(&self.events, parent_ref)
                     .map(|i| self.signals.events[i].name.as_ref()),
-                SignalKind::Entity => Self::lookup_index(&self.entities, parent_ref, stripped_ref)
+                SignalKind::Entity => Self::lookup_index(&self.entities, parent_ref)
                     .map(|i| self.signals.entities[i].r#type.as_ref()),
             };
             if let Some(matched_id) = matched_id {
                 return Some(Error::InvalidRefinement {
-                    refinement_id: raw_id.to_string(),
+                    refinement_id: refinement_id.to_string(),
                     r#ref: matched_id.to_owned(),
                     refinement_type: expected_kind.title().to_owned(),
                     signal_type: kind.title().to_owned(),
@@ -360,7 +353,6 @@ fn resolve_refined_attributes<'a, E, A, C>(
     parent_identifying_keys: &HashSet<String>,
     refinement_id: &SignalId,
     parent_ref: &SignalId,
-    used_in: &str,
     is_ref_excluded: bool,
     provenance: &SemconvProvenance,
     expanded_groups: &ExpandedGroups,
@@ -378,7 +370,7 @@ where
         &partitioned.inline_refs,
         expanded_groups,
         catalog,
-        used_in,
+        refinement_id.as_ref(),
         is_ref_excluded,
         A::IS_SPAN_SLOT,
         Some(provenance),
@@ -427,7 +419,7 @@ where
     apply_attribute_overrides(
         &mut current_attrs,
         merged_items,
-        used_in,
+        refinement_id.as_ref(),
         is_ref_excluded,
         catalog,
         Some(provenance),
@@ -493,7 +485,6 @@ trait RefinementKindSpec {
     fn find_local_base<'a>(
         base_index: &BaseSignalIndex<'a>,
         parent_ref: &SignalId,
-        stripped_ref: &SignalId,
     ) -> Option<&'a Self::Resolved>;
     /// Returns `true` if `resolved` carries `dependency_resolution.exclude: true`.
     fn is_resolved_excluded(resolved: &Self::Resolved) -> bool;
@@ -506,7 +497,6 @@ trait RefinementKindSpec {
     /// Validates and merges `raw` onto `parent` to produce the resolved refinement.
     #[allow(clippy::too_many_arguments)]
     fn apply_refinement<C: SchemaCacheLookup>(
-        raw_id: &SignalId,
         refinement_id: &SignalId,
         raw: &Self::Raw,
         parent: Self::Resolved,
@@ -537,51 +527,36 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
         let mut progress = false;
         let mut still_unresolved: Vec<(&SignalId, &Indexed<S::Raw>)> = Vec::new();
 
-        let mut unresolved_ids: HashSet<SignalId> = HashSet::with_capacity(unresolved.len() * 2);
-        for &(other_id, _) in &unresolved {
-            _ = unresolved_ids.insert(other_id.clone());
-            _ = unresolved_ids.insert(S::KIND.normalize_id(other_id));
-        }
+        let unresolved_ids: HashSet<&SignalId> = unresolved.iter().map(|&(id, _)| id).collect();
 
-        for &(raw_id, indexed) in &unresolved {
+        for &(refinement_id, indexed) in &unresolved {
             let raw = &indexed.item;
-            let refinement_id = S::KIND.normalize_id(raw_id);
             let schema_provenance = SchemaProvenance {
                 source: None,
                 path: indexed.provenance.path.clone(),
             };
             let is_ref_excluded = is_excluded(S::annotations(raw));
             let parent_ref = S::parent_ref(raw);
-            let stripped_parent_ref = S::KIND.normalize_id(parent_ref);
 
-            let parent = if let Some(base) =
-                S::find_local_base(base_index, parent_ref, &stripped_parent_ref)
-            {
+            let parent = if let Some(base) = S::find_local_base(base_index, parent_ref) {
                 ParentSnapshot {
                     excluded: S::is_resolved_excluded(base),
                     signal: base.clone(),
                 }
-            } else if let Some(prev) = resolved_map
-                .get(parent_ref)
-                .or_else(|| resolved_map.get(&stripped_parent_ref))
-            {
+            } else if let Some(prev) = resolved_map.get(parent_ref) {
                 ParentSnapshot {
                     excluded: S::is_resolved_excluded(prev),
                     signal: prev.clone(),
                 }
             } else {
-                let is_self = parent_ref == raw_id || stripped_parent_ref == refinement_id;
-                let is_parent_unresolved = !is_self
-                    && (unresolved_ids.contains(parent_ref)
-                        || unresolved_ids.contains(&stripped_parent_ref));
+                let is_parent_unresolved =
+                    parent_ref != refinement_id && unresolved_ids.contains(parent_ref);
                 if is_parent_unresolved {
-                    still_unresolved.push((raw_id, indexed));
+                    still_unresolved.push((refinement_id, indexed));
                     continue;
                 }
 
-                if let Some(err) =
-                    base_index.check_wrong_kind(parent_ref, &stripped_parent_ref, raw_id, S::KIND)
-                {
+                if let Some(err) = base_index.check_wrong_kind(parent_ref, refinement_id, S::KIND) {
                     fatal_errors.push(err);
                     continue;
                 }
@@ -589,14 +564,14 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
                 match deps.lookup_signal(
                     S::KIND,
                     parent_ref.as_ref(),
-                    raw_id.as_ref(),
+                    refinement_id.as_ref(),
                     Some(&indexed.provenance),
                     cache_lookup,
                 ) {
                     Ok(dep_signal) => {
                         let Some(dep_parent) = S::parent_from_dep(dep_signal, catalog)? else {
                             fatal_errors.push(Error::UnresolvedRefinementParent {
-                                refinement_id: raw_id.to_string(),
+                                refinement_id: refinement_id.to_string(),
                                 r#ref: parent_ref.to_string(),
                                 provenance: Some(Box::new(indexed.provenance.clone())),
                             });
@@ -615,15 +590,14 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
                 fatal_errors.push(Error::ExcludedFromDependencyResolution {
                     id: parent_ref.to_string(),
                     r#type: S::KIND.as_str().to_owned(),
-                    used_in: raw_id.to_string(),
+                    used_in: refinement_id.to_string(),
                     provenance: Some(Box::new(indexed.provenance.clone())),
                 });
                 continue;
             }
 
             match S::apply_refinement(
-                raw_id,
-                &refinement_id,
+                refinement_id,
                 raw,
                 parent.signal,
                 is_ref_excluded,
@@ -634,7 +608,7 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
                 warnings,
             ) {
                 Ok(resolved) => {
-                    _ = resolved_map.insert(refinement_id, resolved);
+                    _ = resolved_map.insert(refinement_id.clone(), resolved);
                     progress = true;
                 }
                 Err(errs) => {
@@ -644,9 +618,9 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
         }
 
         if !progress && !still_unresolved.is_empty() {
-            for (raw_id, indexed) in still_unresolved {
+            for (refinement_id, indexed) in still_unresolved {
                 fatal_errors.push(Error::UnresolvedRefinementParent {
-                    refinement_id: raw_id.to_string(),
+                    refinement_id: refinement_id.to_string(),
                     r#ref: S::parent_ref(&indexed.item).to_string(),
                     provenance: Some(Box::new(indexed.provenance.clone())),
                 });
@@ -684,9 +658,8 @@ impl RefinementKindSpec for MetricRefinementSpec {
     fn find_local_base<'a>(
         base_index: &BaseSignalIndex<'a>,
         parent_ref: &SignalId,
-        stripped_ref: &SignalId,
     ) -> Option<&'a Self::Resolved> {
-        BaseSignalIndex::lookup_index(&base_index.metrics, parent_ref, stripped_ref)
+        BaseSignalIndex::lookup_index(&base_index.metrics, parent_ref)
             .map(|i| &base_index.signals.metrics[i])
     }
 
@@ -730,7 +703,6 @@ impl RefinementKindSpec for MetricRefinementSpec {
     }
 
     fn apply_refinement<C: SchemaCacheLookup>(
-        _raw_id: &SignalId,
         refinement_id: &SignalId,
         m_ref: &Self::Raw,
         parent: Self::Resolved,
@@ -741,7 +713,6 @@ impl RefinementKindSpec for MetricRefinementSpec {
         catalog: &mut Catalog<'_, C>,
         warnings: &mut Vec<Error>,
     ) -> Result<Self::Resolved, Vec<Error>> {
-        let used_in = format!("metric.{refinement_id}");
         let empty_ident = HashSet::new();
         let attributes = resolve_refined_attributes(
             parent.attributes,
@@ -749,7 +720,6 @@ impl RefinementKindSpec for MetricRefinementSpec {
             &empty_ident,
             refinement_id,
             &m_ref.r#ref,
-            &used_in,
             is_ref_excluded,
             provenance,
             expanded_groups,
@@ -806,9 +776,8 @@ impl RefinementKindSpec for SpanRefinementSpec {
     fn find_local_base<'a>(
         base_index: &BaseSignalIndex<'a>,
         parent_ref: &SignalId,
-        stripped_ref: &SignalId,
     ) -> Option<&'a Self::Resolved> {
-        BaseSignalIndex::lookup_index(&base_index.spans, parent_ref, stripped_ref)
+        BaseSignalIndex::lookup_index(&base_index.spans, parent_ref)
             .map(|i| &base_index.signals.spans[i])
     }
 
@@ -870,7 +839,6 @@ impl RefinementKindSpec for SpanRefinementSpec {
     }
 
     fn apply_refinement<C: SchemaCacheLookup>(
-        raw_id: &SignalId,
         refinement_id: &SignalId,
         s_ref: &Self::Raw,
         parent: Self::Resolved,
@@ -881,7 +849,6 @@ impl RefinementKindSpec for SpanRefinementSpec {
         catalog: &mut Catalog<'_, C>,
         warnings: &mut Vec<Error>,
     ) -> Result<Self::Resolved, Vec<Error>> {
-        let used_in = format!("span.{refinement_id}");
         let empty_ident = HashSet::new();
         let attributes = resolve_refined_attributes(
             parent.attributes,
@@ -889,7 +856,6 @@ impl RefinementKindSpec for SpanRefinementSpec {
             &empty_ident,
             refinement_id,
             &s_ref.r#ref,
-            &used_in,
             is_ref_excluded,
             provenance,
             expanded_groups,
@@ -904,7 +870,7 @@ impl RefinementKindSpec for SpanRefinementSpec {
             for attr_key in &template.attributes {
                 if !span_attr_keys.contains(attr_key.as_str()) {
                     return Err(vec![Error::SpanNameAttributeNotOnSpan {
-                        span_id: raw_id.to_string(),
+                        span_id: refinement_id.to_string(),
                         attribute_key: attr_key.clone(),
                         provenance: Some(Box::new(provenance.clone())),
                     }]);
@@ -964,9 +930,8 @@ impl RefinementKindSpec for EventRefinementSpec {
     fn find_local_base<'a>(
         base_index: &BaseSignalIndex<'a>,
         parent_ref: &SignalId,
-        stripped_ref: &SignalId,
     ) -> Option<&'a Self::Resolved> {
-        BaseSignalIndex::lookup_index(&base_index.events, parent_ref, stripped_ref)
+        BaseSignalIndex::lookup_index(&base_index.events, parent_ref)
             .map(|i| &base_index.signals.events[i])
     }
 
@@ -1006,7 +971,6 @@ impl RefinementKindSpec for EventRefinementSpec {
     }
 
     fn apply_refinement<C: SchemaCacheLookup>(
-        _raw_id: &SignalId,
         refinement_id: &SignalId,
         e_ref: &Self::Raw,
         parent: Self::Resolved,
@@ -1017,7 +981,6 @@ impl RefinementKindSpec for EventRefinementSpec {
         catalog: &mut Catalog<'_, C>,
         warnings: &mut Vec<Error>,
     ) -> Result<Self::Resolved, Vec<Error>> {
-        let used_in = format!("event.{refinement_id}");
         let empty_ident = HashSet::new();
         let attributes = resolve_refined_attributes(
             parent.attributes,
@@ -1025,7 +988,6 @@ impl RefinementKindSpec for EventRefinementSpec {
             &empty_ident,
             refinement_id,
             &e_ref.r#ref,
-            &used_in,
             is_ref_excluded,
             provenance,
             expanded_groups,
@@ -1080,9 +1042,8 @@ impl RefinementKindSpec for EntityRefinementSpec {
     fn find_local_base<'a>(
         base_index: &BaseSignalIndex<'a>,
         parent_ref: &SignalId,
-        stripped_ref: &SignalId,
     ) -> Option<&'a Self::Resolved> {
-        BaseSignalIndex::lookup_index(&base_index.entities, parent_ref, stripped_ref)
+        BaseSignalIndex::lookup_index(&base_index.entities, parent_ref)
             .map(|i| &base_index.signals.entities[i])
     }
 
@@ -1127,7 +1088,6 @@ impl RefinementKindSpec for EntityRefinementSpec {
     }
 
     fn apply_refinement<C: SchemaCacheLookup>(
-        _raw_id: &SignalId,
         refinement_id: &SignalId,
         en_ref: &Self::Raw,
         parent: Self::Resolved,
@@ -1173,15 +1133,12 @@ impl RefinementKindSpec for EntityRefinementSpec {
         for attr in &identity_attrs {
             catalog.register_attribute(attr.clone());
         }
-
-        let used_in = format!("entity.{refinement_id}");
         let description = resolve_refined_attributes(
             parent.description,
             &en_ref.description,
             &parent_ident_keys,
             refinement_id,
             &en_ref.r#ref,
-            &used_in,
             is_ref_excluded,
             provenance,
             expanded_groups,

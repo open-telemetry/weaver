@@ -3,7 +3,7 @@
     "FailToResolveDefinition": {
       "MissingRequirementLevelWarning": {
         "path_or_url": "data/signal-name-preservation/v2/registry/registry.yaml",
-        "group_id": "metric.metric.test"
+        "group_id": "metric.test"
       }
     }
   },
@@ -11,7 +11,7 @@
     "FailToResolveDefinition": {
       "MissingRequirementLevelWarning": {
         "path_or_url": "data/signal-name-preservation/v2/registry/registry.yaml",
-        "group_id": "span.span.test"
+        "group_id": "span.test"
       }
     }
   },
@@ -19,7 +19,7 @@
     "FailToResolveDefinition": {
       "MissingRequirementLevelWarning": {
         "path_or_url": "data/signal-name-preservation/v2/registry/registry.yaml",
-        "group_id": "event.event.test"
+        "group_id": "event.test"
       }
     }
   },
@@ -27,7 +27,7 @@
     "FailToResolveDefinition": {
       "MissingRequirementLevelWarning": {
         "path_or_url": "data/signal-name-preservation/v2/registry/registry.yaml",
-        "group_id": "entity.entity.test"
+        "group_id": "entity.test"
       }
     }
   }

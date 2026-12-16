@@ -509,7 +509,7 @@ impl ForgeResolvedRegistry {
                     });
                     if attr.is_none() {
                         errors.push(Error::AttributeNotFound {
-                            group_id: format!("metric.{}", metric.name),
+                            group_id: metric.name.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -548,7 +548,7 @@ impl ForgeResolvedRegistry {
                     });
                     if attr.is_none() {
                         errors.push(Error::AttributeNotFound {
-                            group_id: format!("metric.{}", metric.metric.name),
+                            group_id: metric.id.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -590,7 +590,7 @@ impl ForgeResolvedRegistry {
                     });
                     if attr.is_none() {
                         errors.push(Error::AttributeNotFound {
-                            group_id: format!("span.{}", span.r#type),
+                            group_id: span.r#type.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -629,7 +629,7 @@ impl ForgeResolvedRegistry {
                     });
                     if attr.is_none() {
                         errors.push(Error::AttributeNotFound {
-                            group_id: format!("span.{}", span.id),
+                            group_id: span.id.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -670,7 +670,7 @@ impl ForgeResolvedRegistry {
                     });
                     if attr.is_none() {
                         errors.push(Error::AttributeNotFound {
-                            group_id: format!("event.{}", event.name),
+                            group_id: event.name.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -707,7 +707,7 @@ impl ForgeResolvedRegistry {
                     });
                     if attr.is_none() {
                         errors.push(Error::AttributeNotFound {
-                            group_id: format!("event.{}", event.id),
+                            group_id: event.id.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -781,7 +781,7 @@ impl ForgeResolvedRegistry {
 
         let mut entities = Vec::new();
         for e in schema.registry.entities {
-            let group_id = format!("entity.{}", e.r#type);
+            let group_id = e.r#type.to_string();
             let identity = convert_identity_attrs(&e.identity, &group_id, &mut errors);
             let description = convert_entity_attrs(&e.description, &group_id, &mut errors);
             entities.push(Entity {
@@ -797,7 +797,7 @@ impl ForgeResolvedRegistry {
 
         let mut entity_refinements = Vec::new();
         for e in schema.refinements.entities {
-            let group_id = format!("entity.{}", e.id);
+            let group_id = e.id.to_string();
             let identity = convert_identity_attrs(&e.entity.identity, &group_id, &mut errors);
             let description = convert_entity_attrs(&e.entity.description, &group_id, &mut errors);
             entity_refinements.push(EntityRefinement {
@@ -832,7 +832,7 @@ impl ForgeResolvedRegistry {
                     });
                     if attr.is_none() {
                         errors.push(Error::AttributeNotFound {
-                            group_id: format!("attribute_group.{}", ag.id),
+                            group_id: ag.id.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -1961,17 +1961,17 @@ pub(crate) mod tests {
             assert_eq!(errors.len(), 11);
 
             let mut expected_errors = vec![
-                ("span.my-span", 10),
-                ("metric.my-metric", 11),
-                ("event.my-event", 12),
-                ("entity.my-entity", 13),
-                ("entity.my-entity", 14),
-                ("attribute_group.my-group", 15),
-                ("span.refined-span", 16),
-                ("metric.my-metric", 17),
-                ("event.refined-event", 18),
-                ("entity.refined-entity", 19),
-                ("entity.refined-entity", 20),
+                ("my-span", 10),
+                ("my-metric", 11),
+                ("my-event", 12),
+                ("my-entity", 13),
+                ("my-entity", 14),
+                ("my-group", 15),
+                ("refined-span", 16),
+                ("refined-metric", 17),
+                ("refined-event", 18),
+                ("refined-entity", 19),
+                ("refined-entity", 20),
             ];
 
             for err in &errors {
