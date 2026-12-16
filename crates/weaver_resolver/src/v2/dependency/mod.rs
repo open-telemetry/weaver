@@ -566,6 +566,7 @@ mod tests {
         use weaver_semconv::v2::metric::InstrumentSpec;
 
         let metric = Metric {
+            requirement_level: None,
             name: SignalId::from("test.metric"),
             instrument: InstrumentSpec::Counter,
             unit: "1".to_owned(),
@@ -714,6 +715,7 @@ mod tests {
         use weaver_semconv::v2::metric::InstrumentSpec;
 
         let metric = Metric {
+            requirement_level: None,
             name: SignalId::from("shared.metric"),
             instrument: InstrumentSpec::Counter,
             unit: "1".to_owned(),
@@ -799,6 +801,7 @@ mod tests {
         use weaver_semconv::v2::metric::InstrumentSpec;
 
         let metric = Metric {
+            requirement_level: None,
             name: SignalId::from("upgraded.metric"),
             instrument: InstrumentSpec::Counter,
             unit: "1".to_owned(),

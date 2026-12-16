@@ -1960,6 +1960,7 @@ attributes:
     #[test]
     fn test_span_translation() {
         let span = Span {
+            requirement_level: None,
             r#type: SignalId::from("http.client"),
             kind: V2SpanKindSpec::Client,
             name: SpanName {
@@ -2064,6 +2065,7 @@ attributes:
     #[test]
     fn test_event_translation() {
         let event = Event {
+            requirement_level: None,
             name: SignalId::from("exception"),
             common: CommonFields {
                 brief: "An exception occurred".to_owned(),
@@ -2300,6 +2302,7 @@ stability: stable
                 },
             }],
             metrics: vec![Metric {
+                requirement_level: None,
                 name: SignalId::from("http.server.duration"),
                 instrument: V2InstrumentSpec::Histogram,
                 unit: "ms".to_owned(),

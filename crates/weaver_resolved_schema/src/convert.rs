@@ -492,6 +492,7 @@ pub fn convert_v1_to_v2(
             continue;
         }
         let entity = V2Entity {
+            requirement_level: None,
             r#type: entity_type,
             identity: id_attrs,
             description: desc_attrs,
@@ -574,6 +575,7 @@ pub fn convert_v1_to_v2(
                     let links =
                         convert_span_links(g, &span_types, validate_targets, &c, &v2_catalog)?;
                     let span = V2Span {
+                        requirement_level: None,
                         r#type: fix_span_group_id(&g.id),
                         kind: span_kind,
                         name: span_name,
@@ -606,6 +608,7 @@ pub fn convert_v1_to_v2(
                     span_refinements.push(V2SpanRefinement {
                         id: fix_span_group_id(&g.id),
                         span: V2Span {
+                            requirement_level: None,
                             r#type: span_type,
                             kind: span_kind,
                             name: span_name,
@@ -637,6 +640,7 @@ pub fn convert_v1_to_v2(
                 }
                 if let Some(name) = g.name.clone() {
                     let event = V2Event {
+                        requirement_level: None,
                         name: name.into(),
                         attributes: event_attributes,
                         entity_associations: convert_entity_associations(
@@ -700,6 +704,7 @@ pub fn convert_v1_to_v2(
                             field: "unit",
                         })?;
                 let metric = V2Metric {
+                    requirement_level: None,
                     name: metric_name.into(),
                     instrument,
                     unit,

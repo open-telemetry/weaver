@@ -5,6 +5,7 @@ use crate::v2::{
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use weaver_semconv::v2::Ignored;
 use weaver_semconv::v2::{
     attribute::RequirementLevel, metric::InstrumentSpec, signal_id::SignalId, CommonFields,
 };
@@ -38,6 +39,12 @@ pub struct Metric {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub entity_associations: Vec<EntityAssociation>,
 
+    /// Ignored, so schemas published before signal-level `requirement_level` was removed
+    /// still load.
+    #[serde(default, skip_serializing)]
+    #[schemars(skip)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
+    pub requirement_level: Option<Ignored>,
     /// Common fields (like brief, note, annotations).
     #[serde(flatten)]
     pub common: CommonFields,
@@ -104,6 +111,7 @@ mod tests {
     #[test]
     fn test_metric_signal() {
         let metric = Metric {
+            requirement_level: None,
             name: SignalId::from("http.server.duration"),
             instrument: InstrumentSpec::Histogram,
             unit: "ms".to_owned(),

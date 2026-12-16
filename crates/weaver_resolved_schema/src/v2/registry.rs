@@ -315,6 +315,7 @@ mod test {
                 provenance: Default::default(),
             }],
             spans: vec![Span {
+                requirement_level: None,
                 r#type: "test.span".to_owned().into(),
                 kind: SpanKindSpec::Client,
                 name: SpanName {
@@ -336,6 +337,7 @@ mod test {
                 provenance: Default::default(),
             }],
             metrics: vec![Metric {
+                requirement_level: None,
                 name: "test.metric".to_owned().into(),
                 instrument: InstrumentSpec::Counter,
                 unit: "{tests}".to_owned(),
@@ -353,6 +355,7 @@ mod test {
                 provenance: Default::default(),
             }],
             events: vec![Event {
+                requirement_level: None,
                 name: "test.event".to_owned().into(),
                 attributes: vec![],
                 entity_associations: vec![],
@@ -368,6 +371,7 @@ mod test {
                 provenance: Default::default(),
             }],
             entities: vec![Entity {
+                requirement_level: None,
                 r#type: "test.entity".to_owned().into(),
                 identity: vec![AttributeRef(0)],
                 description: vec![],

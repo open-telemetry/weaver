@@ -632,10 +632,11 @@ fn load_resolved_repository(
     direct_dependencies: Vec<SchemaUrl>,
     max_yaml_file_size: Option<u64>,
 ) -> WResult<LoadedSemconvRegistry, Error> {
-    let (schema, warnings): (V2Schema, _) = match from_vdir(path, vdir_loader, max_yaml_file_size) {
+    let schema: V2Schema = match from_vdir(path, vdir_loader, max_yaml_file_size) {
         Ok(resolved) => resolved,
         Err(err) => return WResult::FatalErr(err),
     };
+    let warnings = removed_requirement_level_warnings(&schema, &path.to_string());
 
     let catalog_len = schema.attribute_catalog.len();
     let deps_len = schema.dependencies.len();
@@ -885,13 +886,76 @@ fn load_resolved_repository(
     }
 }
 
+/// Warns about signals of a published schema that still set the removed signal-level
+/// `requirement_level`.
+fn removed_requirement_level_warnings(schema: &V2Schema, path_or_url: &str) -> Vec<Error> {
+    let registry = &schema.registry;
+    let refinements = &schema.refinements;
+    let signals = registry
+        .metrics
+        .iter()
+        .map(|m| (m.requirement_level, format!("metric.{}", m.name)))
+        .chain(
+            registry
+                .spans
+                .iter()
+                .map(|s| (s.requirement_level, format!("span.{}", s.r#type))),
+        )
+        .chain(
+            registry
+                .events
+                .iter()
+                .map(|e| (e.requirement_level, format!("event.{}", e.name))),
+        )
+        .chain(
+            registry
+                .entities
+                .iter()
+                .map(|e| (e.requirement_level, format!("entity.{}", e.r#type))),
+        )
+        .chain(
+            refinements
+                .metrics
+                .iter()
+                .map(|r| (r.metric.requirement_level, format!("metric.{}", r.id))),
+        )
+        .chain(
+            refinements
+                .spans
+                .iter()
+                .map(|r| (r.span.requirement_level, format!("span.{}", r.id))),
+        )
+        .chain(
+            refinements
+                .events
+                .iter()
+                .map(|r| (r.event.requirement_level, format!("event.{}", r.id))),
+        )
+        .chain(
+            refinements
+                .entities
+                .iter()
+                .map(|r| (r.entity.requirement_level, format!("entity.{}", r.id))),
+        );
+    signals
+        .filter(|(level, _)| level.is_some())
+        .map(|(_, group_id)| {
+            Error::FailToResolveDefinition(
+                weaver_semconv::Error::RemovedSignalRequirementLevelWarning {
+                    path_or_url: path_or_url.to_owned(),
+                    group_id,
+                },
+            )
+        })
+        .collect()
+}
+
 /// Deserializes a value from a file in the given virtual directory path, enforcing `max_yaml_file_size`.
-/// Also returns non-fatal warnings found while reading it.
 fn from_vdir<T: DeserializeOwned>(
     f: &VirtualDirectoryPath,
     vdir_loader: &VirtualDirectoryLoader,
     max_yaml_file_size: Option<u64>,
-) -> Result<(T, Vec<Error>), Error> {
+) -> Result<T, Error> {
     let path = vdir_loader.open(f).map_err(|e| Error::InvalidUrl {
         url: f.to_string(),
         error: format!("Invalid weaver path reference: {e}"),
@@ -918,45 +982,9 @@ fn from_vdir<T: DeserializeOwned>(
             ));
         }
     };
-    let conversion_error = |e: &dyn Display| Error::ConversionError {
+    serde_saphyr::from_str(&raw_yaml).map_err(|e| Error::ConversionError {
         message: format!("Unable to read resolved schema: {e}"),
-    };
-    match serde_saphyr::from_str(&raw_yaml) {
-        Ok(value) => Ok((value, vec![])),
-        Err(e) => {
-            // Schemas published before signal-level `requirement_level` was removed still carry it.
-            let roots = ["registry", "refinements"];
-            let Some(blanked) =
-                weaver_semconv::semconv::blank_signal_requirement_level(&raw_yaml, &roots)
-            else {
-                return Err(conversion_error(&e));
-            };
-            let mut value: serde_json::Value =
-                serde_saphyr::from_str(&raw_yaml).map_err(|_| conversion_error(&e))?;
-            let mut stripped = vec![];
-            for root in roots {
-                if let Some(section) = value.get_mut(root) {
-                    stripped.extend(weaver_semconv::semconv::strip_signal_requirement_level(
-                        section,
-                    ));
-                }
-            }
-            let warnings = stripped
-                .into_iter()
-                .map(|group_id| {
-                    Error::FailToResolveDefinition(
-                        weaver_semconv::Error::RemovedSignalRequirementLevelWarning {
-                            path_or_url: f.to_string(),
-                            group_id,
-                        },
-                    )
-                })
-                .collect();
-            serde_saphyr::from_str(&blanked)
-                .map(|value| (value, warnings))
-                .map_err(|e| conversion_error(&e))
-        }
-    }
+    })
 }
 
 /// Loads raw semantic convention specification files in parallel from `registry_repo`.

@@ -278,6 +278,7 @@ pub(crate) fn example_v2_schema() -> V2Schema {
                 provenance: Default::default(),
             }],
             metrics: vec![Metric {
+                requirement_level: None,
                 name: "metric.a".to_owned().into(),
                 instrument: V2InstrumentSpec::Counter,
                 unit: "1".to_owned(),
@@ -289,6 +290,7 @@ pub(crate) fn example_v2_schema() -> V2Schema {
                 provenance: Default::default(),
             }],
             events: vec![Event {
+                requirement_level: None,
                 name: "event.b".to_owned().into(),
                 attributes: vec![],
                 entity_associations: vec![],
@@ -296,6 +298,7 @@ pub(crate) fn example_v2_schema() -> V2Schema {
                 provenance: Default::default(),
             }],
             spans: vec![Span {
+                requirement_level: None,
                 r#type: "span.d".to_owned().into(),
                 kind: V2SpanKindSpec::Client,
                 name: V2SpanName {
@@ -321,6 +324,7 @@ pub(crate) fn example_v2_schema() -> V2Schema {
                 provenance: Default::default(),
             }],
             entities: vec![Entity {
+                requirement_level: None,
                 r#type: "entity.c".to_owned().into(),
                 // An identity and a description attribute, so importing
                 // the entity has to tag each one with its role.

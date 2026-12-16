@@ -519,6 +519,7 @@ mod tests {
                     provenance: Default::default(),
                 }],
                 spans: vec![Span {
+                    requirement_level: None,
                     r#type: "trace.test".to_owned().into(),
                     kind: SpanKindSpec::Client,
                     name: SpanName {
@@ -538,6 +539,7 @@ mod tests {
                     provenance: Default::default(),
                 }],
                 metrics: vec![Metric {
+                    requirement_level: None,
                     name: "test.metric".to_owned().into(),
                     instrument: InstrumentSpec::Counter,
                     unit: "{1}".to_owned(),
@@ -552,6 +554,7 @@ mod tests {
                     provenance: Default::default(),
                 }],
                 events: vec![Event {
+                    requirement_level: None,
                     name: "test.event".to_owned().into(),
                     attributes: vec![EventAttributeRef {
                         base: AttributeRef(0),
@@ -564,6 +567,7 @@ mod tests {
                     provenance: Default::default(),
                 }],
                 entities: vec![Entity {
+                    requirement_level: None,
                     r#type: "test.entity".to_owned().into(),
                     identity: vec![AttributeRef(0)],
                     description: vec![],
@@ -575,6 +579,7 @@ mod tests {
                 spans: vec![SpanRefinement {
                     id: "test".to_owned().into(),
                     span: Span {
+                        requirement_level: None,
                         r#type: "trace.test".to_owned().into(),
                         kind: SpanKindSpec::Client,
                         name: SpanName {
@@ -597,6 +602,7 @@ mod tests {
                 metrics: vec![MetricRefinement {
                     id: "test".to_owned().into(),
                     metric: Metric {
+                        requirement_level: None,
                         name: "test.metric".to_owned().into(),
                         instrument: InstrumentSpec::Counter,
                         unit: "{1}".to_owned(),
@@ -614,6 +620,7 @@ mod tests {
                 events: vec![EventRefinement {
                     id: "test".to_owned().into(),
                     event: Event {
+                        requirement_level: None,
                         name: "test.event".to_owned().into(),
                         attributes: vec![EventAttributeRef {
                             base: AttributeRef(0),
@@ -629,6 +636,7 @@ mod tests {
                 entities: vec![EntityRefinement {
                     id: "test".to_owned().into(),
                     entity: Entity {
+                        requirement_level: None,
                         r#type: "test.entity".to_owned().into(),
                         identity: vec![AttributeRef(0)],
                         description: vec![],

@@ -37,6 +37,16 @@ pub mod signal_id;
 pub mod span;
 pub mod stability;
 
+/// A field that is no longer supported: any value is accepted and dropped.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct Ignored;
+
+impl<'de> Deserialize<'de> for Ignored {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        de::IgnoredAny::deserialize(deserializer).map(|_| Ignored)
+    }
+}
+
 /// Common fields we want on all major components of semantic conventions.
 #[derive(
     Serialize, Deserialize, Debug, Clone, JsonSchema, PartialEq, Hash, Eq, PartialOrd, Ord, Default,
@@ -269,21 +279,6 @@ impl SemConvSpecV2 {
                 }),
             );
         }
-        // Signal-level `requirement_level` was removed but is still accepted and ignored.
-        for def in ["Metric", "Span", "Event", "Entity"] {
-            if let Some(props) = schema
-                .pointer_mut(&format!("/$defs/{def}/properties"))
-                .and_then(|p| p.as_object_mut())
-            {
-                let _ = props.insert(
-                    "requirement_level".to_owned(),
-                    json!({
-                        "description": "Deprecated: ignored.",
-                        "deprecated": true
-                    }),
-                );
-            }
-        }
         serde_json::from_value(schema).expect("Failed to deserialize modified schema")
     }
 
@@ -294,7 +289,28 @@ impl SemConvSpecV2 {
         let mut errors: Vec<Error> = vec![];
         let mut fatal_errors: Vec<Error> = vec![];
 
+        let mut check_requirement_level = |set: bool, group_id: String| {
+            if set {
+                errors.push(Error::RemovedSignalRequirementLevelWarning {
+                    path_or_url: provenance.to_owned(),
+                    group_id,
+                });
+            }
+        };
+        for m in &self.metrics {
+            check_requirement_level(m.requirement_level.is_some(), format!("metric.{}", m.name));
+        }
+        for e in &self.events {
+            check_requirement_level(e.requirement_level.is_some(), format!("event.{}", e.name));
+        }
+        for e in &self.entities {
+            check_requirement_level(
+                e.requirement_level.is_some(),
+                format!("entity.{}", e.r#type),
+            );
+        }
         for s in &self.spans {
+            check_requirement_level(s.requirement_level.is_some(), format!("span.{}", s.r#type));
             if s.name.templates.is_empty() && s.name.note.is_none() {
                 fatal_errors.push(Error::InvalidGroup {
                     path_or_url: provenance.to_owned(),
@@ -656,6 +672,7 @@ mod tests {
                 },
             }],
             entities: vec![Entity {
+                requirement_level: None,
                 r#type: "service.instance".into(),
                 identity: vec![],
                 description: vec![],
@@ -668,6 +685,7 @@ mod tests {
                 },
             }],
             events: vec![Event {
+                requirement_level: None,
                 name: "user.login".into(),
                 attributes: vec![],
                 entity_associations: vec![],
@@ -680,6 +698,7 @@ mod tests {
                 },
             }],
             metrics: vec![Metric {
+                requirement_level: None,
                 name: "http.server.request.duration".into(),
                 instrument: metric::InstrumentSpec::Histogram,
                 unit: "ms".to_owned(),
@@ -694,6 +713,7 @@ mod tests {
                 },
             }],
             spans: vec![Span {
+                requirement_level: None,
                 r#type: "http.server".into(),
                 kind: span::SpanKindSpec::Server,
                 name: span::SpanName {
@@ -855,6 +875,7 @@ mod tests {
         let spec = SemConvSpecV2 {
             attributes: vec![],
             entities: vec![Entity {
+                requirement_level: None,
                 r#type: SignalId::from("k8s.pod"),
                 identity: vec![IdentityAttributeRef {
                     r#ref: "k8s.pod.uid".to_owned(),
@@ -935,6 +956,7 @@ mod tests {
         let spec = SemConvSpecV2 {
             attributes: vec![],
             entities: vec![Entity {
+                requirement_level: None,
                 r#type: SignalId::from("invalid.entity"),
                 identity: vec![], // Missing identity -> fatal error
                 description: vec![],
@@ -966,6 +988,7 @@ mod tests {
         let spec = SemConvSpecV2 {
             attributes: vec![],
             entities: vec![Entity {
+                requirement_level: None,
                 r#type: SignalId::from("overlap.entity"),
                 identity: vec![IdentityAttributeRef {
                     r#ref: "shared.attr".to_owned(),
@@ -1016,6 +1039,7 @@ mod tests {
             events: vec![],
             metrics: vec![],
             spans: vec![Span {
+                requirement_level: None,
                 r#type: "test.span".into(),
                 kind: SpanKindSpec::Internal,
                 name: SpanName {
@@ -1081,6 +1105,7 @@ mod tests {
 
         let spec_metric = SemConvSpecV2 {
             metrics: vec![Metric {
+                requirement_level: None,
                 name: "test.metric".into(),
                 instrument: metric::InstrumentSpec::Counter,
                 unit: "1".into(),

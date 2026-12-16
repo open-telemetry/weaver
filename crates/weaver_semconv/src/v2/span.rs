@@ -2,6 +2,7 @@
 
 //! The new way we want to define spans going forward.
 
+use crate::v2::Ignored;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::{Display, Formatter};
@@ -508,6 +509,10 @@ pub struct Span {
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<SpanLink>,
+    /// Deprecated: ignored. Signal-level `requirement_level` is no longer supported.
+    #[serde(default, skip_serializing)]
+    #[schemars(with = "Option<String>", extend("deprecated" = true))]
+    pub requirement_level: Option<Ignored>,
     /// Common fields (like brief, note, annotations).
     #[serde(flatten)]
     pub common: CommonFields,

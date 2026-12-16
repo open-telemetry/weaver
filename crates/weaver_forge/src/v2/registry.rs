@@ -1015,6 +1015,7 @@ pub(crate) mod tests {
             registry: v2::registry::Registry {
                 attributes: vec![AttributeRef(0), AttributeRef(1)],
                 spans: vec![span::Span {
+                    requirement_level: None,
                     links: vec![],
                     r#type: SignalId::from("my-span".to_owned()),
                     kind: SpanKindSpec::Internal,
@@ -1039,6 +1040,7 @@ pub(crate) mod tests {
                     },
                 }],
                 metrics: vec![metric::Metric {
+                    requirement_level: None,
                     name: SignalId::from("my-metric".to_owned()),
                     instrument: InstrumentSpec::Counter,
                     unit: "1".to_owned(),
@@ -1055,6 +1057,7 @@ pub(crate) mod tests {
                     provenance: Default::default(),
                 }],
                 events: vec![event::Event {
+                    requirement_level: None,
                     name: SignalId::from("my-event".to_owned()),
                     attributes: vec![event::EventAttributeRef {
                         base: AttributeRef(0),
@@ -1069,6 +1072,7 @@ pub(crate) mod tests {
                     provenance: Default::default(),
                 }],
                 entities: vec![entity::Entity {
+                    requirement_level: None,
                     r#type: SignalId::from("my-entity".to_owned()),
                     identity: vec![AttributeRef(0)],
                     description: vec![EntityAttributeRef {
@@ -1096,6 +1100,7 @@ pub(crate) mod tests {
                 spans: vec![span::SpanRefinement {
                     id: SignalId::from("my-refined-span".to_owned()),
                     span: span::Span {
+                        requirement_level: None,
                         r#type: SignalId::from("my-span".to_owned()),
                         kind: SpanKindSpec::Client,
                         name: SpanName {
@@ -1118,6 +1123,7 @@ pub(crate) mod tests {
                 metrics: vec![metric::MetricRefinement {
                     id: SignalId::from("my-refined-metric".to_owned()),
                     metric: metric::Metric {
+                        requirement_level: None,
                         name: SignalId::from("my-metric".to_owned()),
                         instrument: InstrumentSpec::Histogram,
                         unit: "ms".to_owned(),
@@ -1135,6 +1141,7 @@ pub(crate) mod tests {
                 events: vec![event::EventRefinement {
                     id: SignalId::from("my-refined-event".to_owned()),
                     event: event::Event {
+                        requirement_level: None,
                         name: SignalId::from("my-event".to_owned()),
                         attributes: vec![event::EventAttributeRef {
                             base: AttributeRef(0),
@@ -1150,6 +1157,7 @@ pub(crate) mod tests {
                 entities: vec![entity::EntityRefinement {
                     id: SignalId::from("my-refined-entity".to_owned()),
                     entity: entity::Entity {
+                        requirement_level: None,
                         r#type: SignalId::from("my-entity".to_owned()),
                         identity: vec![AttributeRef(0)],
                         description: vec![EntityAttributeRef {
@@ -1378,6 +1386,7 @@ pub(crate) mod tests {
                 attributes: vec![AttributeRef(0), AttributeRef(1), AttributeRef(2)],
                 spans: vec![
                     span::Span {
+                        requirement_level: None,
                         links: vec![],
                         r#type: SignalId::from("z-span".to_owned()),
                         kind: SpanKindSpec::Internal,
@@ -1391,6 +1400,7 @@ pub(crate) mod tests {
                         provenance: Default::default(),
                     },
                     span::Span {
+                        requirement_level: None,
                         links: vec![],
                         r#type: SignalId::from("a-span".to_owned()),
                         kind: SpanKindSpec::Internal,
@@ -1406,6 +1416,7 @@ pub(crate) mod tests {
                 ],
                 metrics: vec![
                     metric::Metric {
+                        requirement_level: None,
                         name: SignalId::from("z-metric".to_owned()),
                         instrument: InstrumentSpec::Counter,
                         unit: "1".to_owned(),
@@ -1415,6 +1426,7 @@ pub(crate) mod tests {
                         provenance: Default::default(),
                     },
                     metric::Metric {
+                        requirement_level: None,
                         name: SignalId::from("a-metric".to_owned()),
                         instrument: InstrumentSpec::Counter,
                         unit: "1".to_owned(),
@@ -1426,6 +1438,7 @@ pub(crate) mod tests {
                 ],
                 events: vec![
                     event::Event {
+                        requirement_level: None,
                         name: SignalId::from("z-event".to_owned()),
                         attributes: vec![],
                         entity_associations: vec![],
@@ -1433,6 +1446,7 @@ pub(crate) mod tests {
                         provenance: Default::default(),
                     },
                     event::Event {
+                        requirement_level: None,
                         name: SignalId::from("a-event".to_owned()),
                         attributes: vec![],
                         entity_associations: vec![],
@@ -1442,6 +1456,7 @@ pub(crate) mod tests {
                 ],
                 entities: vec![
                     entity::Entity {
+                        requirement_level: None,
                         r#type: SignalId::from("z-entity".to_owned()),
                         identity: vec![],
                         description: vec![],
@@ -1449,6 +1464,7 @@ pub(crate) mod tests {
                         provenance: Default::default(),
                     },
                     entity::Entity {
+                        requirement_level: None,
                         r#type: SignalId::from("a-entity".to_owned()),
                         identity: vec![],
                         description: vec![],
@@ -1463,6 +1479,7 @@ pub(crate) mod tests {
                     span::SpanRefinement {
                         id: SignalId::from("z-span-ref".to_owned()),
                         span: span::Span {
+                            requirement_level: None,
                             links: vec![],
                             r#type: SignalId::from("z-span".to_owned()),
                             kind: SpanKindSpec::Internal,
@@ -1479,6 +1496,7 @@ pub(crate) mod tests {
                     span::SpanRefinement {
                         id: SignalId::from("a-span-ref".to_owned()),
                         span: span::Span {
+                            requirement_level: None,
                             links: vec![],
                             r#type: SignalId::from("a-span".to_owned()),
                             kind: SpanKindSpec::Internal,
@@ -1497,6 +1515,7 @@ pub(crate) mod tests {
                     metric::MetricRefinement {
                         id: SignalId::from("z-metric-ref".to_owned()),
                         metric: metric::Metric {
+                            requirement_level: None,
                             name: SignalId::from("z-metric".to_owned()),
                             instrument: InstrumentSpec::Counter,
                             unit: "1".to_owned(),
@@ -1509,6 +1528,7 @@ pub(crate) mod tests {
                     metric::MetricRefinement {
                         id: SignalId::from("a-metric-ref".to_owned()),
                         metric: metric::Metric {
+                            requirement_level: None,
                             name: SignalId::from("a-metric".to_owned()),
                             instrument: InstrumentSpec::Counter,
                             unit: "1".to_owned(),
@@ -1523,6 +1543,7 @@ pub(crate) mod tests {
                     event::EventRefinement {
                         id: SignalId::from("z-event-ref".to_owned()),
                         event: event::Event {
+                            requirement_level: None,
                             name: SignalId::from("z-event".to_owned()),
                             attributes: vec![],
                             entity_associations: vec![],
@@ -1533,6 +1554,7 @@ pub(crate) mod tests {
                     event::EventRefinement {
                         id: SignalId::from("a-event-ref".to_owned()),
                         event: event::Event {
+                            requirement_level: None,
                             name: SignalId::from("a-event".to_owned()),
                             attributes: vec![],
                             entity_associations: vec![],
@@ -1545,6 +1567,7 @@ pub(crate) mod tests {
                     entity::EntityRefinement {
                         id: SignalId::from("z-entity-ref".to_owned()),
                         entity: entity::Entity {
+                            requirement_level: None,
                             r#type: SignalId::from("z-entity".to_owned()),
                             identity: vec![],
                             description: vec![],
@@ -1555,6 +1578,7 @@ pub(crate) mod tests {
                     entity::EntityRefinement {
                         id: SignalId::from("a-entity-ref".to_owned()),
                         entity: entity::Entity {
+                            requirement_level: None,
                             r#type: SignalId::from("a-entity".to_owned()),
                             identity: vec![],
                             description: vec![],
@@ -1766,6 +1790,7 @@ pub(crate) mod tests {
             registry: v2::registry::Registry {
                 attributes: vec![],
                 spans: vec![span::Span {
+                    requirement_level: None,
                     links: vec![],
                     r#type: SignalId::from("my-span".to_owned()),
                     kind: SpanKindSpec::Internal,
@@ -1785,6 +1810,7 @@ pub(crate) mod tests {
                     provenance: Default::default(),
                 }],
                 metrics: vec![metric::Metric {
+                    requirement_level: None,
                     name: SignalId::from("my-metric".to_owned()),
                     instrument: InstrumentSpec::Counter,
                     unit: "1".to_owned(),
@@ -1799,6 +1825,7 @@ pub(crate) mod tests {
                     provenance: Default::default(),
                 }],
                 events: vec![event::Event {
+                    requirement_level: None,
                     name: SignalId::from("my-event".to_owned()),
                     attributes: vec![event::EventAttributeRef {
                         base: AttributeRef(12),
@@ -1811,6 +1838,7 @@ pub(crate) mod tests {
                     provenance: Default::default(),
                 }],
                 entities: vec![entity::Entity {
+                    requirement_level: None,
                     r#type: SignalId::from("my-entity".to_owned()),
                     identity: vec![AttributeRef(13)],
                     description: vec![EntityAttributeRef {
@@ -1838,6 +1866,7 @@ pub(crate) mod tests {
                 spans: vec![span::SpanRefinement {
                     id: SignalId::from("refined-span".to_owned()),
                     span: span::Span {
+                        requirement_level: None,
                         links: vec![],
                         r#type: SignalId::from("my-span".to_owned()),
                         kind: SpanKindSpec::Internal,
@@ -1860,6 +1889,7 @@ pub(crate) mod tests {
                 metrics: vec![metric::MetricRefinement {
                     id: SignalId::from("refined-metric".to_owned()),
                     metric: metric::Metric {
+                        requirement_level: None,
                         name: SignalId::from("my-metric".to_owned()),
                         instrument: InstrumentSpec::Counter,
                         unit: "1".to_owned(),
@@ -1877,6 +1907,7 @@ pub(crate) mod tests {
                 events: vec![event::EventRefinement {
                     id: SignalId::from("refined-event".to_owned()),
                     event: event::Event {
+                        requirement_level: None,
                         name: SignalId::from("my-event".to_owned()),
                         attributes: vec![event::EventAttributeRef {
                             base: AttributeRef(18),
@@ -1892,6 +1923,7 @@ pub(crate) mod tests {
                 entities: vec![entity::EntityRefinement {
                     id: SignalId::from("refined-entity".to_owned()),
                     entity: entity::Entity {
+                        requirement_level: None,
                         r#type: SignalId::from("my-entity".to_owned()),
                         identity: vec![AttributeRef(19)],
                         description: vec![EntityAttributeRef {
@@ -2322,6 +2354,7 @@ pub(crate) mod tests {
             registry: v2::registry::Registry {
                 attributes: vec![],
                 spans: vec![span::Span {
+                    requirement_level: None,
                     r#type: SignalId::from("dep-b-span".to_owned()),
                     kind: SpanKindSpec::Internal,
                     name: SpanName {
@@ -2818,6 +2851,7 @@ pub(crate) mod tests {
             .try_into()
             .expect("a valid schema url");
         let host = entity::Entity {
+            requirement_level: None,
             r#type: "host".to_owned().into(),
             identity: vec![],
             description: vec![],
@@ -2859,6 +2893,7 @@ pub(crate) mod tests {
             registry: v2::registry::Registry {
                 attributes: vec![],
                 spans: vec![span::Span {
+                    requirement_level: None,
                     links: vec![],
                     r#type: "my-span".to_owned().into(),
                     kind: SpanKindSpec::Internal,
@@ -3001,6 +3036,7 @@ pub(crate) mod tests {
         let c_url: SchemaUrl = "https://example.com/c/1.0.0".try_into().unwrap();
 
         let host_entity = entity::Entity {
+            requirement_level: None,
             r#type: "host".to_owned().into(),
             identity: vec![],
             description: vec![],
@@ -3043,6 +3079,7 @@ pub(crate) mod tests {
             registry: v2::registry::Registry {
                 attributes: vec![],
                 spans: vec![span::Span {
+                    requirement_level: None,
                     links: vec![],
                     r#type: "root-span".to_owned().into(),
                     kind: SpanKindSpec::Internal,
@@ -3188,6 +3225,7 @@ pub(crate) mod tests {
         let c_120 = url("https://example.com/c/1.2.0");
 
         let c_120_entity = entity::Entity {
+            requirement_level: None,
             r#type: "host".to_owned().into(),
             identity: vec![],
             description: vec![],

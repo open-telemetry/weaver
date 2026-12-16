@@ -488,8 +488,13 @@
           "type": "string"
         },
         "requirement_level": {
-          "description": "Deprecated: ignored.",
-          "deprecated": true
+          "description": "Deprecated: ignored. Signal-level `requirement_level` is no longer supported.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "deprecated": true,
+          "writeOnly": true
         },
         "stability": {
           "description": "Specifies the stability of the attribute or signal.",
@@ -749,8 +754,13 @@
           "type": "string"
         },
         "requirement_level": {
-          "description": "Deprecated: ignored.",
-          "deprecated": true
+          "description": "Deprecated: ignored. Signal-level `requirement_level` is no longer supported.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "deprecated": true,
+          "writeOnly": true
         },
         "stability": {
           "description": "Specifies the stability of the attribute or signal.",
@@ -1197,8 +1207,13 @@
           "type": "string"
         },
         "requirement_level": {
-          "description": "Deprecated: ignored.",
-          "deprecated": true
+          "description": "Deprecated: ignored. Signal-level `requirement_level` is no longer supported.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "deprecated": true,
+          "writeOnly": true
         },
         "stability": {
           "description": "Specifies the stability of the attribute or signal.",
@@ -1473,8 +1488,13 @@
           "type": "string"
         },
         "requirement_level": {
-          "description": "Deprecated: ignored.",
-          "deprecated": true
+          "description": "Deprecated: ignored. Signal-level `requirement_level` is no longer supported.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "deprecated": true,
+          "writeOnly": true
         },
         "stability": {
           "description": "Specifies the stability of the attribute or signal.",

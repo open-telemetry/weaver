@@ -2,6 +2,7 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use weaver_semconv::v2::Ignored;
 use weaver_semconv::v2::{attribute::RequirementLevel, signal_id::SignalId, CommonFields};
 
 use crate::v2::{attribute::AttributeRef, provenance::Provenance, Signal};
@@ -21,6 +22,12 @@ pub struct Entity {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub description: Vec<EntityAttributeRef>,
 
+    /// Ignored, so schemas published before signal-level `requirement_level` was removed
+    /// still load.
+    #[serde(default, skip_serializing)]
+    #[schemars(skip)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
+    pub requirement_level: Option<Ignored>,
     /// Common fields (like brief, note, annotations).
     #[serde(flatten)]
     pub common: CommonFields,

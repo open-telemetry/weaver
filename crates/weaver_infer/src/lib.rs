@@ -243,6 +243,7 @@ impl AccumulatedSamples {
                 });
 
                 Span {
+                    requirement_level: None,
                     r#type: SignalId::from(span.name.clone()),
                     kind: span.kind,
                     name: SpanName {
@@ -274,6 +275,7 @@ impl AccumulatedSamples {
                 });
 
                 Metric {
+                    requirement_level: None,
                     name: SignalId::from(metric.name.clone()),
                     instrument: metric.instrument,
                     unit: metric.unit.clone(),
@@ -312,6 +314,7 @@ impl AccumulatedSamples {
                 attribute_names.dedup();
 
                 Event {
+                    requirement_level: None,
                     name: SignalId::from(name),
                     attributes: attribute_names
                         .into_iter()
