@@ -353,8 +353,8 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
         if let Some(local_info) = self.local_entities.get(entity_name) {
             if local_info.excluded && !referencing_is_excluded {
                 return Err(Error::ReferencesExcludedDefinition {
-                    id: entity_name.to_owned(),
-                    r#type: "entity".to_owned(),
+                    r#ref: entity_name.to_owned(),
+                    ref_signal_type: "entity".to_owned(),
                     signal_type: referencing.signal_type.to_owned(),
                     signal_name: referencing.signal_name.to_owned(),
                     provenance: provenance.map(|p| Box::new(p.clone())),

@@ -114,7 +114,7 @@ impl<'a> BaseSignalIndex<'a> {
         &self,
         parent_ref: &SignalId,
         stripped_ref: &SignalId,
-        raw_id: &SignalId,
+        refinement_id: &SignalId,
         expected_kind: SignalKind,
     ) -> Option<Error> {
         for kind in [
@@ -139,7 +139,7 @@ impl<'a> BaseSignalIndex<'a> {
             if let Some(matched_id) = matched_id {
                 return Some(Error::InvalidRefinement {
                     signal_type: expected_kind.as_str().to_owned(),
-                    signal_name: raw_id.to_string(),
+                    signal_name: refinement_id.to_string(),
                     r#ref: matched_id.to_owned(),
                     ref_signal_type: kind.as_str().to_owned(),
                 });
@@ -508,7 +508,6 @@ trait RefinementKindSpec {
     /// Validates and merges `raw` onto `parent` to produce the resolved refinement.
     #[allow(clippy::too_many_arguments)]
     fn apply_refinement<C: SchemaCacheLookup>(
-        raw_id: &SignalId,
         refinement_id: &SignalId,
         raw: &Self::Raw,
         parent: Self::Resolved,
@@ -581,9 +580,12 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
                     continue;
                 }
 
-                if let Some(err) =
-                    base_index.check_wrong_kind(parent_ref, &stripped_parent_ref, raw_id, S::KIND)
-                {
+                if let Some(err) = base_index.check_wrong_kind(
+                    parent_ref,
+                    &stripped_parent_ref,
+                    &refinement_id,
+                    S::KIND,
+                ) {
                     fatal_errors.push(err);
                     continue;
                 }
@@ -591,7 +593,7 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
                 match deps.lookup_signal(
                     S::KIND,
                     parent_ref.as_ref(),
-                    raw_id.as_ref(),
+                    refinement_id.as_ref(),
                     Some(&indexed.provenance),
                     cache_lookup,
                 ) {
@@ -616,8 +618,8 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
 
             if parent.excluded && !is_ref_excluded {
                 fatal_errors.push(Error::ReferencesExcludedDefinition {
-                    id: parent_ref.to_string(),
-                    r#type: S::KIND.as_str().to_owned(),
+                    r#ref: parent_ref.to_string(),
+                    ref_signal_type: S::KIND.as_str().to_owned(),
                     signal_type: S::KIND.as_str().to_owned(),
                     signal_name: refinement_id.to_string(),
                     provenance: Some(Box::new(indexed.provenance.clone())),
@@ -626,7 +628,6 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
             }
 
             match S::apply_refinement(
-                raw_id,
                 &refinement_id,
                 raw,
                 parent.signal,
@@ -649,9 +650,10 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
 
         if !progress && !still_unresolved.is_empty() {
             for (raw_id, indexed) in still_unresolved {
+                let refinement_id = S::KIND.normalize_id(raw_id);
                 fatal_errors.push(Error::UnresolvedRefinementParent {
                     signal_type: S::KIND.as_str().to_owned(),
-                    signal_name: raw_id.to_string(),
+                    signal_name: refinement_id.to_string(),
                     r#ref: S::parent_ref(&indexed.item).to_string(),
                     provenance: Some(Box::new(indexed.provenance.clone())),
                 });
@@ -735,7 +737,6 @@ impl RefinementKindSpec for MetricRefinementSpec {
     }
 
     fn apply_refinement<C: SchemaCacheLookup>(
-        _raw_id: &SignalId,
         refinement_id: &SignalId,
         m_ref: &Self::Raw,
         parent: Self::Resolved,
@@ -874,7 +875,6 @@ impl RefinementKindSpec for SpanRefinementSpec {
     }
 
     fn apply_refinement<C: SchemaCacheLookup>(
-        _raw_id: &SignalId,
         refinement_id: &SignalId,
         s_ref: &Self::Raw,
         parent: Self::Resolved,
@@ -1010,7 +1010,6 @@ impl RefinementKindSpec for EventRefinementSpec {
     }
 
     fn apply_refinement<C: SchemaCacheLookup>(
-        _raw_id: &SignalId,
         refinement_id: &SignalId,
         e_ref: &Self::Raw,
         parent: Self::Resolved,
@@ -1130,7 +1129,6 @@ impl RefinementKindSpec for EntityRefinementSpec {
     }
 
     fn apply_refinement<C: SchemaCacheLookup>(
-        _raw_id: &SignalId,
         refinement_id: &SignalId,
         en_ref: &Self::Raw,
         parent: Self::Resolved,

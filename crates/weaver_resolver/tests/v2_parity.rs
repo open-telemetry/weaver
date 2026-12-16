@@ -533,7 +533,7 @@ spans:
                     errs.iter().any(|e| matches!(
                         e,
                         Error::ExcludedFromDependencyResolution { id, used_in, .. }
-                        | Error::ReferencesExcludedDefinition { id, signal_name: used_in, .. }
+                        | Error::ReferencesExcludedDefinition { r#ref: id, signal_name: used_in, .. }
                             if id == "attrs.excluded" && used_in == expected_used_in
                     )),
                     "Target {target:?} expected ExcludedFromDependencyResolution for attrs.excluded in {expected_used_in}, got: {errs:?}"
@@ -542,7 +542,7 @@ spans:
             WResult::FatalErr(
                 Error::ExcludedFromDependencyResolution { id, used_in, .. }
                 | Error::ReferencesExcludedDefinition {
-                    id,
+                    r#ref: id,
                     signal_name: used_in,
                     ..
                 },
@@ -1180,7 +1180,7 @@ spans:
     };
     match resolve_from_yaml(&yaml(false), ResolutionTarget::V2) {
         WResult::FatalErr(Error::ReferencesExcludedDefinition {
-            id,
+            r#ref: id,
             signal_type,
             signal_name,
             ..
@@ -2255,9 +2255,9 @@ fn test_parity_entity_assoc_fatal_error_cases() {
             }
             (
                 Error::ReferencesExcludedDefinition {
-                    id: n_id,
+                    r#ref: n_id,
                     signal_name: n_used,
-                    r#type: n_type,
+                    ref_signal_type: n_type,
                     ..
                 },
                 Error::ExcludedFromDependencyResolution {
@@ -2479,10 +2479,7 @@ metrics:
         legacy_dups,
         vec!["group:metric.shared.metric", "metric:shared.metric"]
     );
-    assert_eq!(
-        native_dups,
-        vec!["group:shared.metric", "metric:shared.metric"]
-    );
+    assert_eq!(native_dups, vec!["group:shared.metric"]);
 }
 
 #[test]
@@ -3170,8 +3167,8 @@ spans:
     let res = resolve_fixture(dir.path().to_str().unwrap(), ResolutionTarget::V2);
     match res {
         Err(Error::ReferencesExcludedDefinition {
-            id,
-            r#type,
+            r#ref: id,
+            ref_signal_type: r#type,
             signal_type,
             signal_name,
             provenance,

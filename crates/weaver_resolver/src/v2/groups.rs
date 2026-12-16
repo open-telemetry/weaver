@@ -363,8 +363,8 @@ fn merge_included_group(
     if let Some((ex_id, ex_type)) = included.exclusion_taint(ref_id) {
         if is_consumer_public && !is_consumer_excluded {
             return Err(Error::ReferencesExcludedDefinition {
-                id: ex_id,
-                r#type: ex_type.to_owned(),
+                r#ref: ex_id,
+                ref_signal_type: ex_type.to_owned(),
                 signal_type: consumer.signal_type.to_owned(),
                 signal_name: consumer.signal_name.to_owned(),
                 provenance: provenance.map(|p| Box::new(p.clone())),
@@ -441,7 +441,7 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
         let target =
             lookup_target_by_key(key, self.index).ok_or_else(|| Error::UnresolvedRefGroup {
                 signal_type: key.used_in().signal_type.to_owned(),
-                signal_name: key.to_string(),
+                signal_name: key.used_in().signal_name.to_owned(),
                 ref_group: key.to_string(),
                 provenance: None,
             })?;
@@ -479,7 +479,7 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
         let is_public = target.is_public();
         let self_excluded = target.is_excluded();
         let signal_type = target.signal_type();
-        let consumer_id = SignalId::from(key.to_string());
+        let consumer_id = SignalId::from(key.used_in().signal_name);
         let self_excluded_source = self_excluded.then(|| {
             (
                 consumer_id.to_string(),
@@ -907,6 +907,27 @@ attribute_groups:
 "#;
         let expanded = expand_yaml(yaml).unwrap();
         assert!(expanded.public_groups.is_empty());
+    }
+
+    #[test]
+    fn test_unresolved_ref_group_names_signal_without_prefix() {
+        let yaml = r#"
+file_format: "definition/2"
+spans:
+  - type: my.span
+    kind: client
+    name:
+      note: my span
+    brief: span
+    stability: stable
+    attributes:
+      - ref_group: missing.group
+"#;
+        let err = expand_yaml(yaml).unwrap_err();
+        assert!(
+            matches!(&err, Error::UnresolvedRefGroup { signal_type, signal_name, .. } if signal_type == "span" && signal_name == "my.span"),
+            "got: {err:?}"
+        );
     }
 
     #[test]

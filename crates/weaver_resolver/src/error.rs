@@ -268,7 +268,7 @@ pub enum Error {
     },
 
     /// A `ref_group` references a signal instead of an `attribute_group`.
-    #[error("{signal_type} `{signal_name}` uses `ref_group: {ref_group}`, which references a `{ref_signal_type}` signal rather than an `attribute_group`. Extract a shared `attribute_group` instead; referencing signals via `ref_group` is deprecated and will be removed in a future version.{provenance}", provenance = format_provenance(.provenance))]
+    #[error("The {signal_type} `{signal_name}` uses `ref_group: {ref_group}`, which references a `{ref_signal_type}` signal rather than an `attribute_group`. Extract a shared `attribute_group` instead; referencing signals via `ref_group` is deprecated and will be removed in a future version.{provenance}", provenance = format_provenance(.provenance))]
     #[diagnostic(severity(Warning))]
     DeprecatedSignalRefGroup {
         /// The kind of definition containing the `ref_group` (a signal type or `attribute_group`).
@@ -319,15 +319,15 @@ pub enum Error {
     /// A v2 definition references an item marked `dependency_resolution.exclude: true`.
     /// Cross-registry references always fail; within the same registry, this
     /// only fires when the using definition is not itself excluded.
-    #[error("{type} '{id}' is marked as excluded from dependency resolution and cannot be used by {signal_type} '{signal_name}'{provenance}", provenance = format_provenance(.provenance))]
+    #[error("The {ref_signal_type} '{ref}' is marked as excluded from dependency resolution and cannot be used by {signal_type} '{signal_name}'{provenance}", provenance = format_provenance(.provenance))]
     #[diagnostic(help(
-        "Remove `dependency_resolution.exclude: true` from `{id}`, or mark `{signal_name}` as excluded as well."
+        "Remove `dependency_resolution.exclude: true` from `{r#ref}`, or mark `{signal_name}` as excluded as well."
     ))]
     ReferencesExcludedDefinition {
-        /// Id of the excluded item.
-        id: String,
-        /// Kind of the excluded item.
-        r#type: String,
+        /// Name of the excluded item.
+        r#ref: String,
+        /// Kind of the excluded item (a signal type or `attribute_group`).
+        ref_signal_type: String,
         /// The kind of the using definition (a signal type or `attribute_group`).
         signal_type: String,
         /// The name of the using definition.

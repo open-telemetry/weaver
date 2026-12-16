@@ -304,19 +304,25 @@ pub(crate) fn build(specs: &[SemConvSpecWithProvenance]) -> Result<Index, Error>
             provenances,
         }
     });
-    let metrics = collect_unique(raw_metrics, &mut errors, |name, provenances| {
-        Error::DuplicateMetricName {
-            metric_name: name.to_string(),
+    let duplicate_signal = |kind: SignalKind| {
+        move |name: &SignalId, provenances| Error::DuplicateSignal {
+            signal_type: kind.as_str().to_owned(),
+            signal_name: name.to_string(),
             provenances,
         }
-    });
-    let duplicate_group_name = |name: &SignalId, provenances| Error::DuplicateGroupName {
-        group_name: name.to_string(),
-        provenances,
     };
-    let spans = collect_unique(raw_spans, &mut errors, duplicate_group_name);
-    let events = collect_unique(raw_events, &mut errors, duplicate_group_name);
-    let entities = collect_unique(raw_entities, &mut errors, duplicate_group_name);
+    let metrics = collect_unique(
+        raw_metrics,
+        &mut errors,
+        duplicate_signal(SignalKind::Metric),
+    );
+    let spans = collect_unique(raw_spans, &mut errors, duplicate_signal(SignalKind::Span));
+    let events = collect_unique(raw_events, &mut errors, duplicate_signal(SignalKind::Event));
+    let entities = collect_unique(
+        raw_entities,
+        &mut errors,
+        duplicate_signal(SignalKind::Entity),
+    );
 
     let metric_refinements = collect_unique_refinements(
         SignalKind::Metric,

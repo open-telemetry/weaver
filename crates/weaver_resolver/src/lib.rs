@@ -744,7 +744,7 @@ mod tests {
                 matches!(
                     e,
                     Error::ExcludedFromDependencyResolution { id, used_in, .. }
-                        | Error::ReferencesExcludedDefinition { id, signal_name: used_in, .. }
+                        | Error::ReferencesExcludedDefinition { r#ref: id, signal_name: used_in, .. }
                         if id == expected_id && used_in == expected_used_in
                 )
             });
@@ -2925,7 +2925,7 @@ groups:
                 matches!(
                     errors.as_slice(),
                     [Error::ExcludedFromDependencyResolution { id, used_in, .. }
-                        | Error::ReferencesExcludedDefinition { id, signal_name: used_in, .. }]
+                        | Error::ReferencesExcludedDefinition { r#ref: id, signal_name: used_in, .. }]
                         if id == "host" && used_in == expected_used_in
                 ),
                 "a public metric must not export a reference to a private entity: {errors:?}"

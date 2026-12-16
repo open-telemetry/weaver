@@ -162,8 +162,8 @@ fn check_local(
         let provenance = Some(Box::new(provenance.clone()));
         errors.push(match signal_type {
             Some(signal_type) => Error::ReferencesExcludedDefinition {
-                id: target.to_owned(),
-                r#type: signal_type.to_owned(),
+                r#ref: target.to_owned(),
+                ref_signal_type: signal_type.to_owned(),
                 signal_type: signal_type.to_owned(),
                 signal_name: id.to_owned(),
                 provenance,

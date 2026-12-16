@@ -252,8 +252,8 @@ pub(crate) fn validate_span_link_targets<C: SchemaCacheLookup>(
                     && !is_excluded(&span.common.annotations)
                 {
                     errors.push(Error::ReferencesExcludedDefinition {
-                        id: link.r#ref.to_string(),
-                        r#type: SignalKind::Span.as_str().to_owned(),
+                        r#ref: link.r#ref.to_string(),
+                        ref_signal_type: SignalKind::Span.as_str().to_owned(),
                         signal_type: SignalKind::Span.as_str().to_owned(),
                         signal_name: span.r#type.to_string(),
                         provenance: provenance(),
