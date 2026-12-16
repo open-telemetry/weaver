@@ -160,6 +160,7 @@ utoipa = { workspace = true, features = ["axum_extras"] }
 serde.workspace = true
 serde-saphyr.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 convert_case.workspace = true
 walkdir.workspace = true
 include_dir.workspace = true
@@ -180,7 +181,6 @@ rustls-symcrypt = { workspace = true, optional = true }
 weaver_diff = { path = "crates/weaver_diff" }
 weaver_version = { path = "crates/weaver_version" }
 weaver_test_support = { path = "crates/weaver_test_support" }
-tempfile.workspace = true
 ureq.workspace = true
 assert_cmd.workspace = true
 zip.workspace = true

@@ -1,0 +1,16 @@
+file_format: definition/2
+attributes:
+  - key: demo.order.items
+    type: int
+    brief: Number of items in an order.
+    stability: stable
+    examples: [3]
+metrics:
+  - name: demo.orders
+    instrument: counter
+    unit: '{order}'
+    brief: Number of orders placed.
+    stability: stable
+    attributes:
+      - ref: demo.order.items
+        requirement_level: required
