@@ -229,11 +229,13 @@ fn http_error(status: StatusCode, code: Code, message: &str) -> axum::response::
     )
 }
 
-const MAX_DECOMPRESSED_BYTES: usize = 16 * 1024 * 1024;
-
 /// Validates Content-Type / Content-Encoding and decompresses gzip payloads.
 #[allow(clippy::result_large_err)]
-fn decode_http_body(headers: &HeaderMap, body: Bytes) -> Result<Bytes, axum::response::Response> {
+fn decode_http_body(
+    headers: &HeaderMap,
+    body: Bytes,
+    max_bytes: Option<usize>,
+) -> Result<Bytes, axum::response::Response> {
     let header = |name| headers.get(name).and_then(|value| value.to_str().ok());
     let media_type = header(CONTENT_TYPE)
         .and_then(|value| value.split(';').next())
@@ -258,16 +260,21 @@ fn decode_http_body(headers: &HeaderMap, body: Bytes) -> Result<Bytes, axum::res
         ));
     }
 
-    let mut decoder = GzDecoder::new(body.as_ref()).take(MAX_DECOMPRESSED_BYTES as u64 + 1);
     let mut decompressed = Vec::new();
-    if decoder.read_to_end(&mut decompressed).is_err() {
+    let read = match max_bytes {
+        Some(max) => GzDecoder::new(body.as_ref())
+            .take((max as u64).saturating_add(1))
+            .read_to_end(&mut decompressed),
+        None => GzDecoder::new(body.as_ref()).read_to_end(&mut decompressed),
+    };
+    if read.is_err() {
         return Err(http_error(
             StatusCode::BAD_REQUEST,
             Code::InvalidArgument,
             "the gzip body could not be decompressed",
         ));
     }
-    if decompressed.len() > MAX_DECOMPRESSED_BYTES {
+    if max_bytes.is_some_and(|max| decompressed.len() > max) {
         return Err(http_error(
             StatusCode::PAYLOAD_TOO_LARGE,
             Code::InvalidArgument,
@@ -283,7 +290,7 @@ async fn export_http<T: HttpExport>(
     headers: HeaderMap,
     body: Bytes,
 ) -> axum::response::Response {
-    let body = match decode_http_body(&headers, body) {
+    let body = match decode_http_body(&headers, body, receiver.max_message_bytes) {
         Ok(body) => body,
         Err(response) => return response,
     };

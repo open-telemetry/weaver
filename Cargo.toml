@@ -131,7 +131,6 @@ weaver_macros = { path = "crates/weaver_macros" }
 weaver_infer = { path = "crates/weaver_infer" }
 weaver_search = { path = "crates/weaver_search" }
 weaver_mcp = { path = "crates/weaver_mcp" }
-flate2 = "1.1.4"
 weaver_version = { path = "crates/weaver_version" }
 
 clap = { version = "4.6.1", features = ["derive"] }
@@ -152,6 +151,7 @@ tonic-prost = "0.14.1"
 env_logger = "0.11.8"
 chrono = "0.4.41"
 base64 = "0.23.0"
+flate2 = "1.1.4"
 axum.workspace = true
 tower-http = { version = "0.6", features = ["cors", "trace"] }
 mime_guess = "2.0"

@@ -769,7 +769,7 @@ mod tests {
         use flate2::{write::GzEncoder, Compression};
         use std::io::Write;
 
-        let listener = listen_ephemeral(Duration::from_secs(1));
+        let mut listener = listen_ephemeral(Duration::from_secs(1));
         let url = format!("http://{}/v1/traces", listener.http_addr);
 
         let traces = ExportTraceServiceRequest {
@@ -788,15 +788,34 @@ mod tests {
             .expect("POST gzip /v1/traces");
         assert_eq!(response.status(), 200);
 
-        let first = listener
-            .requests
-            .into_iter()
-            .next()
-            .expect("received traces");
+        let first = listener.requests.next().expect("received traces");
         match first {
             OtlpRequest::Traces(req) => assert_eq!(req.resource_spans.len(), 1),
             other => panic!("unexpected request: {other:?}"),
         }
+        listener.handle.finish();
+    }
+
+    #[test]
+    fn http_gzip_respects_message_size_limit() {
+        use flate2::{write::GzEncoder, Compression};
+        use std::io::Write;
+
+        let above_default =
+            make_logs_request(DEFAULT_MAX_OTLP_MESSAGE_BYTES as usize + 1024).encode_to_vec();
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder
+            .write_all(&above_default)
+            .expect("write gzip payload");
+        let compressed = encoder.finish().expect("finish gzip payload");
+
+        let listener = listen_ephemeral(Duration::ZERO);
+        let err = ureq::post(&format!("http://{}/v1/logs", listener.http_addr))
+            .header("Content-Type", "application/x-protobuf")
+            .header("Content-Encoding", "gzip")
+            .send(&compressed[..])
+            .expect_err("oversized decompressed body is refused");
+        assert!(matches!(err, ureq::Error::StatusCode(413)), "{err}");
         listener.handle.finish();
     }
 

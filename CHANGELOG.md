@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Accept `Content-Encoding: gzip` on OTLP/HTTP protobuf exports (`/v1/traces`, `/v1/metrics`, `/v1/logs`, `/v1development/profiles`), respecting the configured `max_message_size` limit on decompressed payloads. Fixes [#1979](https://github.com/open-telemetry/weaver/issues/1979) - ([#2002](https://github.com/open-telemetry/weaver/pull/2002) by @saswatdutta1310)
+
 - 💥 BREAKING CHANGE 💥 Set a configurable `4 MiB` default OTLP message size limit for both OTLP/gRPC (decoding and encoding) and OTLP/HTTP (request body limit, lowered from `20 MiB`) across the logs, metrics, traces, and profiles receivers. Configure via `[live-check.otlp].max_message_size` or `[infer.otlp].max_message_size` in `.weaver.toml` (accepting integer bytes, size units, or `"unlimited"` / `"none"` / `0` to disable).
 - Fix the Prometheus unit suffix for `TiBy`, which read `tibibytes`, to `tebibytes`, and add `kBy` as `kilobytes`, following the unit table of the Prometheus compatibility spec. Names generated for `TiBy` change. Fixes [#1892](https://github.com/open-telemetry/weaver/issues/1892) - ([#1899](https://github.com/open-telemetry/weaver/pull/1899) by @chrikrah)
 - 💥 BREAKING CHANGE 💥 On Windows, weaver now takes the home directory (used for `~/.weaver`) from `USERPROFILE` when it's set.
