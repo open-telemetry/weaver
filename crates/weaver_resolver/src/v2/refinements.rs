@@ -519,10 +519,22 @@ trait RefinementKindSpec {
 fn has_local_refinement(index: &Index, kind: SignalKind, parent_ref: &SignalId) -> bool {
     let stripped = kind.normalize_id(parent_ref);
     match kind {
-        SignalKind::Span => index.span_refinements().contains_key(&stripped),
-        SignalKind::Metric => index.metric_refinements().contains_key(&stripped),
-        SignalKind::Event => index.event_refinements().contains_key(&stripped),
-        SignalKind::Entity => index.entity_refinements().contains_key(&stripped),
+        SignalKind::Span => {
+            index.span_refinements().contains_key(parent_ref)
+                || index.span_refinements().contains_key(&stripped)
+        }
+        SignalKind::Metric => {
+            index.metric_refinements().contains_key(parent_ref)
+                || index.metric_refinements().contains_key(&stripped)
+        }
+        SignalKind::Event => {
+            index.event_refinements().contains_key(parent_ref)
+                || index.event_refinements().contains_key(&stripped)
+        }
+        SignalKind::Entity => {
+            index.entity_refinements().contains_key(parent_ref)
+                || index.entity_refinements().contains_key(&stripped)
+        }
     }
 }
 
@@ -550,81 +562,79 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
         let parent_ref = S::parent_ref(raw);
         let stripped_parent_ref = S::KIND.normalize_id(parent_ref);
 
-        let parent =
-            if let Some(base) = S::find_local_base(base_index, parent_ref, &stripped_parent_ref) {
-                ParentSnapshot {
-                    excluded: S::is_resolved_excluded(base),
-                    signal: base.clone(),
-                }
-            } else if let Some(err) = base_index.check_wrong_kind(
-                parent_ref,
-                &stripped_parent_ref,
-                &refinement_id,
+        let parent = if let Some(base) =
+            S::find_local_base(base_index, parent_ref, &stripped_parent_ref)
+        {
+            ParentSnapshot {
+                excluded: S::is_resolved_excluded(base),
+                signal: base.clone(),
+            }
+        } else if let Some(err) =
+            base_index.check_wrong_kind(parent_ref, &stripped_parent_ref, &refinement_id, S::KIND)
+        {
+            fatal_errors.push(err);
+            continue;
+        } else {
+            match deps.lookup_signal(
                 S::KIND,
+                parent_ref.as_ref(),
+                refinement_id.as_ref(),
+                Some(&indexed.provenance),
+                cache_lookup,
             ) {
-                fatal_errors.push(err);
-                continue;
-            } else {
-                match deps.lookup_signal(
-                    S::KIND,
-                    parent_ref.as_ref(),
-                    refinement_id.as_ref(),
-                    Some(&indexed.provenance),
-                    cache_lookup,
-                ) {
-                    Ok(dep_signal) if dep_signal.is_refinement => {
-                        fatal_errors.push(Error::InvalidRefinement {
-                            signal_type: S::KIND.as_str().to_owned(),
-                            signal_name: refinement_id.to_string(),
-                            r#ref: parent_ref.to_string(),
-                            ref_signal_type: format!("{} refinement", S::KIND.as_str()),
-                        });
-                        continue;
-                    }
-                    Ok(dep_signal) => {
-                        let Some(dep_parent) = S::parent_from_dep(dep_signal, catalog)? else {
-                            fatal_errors.push(Error::UnresolvedRefinementParent {
-                                signal_type: S::KIND.as_str().to_owned(),
-                                signal_name: refinement_id.to_string(),
-                                r#ref: parent_ref.to_string(),
-                                provenance: Some(Box::new(indexed.provenance.clone())),
-                            });
-                            continue;
-                        };
-                        dep_parent
-                    }
-                    Err(Error::UnresolvedRefinementParent { .. })
-                        if has_local_refinement(index, S::KIND, parent_ref) =>
-                    {
-                        fatal_errors.push(Error::InvalidRefinement {
-                            signal_type: S::KIND.as_str().to_owned(),
-                            signal_name: refinement_id.to_string(),
-                            r#ref: parent_ref.to_string(),
-                            ref_signal_type: format!("{} refinement", S::KIND.as_str()),
-                        });
-                        continue;
-                    }
-                    Err(err @ Error::UnresolvedRefinementParent { .. }) => {
-                        if let Some(other_kind) = SignalKind::ALL.into_iter().find(|&kind| {
-                            kind != S::KIND && has_local_refinement(index, kind, parent_ref)
-                        }) {
-                            fatal_errors.push(Error::InvalidRefinement {
-                                signal_type: S::KIND.as_str().to_owned(),
-                                signal_name: refinement_id.to_string(),
-                                r#ref: parent_ref.to_string(),
-                                ref_signal_type: format!("{} refinement", other_kind.as_str()),
-                            });
-                        } else {
-                            fatal_errors.push(err);
-                        }
-                        continue;
-                    }
-                    Err(e) => {
-                        fatal_errors.push(e);
-                        continue;
-                    }
+                Ok(dep_signal) if dep_signal.is_refinement => {
+                    fatal_errors.push(Error::InvalidRefinement {
+                        signal_type: S::KIND.as_str().to_owned(),
+                        signal_name: refinement_id.to_string(),
+                        r#ref: parent_ref.to_string(),
+                        ref_signal_type: format!("{} refinement", S::KIND.as_str()),
+                    });
+                    continue;
                 }
-            };
+                Ok(dep_signal) => {
+                    let Some(dep_parent) = S::parent_from_dep(dep_signal, catalog)? else {
+                        fatal_errors.push(Error::UnresolvedRefinementParent {
+                            signal_type: S::KIND.as_str().to_owned(),
+                            signal_name: refinement_id.to_string(),
+                            r#ref: parent_ref.to_string(),
+                            provenance: Some(Box::new(indexed.provenance.clone())),
+                        });
+                        continue;
+                    };
+                    dep_parent
+                }
+                Err(Error::UnresolvedRefinementParent { .. })
+                    if has_local_refinement(index, S::KIND, parent_ref) =>
+                {
+                    fatal_errors.push(Error::InvalidRefinement {
+                        signal_type: S::KIND.as_str().to_owned(),
+                        signal_name: refinement_id.to_string(),
+                        r#ref: parent_ref.to_string(),
+                        ref_signal_type: format!("{} refinement", S::KIND.as_str()),
+                    });
+                    continue;
+                }
+                Err(err @ Error::UnresolvedRefinementParent { .. }) => {
+                    if let Some(other_kind) = SignalKind::ALL.into_iter().find(|&kind| {
+                        kind != S::KIND && has_local_refinement(index, kind, parent_ref)
+                    }) {
+                        fatal_errors.push(Error::InvalidRefinement {
+                            signal_type: S::KIND.as_str().to_owned(),
+                            signal_name: refinement_id.to_string(),
+                            r#ref: parent_ref.to_string(),
+                            ref_signal_type: format!("{} refinement", other_kind.as_str()),
+                        });
+                    } else {
+                        fatal_errors.push(err);
+                    }
+                    continue;
+                }
+                Err(e) => {
+                    fatal_errors.push(e);
+                    continue;
+                }
+            }
+        };
 
         if parent.excluded && !is_ref_excluded {
             fatal_errors.push(Error::ReferencesExcludedDefinition {
