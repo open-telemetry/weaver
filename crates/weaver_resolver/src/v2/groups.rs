@@ -84,20 +84,13 @@ pub(crate) enum ExpandKey {
 }
 
 impl ExpandKey {
-    /// Returns candidate keys for a `ref_group` identifier, preferring an `attribute_group` over a
-    /// deprecated `<kind>.<id>` signal reference.
-    fn ref_group_candidates(ref_id: &SignalId) -> [Option<Self>; 2] {
-        let id_str: &str = ref_id.as_ref();
-        let signal_key = if let Some(type_id) = id_str.strip_prefix("span.") {
-            Some(Self::Span(SignalId::from(type_id)))
-        } else if let Some(name) = id_str.strip_prefix("metric.") {
-            Some(Self::Metric(SignalId::from(name)))
-        } else {
-            id_str
-                .strip_prefix("event.")
-                .map(|name| Self::Event(SignalId::from(name)))
-        };
-        [Some(Self::Group(ref_id.clone())), signal_key]
+    /// Returns the keys of local signals (span type, metric or event name) whose id equals `id`.
+    fn signal_keys(id: &SignalId) -> [Self; 3] {
+        [
+            Self::Span(id.clone()),
+            Self::Metric(id.clone()),
+            Self::Event(id.clone()),
+        ]
     }
 }
 
@@ -126,13 +119,18 @@ impl ExpandedGroups {
         self.groups.get(key).map_or(&[], |eg| &eg.items)
     }
 
-    /// Resolves a `ref_group` identifier, preferring an `attribute_group` over a deprecated `<kind>.<id>` signal.
+    /// Returns the expanded local attribute group `ref_id`.
     #[must_use]
-    pub fn resolve_ref_group(&self, ref_id: &SignalId) -> Option<&ExpandedGroup> {
-        ExpandKey::ref_group_candidates(ref_id)
-            .into_iter()
-            .flatten()
-            .find_map(|key| self.groups.get(&key))
+    pub fn attribute_group(&self, ref_id: &SignalId) -> Option<&ExpandedGroup> {
+        self.groups.get(&ExpandKey::Group(ref_id.clone()))
+    }
+
+    /// Returns the type of a local signal whose id equals `ref_id`.
+    #[must_use]
+    pub fn signal_type_of(&self, ref_id: &SignalId) -> Option<&'static str> {
+        ExpandKey::signal_keys(ref_id)
+            .iter()
+            .find_map(|key| self.groups.get(key).and_then(|g| g.signal_type))
     }
 
     /// Returns all resolved public attribute groups sorted by ID.
@@ -207,17 +205,6 @@ fn lookup_target_by_key<'a>(key: &ExpandKey, index: &'a Index) -> Option<TargetK
         ExpandKey::Metric(id) => index.metrics().get(id).map(TargetKind::Metric),
         ExpandKey::Event(id) => index.events().get(id).map(TargetKind::Event),
     }
-}
-
-/// Resolves a `ref_group` string in `index` to its typed `ExpandKey` and `TargetKind`.
-fn lookup_ref_group<'a>(
-    ref_id: &SignalId,
-    index: &'a Index,
-) -> Option<(ExpandKey, TargetKind<'a>)> {
-    ExpandKey::ref_group_candidates(ref_id)
-        .into_iter()
-        .flatten()
-        .find_map(|key| lookup_target_by_key(&key, index).map(|target| (key, target)))
 }
 
 /// Adapts authored attribute-or-group entries across span and non-span containers.
@@ -322,7 +309,31 @@ fn dep_group_to_expanded(dep_ag: DepImportedAttributeGroup, ref_id: &SignalId) -
     }
 }
 
-/// Merges an already-expanded `ref_group` into `items_map`, checking deprecation, exclusion taint,
+/// Builds the error for a `ref_group` that matches no attribute group, naming the local signal
+/// with the same id when there is one.
+fn ref_group_error(
+    used_in: &str,
+    ref_group: &SignalId,
+    signal_type: Option<&'static str>,
+    provenance: Option<&SemconvProvenance>,
+) -> Error {
+    let provenance = provenance.map(|p| Box::new(p.clone()));
+    match signal_type {
+        Some(signal_type) => Error::SignalRefGroup {
+            used_in: used_in.to_owned(),
+            ref_group: ref_group.to_string(),
+            signal_type: signal_type.to_owned(),
+            provenance,
+        },
+        None => Error::UnresolvedRefGroup {
+            used_in: used_in.to_owned(),
+            ref_group: ref_group.to_string(),
+            provenance,
+        },
+    }
+}
+
+/// Merges an already-expanded `ref_group` into `items_map`, checking exclusion taint
 /// and duplicate attributes across sibling or diamond `ref_group` inclusions.
 #[allow(clippy::too_many_arguments)]
 fn merge_included_group(
@@ -335,17 +346,7 @@ fn merge_included_group(
     is_span_consumer: bool,
     provenance: Option<&SemconvProvenance>,
     items_map: &mut BTreeMap<String, GroupAttributeItem>,
-    warnings: &mut Vec<Error>,
 ) -> Result<(), Error> {
-    if let Some(sig_type) = included.signal_type {
-        warnings.push(Error::DeprecatedSignalRefGroup {
-            used_in: consumer_id.to_owned(),
-            ref_group: ref_id.to_string(),
-            signal_type: sig_type.to_owned(),
-            provenance: provenance.map(|p| Box::new(p.clone())),
-        });
-    }
-
     if let Some((ex_id, ex_type)) = included.exclusion_taint(ref_id) {
         if is_consumer_public && !is_consumer_excluded {
             return Err(Error::ExcludedFromDependencyResolution {
@@ -392,17 +393,11 @@ struct GroupExpander<'a, C: SchemaCacheLookup> {
     expanded: BTreeMap<ExpandKey, ExpandedGroup>,
     visiting_set: HashSet<ExpandKey>,
     visiting_stack: Vec<ExpandKey>,
-    warnings: &'a mut Vec<Error>,
 }
 
 impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
     /// Creates a new expander over `index` and its dependencies.
-    fn new(
-        index: &'a Index,
-        deps: &'a V2Dependencies,
-        cache_lookup: &'a C,
-        warnings: &'a mut Vec<Error>,
-    ) -> Self {
+    fn new(index: &'a Index, deps: &'a V2Dependencies, cache_lookup: &'a C) -> Self {
         Self {
             index,
             deps,
@@ -410,7 +405,6 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
             expanded: BTreeMap::new(),
             visiting_set: HashSet::new(),
             visiting_stack: Vec::new(),
-            warnings,
         }
     }
 
@@ -550,26 +544,31 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
     ) -> Result<(), Error> {
         for entry in raw_attributes {
             if let Some(ref_id) = entry.group_ref() {
-                let target_key = if let Some((local_key, _)) = lookup_ref_group(&ref_id, self.index)
+                let group_key = ExpandKey::Group(ref_id.clone());
+                let target_key = if lookup_target_by_key(&group_key, self.index).is_some() {
+                    self.expand_target(&group_key)?;
+                    group_key
+                } else if self.expanded.contains_key(&group_key) {
+                    group_key
+                } else if let Some(dep_ag) = self
+                    .deps
+                    .lookup_attribute_group(ref_id.as_ref(), self.cache_lookup)?
                 {
-                    self.expand_target(&local_key)?;
-                    local_key
+                    _ = self
+                        .expanded
+                        .insert(group_key.clone(), dep_group_to_expanded(dep_ag, &ref_id));
+                    group_key
                 } else {
-                    let dep_key = ExpandKey::Group(ref_id.clone());
-                    if !self.expanded.contains_key(&dep_key) {
-                        let dep_ag = self
-                            .deps
-                            .lookup_attribute_group(ref_id.as_ref(), self.cache_lookup)?
-                            .ok_or_else(|| Error::UnresolvedRefGroup {
-                                used_in: consumer_id.to_string(),
-                                ref_group: ref_id.to_string(),
-                                provenance: Some(Box::new(provenance.clone())),
-                            })?;
-                        _ = self
-                            .expanded
-                            .insert(dep_key.clone(), dep_group_to_expanded(dep_ag, &ref_id));
-                    }
-                    dep_key
+                    let signal_type = ExpandKey::signal_keys(&ref_id)
+                        .iter()
+                        .find_map(|key| lookup_target_by_key(key, self.index))
+                        .and_then(|target| target.signal_type());
+                    return Err(ref_group_error(
+                        consumer_id.as_ref(),
+                        &ref_id,
+                        signal_type,
+                        Some(provenance),
+                    ));
                 };
 
                 let included = self
@@ -586,7 +585,6 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
                     E::IS_SPAN_CONSUMER,
                     Some(provenance),
                     items_map,
-                    self.warnings,
                 )?;
             }
         }
@@ -605,9 +603,8 @@ impl<'a, C: SchemaCacheLookup> GroupExpander<'a, C> {
 pub(crate) fn expand<'a, C: SchemaCacheLookup>(
     index: &Index,
     catalog: &mut Catalog<'a, C>,
-    warnings: &mut Vec<Error>,
 ) -> Result<ExpandedGroups, Error> {
-    let mut expander = GroupExpander::new(index, catalog.deps(), catalog.cache_lookup(), warnings);
+    let mut expander = GroupExpander::new(index, catalog.deps(), catalog.cache_lookup());
 
     for id in index.attribute_groups().keys() {
         expander.expand_target(&ExpandKey::Group(id.clone()))?;
@@ -690,22 +687,22 @@ pub(crate) fn collect_refinement_group_items<C: SchemaCacheLookup>(
     is_consumer_excluded: bool,
     is_span_consumer: bool,
     provenance: Option<&SemconvProvenance>,
-    warnings: &mut Vec<Error>,
 ) -> Result<BTreeMap<String, GroupAttributeItem>, Error> {
     let mut items_map: BTreeMap<String, GroupAttributeItem> = BTreeMap::new();
     for group_id in ref_groups {
         let dep_expanded;
-        let eg = if let Some(local_eg) = expanded_groups.resolve_ref_group(group_id) {
+        let eg = if let Some(local_eg) = expanded_groups.attribute_group(group_id) {
             local_eg
         } else if let Some(dep_ag) = catalog.lookup_dep_attribute_group(group_id.as_ref())? {
             dep_expanded = dep_group_to_expanded(dep_ag, group_id);
             &dep_expanded
         } else {
-            return Err(Error::UnresolvedRefGroup {
-                used_in: consumer_id.to_owned(),
-                ref_group: group_id.to_string(),
-                provenance: provenance.map(|p| Box::new(p.clone())),
-            });
+            return Err(ref_group_error(
+                consumer_id,
+                group_id,
+                expanded_groups.signal_type_of(group_id),
+                provenance,
+            ));
         };
 
         merge_included_group(
@@ -718,7 +715,6 @@ pub(crate) fn collect_refinement_group_items<C: SchemaCacheLookup>(
             is_span_consumer,
             provenance,
             &mut items_map,
-            warnings,
         )?;
     }
     Ok(items_map)
@@ -752,8 +748,7 @@ mod tests {
             &crate::graph::chosen_versions::NullSchemaCacheLookup,
         );
         catalog.define_local(&index).unwrap();
-        let mut warnings = Vec::new();
-        expand(&index, &mut catalog, &mut warnings)
+        expand(&index, &mut catalog)
     }
 
     #[test]
