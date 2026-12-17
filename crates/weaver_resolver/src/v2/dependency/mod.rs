@@ -168,6 +168,7 @@ pub(crate) struct DepSignal {
     pub common: CommonFields,
     pub origin: SchemaUrl,
     pub excluded: bool,
+    pub is_refinement: bool,
     pub entity_associations: EntityAssociations,
     pub association_origins: BTreeMap<String, SchemaUrl>,
 }
@@ -456,24 +457,39 @@ impl V2Dependencies {
         provenance: Option<&Provenance>,
         cache_lookup: &C,
     ) -> Result<DepSignal, Error> {
-        let mut all_matches = Vec::new();
+        let mut base_matches = Vec::new();
+        let mut refinement_matches = Vec::new();
         for d in &self.deps {
             if let Some(signal) = d.lookup_signal(kind, id) {
                 if !signal.excluded {
-                    all_matches.push(signal);
+                    if signal.is_refinement {
+                        refinement_matches.push(signal);
+                    } else {
+                        base_matches.push(signal);
+                    }
                 }
             }
         }
+        let all_matches = if !base_matches.is_empty() {
+            base_matches
+        } else {
+            refinement_matches
+        };
 
         if all_matches.is_empty() {
             for d in &self.deps {
                 if let Some((other_kind, sig)) = d.lookup_signal_any_kind(id) {
                     if !sig.excluded {
+                        let ref_signal_type = if sig.is_refinement {
+                            format!("{} refinement", other_kind.as_str())
+                        } else {
+                            other_kind.as_str().to_owned()
+                        };
                         return Err(Error::InvalidRefinement {
                             signal_type: kind.as_str().to_owned(),
                             signal_name: refinement_id.to_owned(),
                             r#ref: id.to_owned(),
-                            ref_signal_type: other_kind.as_str().to_owned(),
+                            ref_signal_type,
                         });
                     }
                 }
