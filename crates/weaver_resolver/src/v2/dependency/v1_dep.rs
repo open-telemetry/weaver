@@ -342,6 +342,27 @@ impl V1Dependency {
         Ok(None)
     }
 
+    /// Returns `true` if `group` refines another group of the same type, recovering parent type
+    /// from `extends_group` when `extends_group_type` was omitted by V1 deserialization.
+    fn is_group_refinement(&self, group: &Group) -> bool {
+        if is_refinement_of(group) {
+            return true;
+        }
+        let Some(lineage) = group.lineage.as_ref() else {
+            return false;
+        };
+        if lineage.extends_group_type.is_some() {
+            return false;
+        }
+        lineage.extends_group.as_deref().is_some_and(|parent_id| {
+            self.schema()
+                .registry
+                .groups
+                .iter()
+                .any(|p| p.id == parent_id && p.r#type == group.r#type)
+        })
+    }
+
     /// Looks up a signal by kind and id.
     pub fn lookup_signal(&self, kind: SignalKind, id: &str) -> Option<DepSignal> {
         let my_schema_url = self.my_schema_url.as_ref()?;
@@ -352,23 +373,24 @@ impl V1Dependency {
             SignalKind::Entity => GroupType::Entity,
         };
 
-        let mut matched_base = None;
-        let mut matched_refinement = None;
+        // Prefer non-excluded entries, and bases over refinements within each tier.
+        let mut best: Option<(&Group, u8, bool)> = None;
         for g in &self.schema().registry.groups {
             if g.r#type == expected_group_type
                 && v2_namespace_id(g).is_some_and(|sig_id| &*sig_id == id)
             {
-                if is_refinement_of(g) {
-                    if matched_refinement.is_none() {
-                        matched_refinement = Some(g);
+                let is_ref = self.is_group_refinement(g);
+                let excluded = g.annotations.as_ref().is_some_and(is_excluded);
+                let rank = (u8::from(excluded) << 1) | u8::from(is_ref);
+                if best.is_none_or(|(_, best_rank, _)| rank < best_rank) {
+                    best = Some((g, rank, is_ref));
+                    if rank == 0 {
+                        break;
                     }
-                } else {
-                    matched_base = Some(g);
-                    break;
                 }
             }
         }
-        let group = matched_base.or(matched_refinement)?;
+        let (group, _, is_refinement) = best?;
 
         let meta = self.group_meta(group, my_schema_url);
         let attrs = self.convert_group_attrs(group, my_schema_url);
@@ -437,7 +459,7 @@ impl V1Dependency {
             common: meta.common,
             origin: meta.origin,
             excluded: meta.excluded,
-            is_refinement: is_refinement_of(group),
+            is_refinement,
             entity_associations,
             association_origins,
         })
@@ -971,5 +993,59 @@ mod tests {
             }
             other => panic!("Expected Span payload, got: {other:?}"),
         }
+    }
+
+    #[test]
+    fn test_v1_dependency_classifies_deserialized_refinement_without_extends_group_type() {
+        let mut v1_schema = sample_v1_schema();
+        let base_span = Group {
+            id: "span.base.op".to_owned(),
+            r#type: GroupType::Span,
+            brief: "base op".to_owned(),
+            note: None,
+            prefix: String::new(),
+            extends: None,
+            stability: None,
+            deprecated: None,
+            attributes: vec![],
+            span_kind: Some(weaver_semconv::v1::group::SpanKindSpec::Server),
+            span_name: None,
+            span_links: Vec::new(),
+            events: vec![],
+            metric_name: None,
+            instrument: None,
+            unit: None,
+            name: None,
+            lineage: None,
+            display_name: None,
+            body: None,
+            annotations: None,
+            entity_associations: vec![],
+            visibility: None,
+            is_v2: false,
+        };
+        let mut mid_lineage = weaver_resolved_schema::v1::lineage::GroupLineage::new(
+            weaver_semconv::provenance::Provenance::new(
+                SchemaUrl::try_from("https://example.com/v1/1.0.0").unwrap(),
+                "spans.yaml",
+            ),
+        );
+        // Simulate deserialized V1 lineage where `extends_group` is persisted but `extends_group_type` is skipped.
+        mid_lineage.extends_group = Some("span.base.op".to_owned());
+        let mut mid_span = base_span.clone();
+        mid_span.id = "span.mid.op".to_owned();
+        mid_span.lineage = Some(mid_lineage);
+        v1_schema.registry.groups.push(base_span);
+        v1_schema.registry.groups.push(mid_span);
+
+        let dep = V1Dependency::new(v1_schema);
+        let base = dep
+            .lookup_signal(SignalKind::Span, "base.op")
+            .expect("base span");
+        assert!(!base.is_refinement);
+        let mid = dep
+            .lookup_signal(SignalKind::Span, "mid.op")
+            .expect("mid span");
+        assert!(mid.is_refinement);
     }
 }

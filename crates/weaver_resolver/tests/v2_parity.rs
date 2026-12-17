@@ -5901,3 +5901,41 @@ fn test_v2_disallows_refining_v1_dependency_refinements() {
         }
     }
 }
+
+#[test]
+fn test_v2_double_prefixed_refinement_ids_remain_distinct() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let reg_dir = dir.path().join("registry");
+    std::fs::create_dir_all(&reg_dir).expect("mkdir");
+    std::fs::write(
+        reg_dir.join("manifest.yaml"),
+        "file_format: definition_manifest/2.0\nschema_url: https://example.com/prefix/1.0.0\n",
+    )
+    .expect("write manifest");
+    std::fs::write(
+        reg_dir.join("schema.yaml"),
+        r#"file_format: definition/2
+metrics:
+  - name: base.metric
+    brief: base metric
+    instrument: counter
+    unit: "1"
+    stability: stable
+metric_refinements:
+  - id: metric.foo
+    ref: base.metric
+  - id: metric.metric.foo
+    ref: base.metric
+"#,
+    )
+    .expect("write schema");
+    let resolved = resolve_fixture(dir.path().to_str().unwrap(), ResolutionTarget::V2)
+        .expect("distinct normalized refinement ids should resolve");
+    let ids: Vec<&str> = resolved
+        .refinements
+        .metrics
+        .iter()
+        .map(|m| m.id.as_ref())
+        .collect();
+    assert_eq!(ids, vec!["base.metric", "foo", "metric.foo"]);
+}

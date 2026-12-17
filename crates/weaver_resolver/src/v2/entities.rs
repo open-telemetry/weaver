@@ -17,7 +17,6 @@ use super::dependency::V2Dependencies;
 use super::imports::{ImportedItem, ImportedItems};
 use super::index::Index;
 use super::refinements::ResolvedRefinements;
-use super::rules;
 use super::signals::{
     EntityAssociations, ResolvedEntity, ResolvedEvent, ResolvedMetric, ResolvedSignals,
     ResolvedSpan, SignalKind, UsedIn,
@@ -420,19 +419,11 @@ pub(crate) fn resolve_associations<C: SchemaCacheLookup>(
     }
 
     for (id, indexed_en) in index.entity_refinements() {
-        let norm_id = rules::normalize_refinement_id(SignalKind::Entity, id);
         let excluded = is_excluded(&indexed_en.item.annotations);
-        _ = local_entities.insert(
-            norm_id.to_string(),
-            LocalEntityInfo {
-                type_id: norm_id.clone(),
-                excluded,
-            },
-        );
         _ = local_entities.insert(
             id.to_string(),
             LocalEntityInfo {
-                type_id: norm_id,
+                type_id: id.clone(),
                 excluded,
             },
         );

@@ -541,7 +541,7 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
 
     for (raw_id, indexed) in indexed_map {
         let raw = &indexed.item;
-        let refinement_id = S::KIND.normalize_id(raw_id);
+        let refinement_id = raw_id.clone();
         let schema_provenance = SchemaProvenance {
             source: None,
             path: indexed.provenance.path.clone(),
