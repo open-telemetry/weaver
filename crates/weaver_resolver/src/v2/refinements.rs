@@ -30,7 +30,7 @@ use super::index::{Index, Indexed};
 use super::rules;
 use super::signals::{
     entity_identity_to_attr_ref, EntityAssociations, ResolvedEntity, ResolvedEvent, ResolvedMetric,
-    ResolvedSignals, ResolvedSpan, ResolvedSpanLink, SignalKind,
+    ResolvedSignals, ResolvedSpan, ResolvedSpanLink, SignalKind, UsedIn,
 };
 use crate::error::Error;
 use crate::graph::chosen_versions::SchemaCacheLookup;
@@ -114,7 +114,7 @@ impl<'a> BaseSignalIndex<'a> {
         &self,
         parent_ref: &SignalId,
         stripped_ref: &SignalId,
-        raw_id: &SignalId,
+        refinement_id: &SignalId,
         expected_kind: SignalKind,
     ) -> Option<Error> {
         for kind in [
@@ -138,10 +138,10 @@ impl<'a> BaseSignalIndex<'a> {
             };
             if let Some(matched_id) = matched_id {
                 return Some(Error::InvalidRefinement {
-                    refinement_id: raw_id.to_string(),
+                    signal_type: expected_kind.as_str().to_owned(),
+                    signal_name: refinement_id.to_string(),
                     r#ref: matched_id.to_owned(),
-                    refinement_type: expected_kind.title().to_owned(),
-                    signal_type: kind.title().to_owned(),
+                    ref_signal_type: kind.as_str().to_owned(),
                 });
             }
         }
@@ -224,7 +224,7 @@ fn prepare_refinement_attributes<C: SchemaCacheLookup>(
     inline_refs: &[(AttributeRef, Option<bool>)],
     expanded_groups: &ExpandedGroups,
     catalog: &Catalog<'_, C>,
-    consumer_id: &str,
+    consumer: UsedIn<'_>,
     is_consumer_excluded: bool,
     is_span_consumer: bool,
     provenance: Option<&SemconvProvenance>,
@@ -239,7 +239,7 @@ fn prepare_refinement_attributes<C: SchemaCacheLookup>(
         ref_groups,
         expanded_groups,
         catalog,
-        consumer_id,
+        consumer,
         is_consumer_excluded,
         is_span_consumer,
         provenance,
@@ -250,7 +250,7 @@ fn prepare_refinement_attributes<C: SchemaCacheLookup>(
         _ = included_group_attrs.insert(item.key.clone(), item.origin_group.to_string());
     }
 
-    let consumer_sig = SignalId::from(consumer_id);
+    let consumer_sig = SignalId::from(consumer.signal_name);
     for (aref, sampling_relevant) in inline_refs {
         groups::merge_inline_attribute(&mut items_map, &consumer_sig, aref, *sampling_relevant);
     }
@@ -329,7 +329,7 @@ impl RefinedAttrSlot for (Attribute, RequirementLevel, Option<bool>) {
 fn apply_attribute_overrides<'a, A: RefinedAttrSlot, C: SchemaCacheLookup>(
     current_attrs: &mut Vec<A>,
     merged_items: BTreeMap<String, GroupAttributeItem>,
-    consumer_id: &str,
+    consumer: UsedIn<'_>,
     is_consumer_excluded: bool,
     catalog: &mut Catalog<'a, C>,
     provenance: Option<&SemconvProvenance>,
@@ -339,7 +339,7 @@ fn apply_attribute_overrides<'a, A: RefinedAttrSlot, C: SchemaCacheLookup>(
             existing.apply_override(&item);
         } else {
             let resolved =
-                catalog.resolve_group_item(&item, consumer_id, is_consumer_excluded, provenance)?;
+                catalog.resolve_group_item(&item, consumer, is_consumer_excluded, provenance)?;
             let req = rules::resolve_requirement_level(&item.aref);
             current_attrs.push(A::from_new(resolved, req, item.sampling_relevant));
         }
@@ -356,9 +356,9 @@ fn resolve_refined_attributes<'a, E, A, C>(
     parent_attrs: Vec<A>,
     entries: &[E],
     parent_identifying_keys: &HashSet<String>,
+    kind: SignalKind,
     refinement_id: &SignalId,
     parent_ref: &SignalId,
-    used_in: &str,
     is_ref_excluded: bool,
     provenance: &SemconvProvenance,
     expanded_groups: &ExpandedGroups,
@@ -369,13 +369,14 @@ where
     A: RefinedAttrSlot,
     C: SchemaCacheLookup,
 {
+    let consumer = UsedIn::signal(kind, refinement_id.as_ref());
     let partitioned = partition_attributes(entries);
     let (merged_items, included_group_attrs) = prepare_refinement_attributes(
         &partitioned.ref_groups,
         &partitioned.inline_refs,
         expanded_groups,
         catalog,
-        used_in,
+        consumer,
         is_ref_excluded,
         A::IS_SPAN_SLOT,
         Some(provenance),
@@ -396,6 +397,7 @@ where
         .collect();
 
     let unref_errors = rules::validate_attribute_unrefs(
+        kind.as_str(),
         refinement_id.as_ref(),
         parent_ref.as_ref(),
         &partitioned.unrefs,
@@ -423,7 +425,7 @@ where
     apply_attribute_overrides(
         &mut current_attrs,
         merged_items,
-        used_in,
+        consumer,
         is_ref_excluded,
         catalog,
         Some(provenance),
@@ -502,7 +504,6 @@ trait RefinementKindSpec {
     /// Validates and merges `raw` onto `parent` to produce the resolved refinement.
     #[allow(clippy::too_many_arguments)]
     fn apply_refinement<C: SchemaCacheLookup>(
-        raw_id: &SignalId,
         refinement_id: &SignalId,
         raw: &Self::Raw,
         parent: Self::Resolved,
@@ -573,9 +574,12 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
                     continue;
                 }
 
-                if let Some(err) =
-                    base_index.check_wrong_kind(parent_ref, &stripped_parent_ref, raw_id, S::KIND)
-                {
+                if let Some(err) = base_index.check_wrong_kind(
+                    parent_ref,
+                    &stripped_parent_ref,
+                    &refinement_id,
+                    S::KIND,
+                ) {
                     fatal_errors.push(err);
                     continue;
                 }
@@ -583,14 +587,15 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
                 match deps.lookup_signal(
                     S::KIND,
                     parent_ref.as_ref(),
-                    raw_id.as_ref(),
+                    refinement_id.as_ref(),
                     Some(&indexed.provenance),
                     cache_lookup,
                 ) {
                     Ok(dep_signal) => {
                         let Some(dep_parent) = S::parent_from_dep(dep_signal, catalog)? else {
                             fatal_errors.push(Error::UnresolvedRefinementParent {
-                                refinement_id: raw_id.to_string(),
+                                signal_type: S::KIND.as_str().to_owned(),
+                                signal_name: refinement_id.to_string(),
                                 r#ref: parent_ref.to_string(),
                                 provenance: Some(Box::new(indexed.provenance.clone())),
                             });
@@ -606,17 +611,17 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
             };
 
             if parent.excluded && !is_ref_excluded {
-                fatal_errors.push(Error::ExcludedFromDependencyResolution {
-                    id: parent_ref.to_string(),
-                    r#type: S::KIND.as_str().to_owned(),
-                    used_in: raw_id.to_string(),
+                fatal_errors.push(Error::ReferencesExcludedDefinition {
+                    r#ref: parent_ref.to_string(),
+                    ref_signal_type: S::KIND.as_str().to_owned(),
+                    signal_type: S::KIND.as_str().to_owned(),
+                    signal_name: refinement_id.to_string(),
                     provenance: Some(Box::new(indexed.provenance.clone())),
                 });
                 continue;
             }
 
             match S::apply_refinement(
-                raw_id,
                 &refinement_id,
                 raw,
                 parent.signal,
@@ -638,8 +643,10 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
 
         if !progress && !still_unresolved.is_empty() {
             for (raw_id, indexed) in still_unresolved {
+                let refinement_id = S::KIND.normalize_id(raw_id);
                 fatal_errors.push(Error::UnresolvedRefinementParent {
-                    refinement_id: raw_id.to_string(),
+                    signal_type: S::KIND.as_str().to_owned(),
+                    signal_name: refinement_id.to_string(),
                     r#ref: S::parent_ref(&indexed.item).to_string(),
                     provenance: Some(Box::new(indexed.provenance.clone())),
                 });
@@ -721,7 +728,6 @@ impl RefinementKindSpec for MetricRefinementSpec {
     }
 
     fn apply_refinement<C: SchemaCacheLookup>(
-        _raw_id: &SignalId,
         refinement_id: &SignalId,
         m_ref: &Self::Raw,
         parent: Self::Resolved,
@@ -731,15 +737,14 @@ impl RefinementKindSpec for MetricRefinementSpec {
         expanded_groups: &ExpandedGroups,
         catalog: &mut Catalog<'_, C>,
     ) -> Result<Self::Resolved, Vec<Error>> {
-        let used_in = format!("metric.{refinement_id}");
         let empty_ident = HashSet::new();
         let attributes = resolve_refined_attributes(
             parent.attributes,
             &m_ref.attributes,
             &empty_ident,
+            Self::KIND,
             refinement_id,
             &m_ref.r#ref,
-            &used_in,
             is_ref_excluded,
             provenance,
             expanded_groups,
@@ -856,7 +861,6 @@ impl RefinementKindSpec for SpanRefinementSpec {
     }
 
     fn apply_refinement<C: SchemaCacheLookup>(
-        raw_id: &SignalId,
         refinement_id: &SignalId,
         s_ref: &Self::Raw,
         parent: Self::Resolved,
@@ -866,15 +870,14 @@ impl RefinementKindSpec for SpanRefinementSpec {
         expanded_groups: &ExpandedGroups,
         catalog: &mut Catalog<'_, C>,
     ) -> Result<Self::Resolved, Vec<Error>> {
-        let used_in = format!("span.{refinement_id}");
         let empty_ident = HashSet::new();
         let attributes = resolve_refined_attributes(
             parent.attributes,
             &s_ref.attributes,
             &empty_ident,
+            Self::KIND,
             refinement_id,
             &s_ref.r#ref,
-            &used_in,
             is_ref_excluded,
             provenance,
             expanded_groups,
@@ -888,7 +891,8 @@ impl RefinementKindSpec for SpanRefinementSpec {
             for attr_key in &template.attributes {
                 if !span_attr_keys.contains(attr_key.as_str()) {
                     return Err(vec![Error::SpanNameAttributeNotOnSpan {
-                        span_id: raw_id.to_string(),
+                        signal_type: SignalKind::Span.as_str().to_owned(),
+                        signal_name: refinement_id.to_string(),
                         attribute_key: attr_key.clone(),
                         provenance: Some(Box::new(provenance.clone())),
                     }]);
@@ -983,7 +987,6 @@ impl RefinementKindSpec for EventRefinementSpec {
     }
 
     fn apply_refinement<C: SchemaCacheLookup>(
-        _raw_id: &SignalId,
         refinement_id: &SignalId,
         e_ref: &Self::Raw,
         parent: Self::Resolved,
@@ -993,15 +996,14 @@ impl RefinementKindSpec for EventRefinementSpec {
         expanded_groups: &ExpandedGroups,
         catalog: &mut Catalog<'_, C>,
     ) -> Result<Self::Resolved, Vec<Error>> {
-        let used_in = format!("event.{refinement_id}");
         let empty_ident = HashSet::new();
         let attributes = resolve_refined_attributes(
             parent.attributes,
             &e_ref.attributes,
             &empty_ident,
+            Self::KIND,
             refinement_id,
             &e_ref.r#ref,
-            &used_in,
             is_ref_excluded,
             provenance,
             expanded_groups,
@@ -1099,7 +1101,6 @@ impl RefinementKindSpec for EntityRefinementSpec {
     }
 
     fn apply_refinement<C: SchemaCacheLookup>(
-        _raw_id: &SignalId,
         refinement_id: &SignalId,
         en_ref: &Self::Raw,
         parent: Self::Resolved,
@@ -1144,15 +1145,13 @@ impl RefinementKindSpec for EntityRefinementSpec {
         for attr in &identity_attrs {
             catalog.register_attribute(attr.clone());
         }
-
-        let used_in = format!("entity.{refinement_id}");
         let description = resolve_refined_attributes(
             parent.description,
             &en_ref.description,
             &parent_ident_keys,
+            Self::KIND,
             refinement_id,
             &en_ref.r#ref,
-            &used_in,
             is_ref_excluded,
             provenance,
             expanded_groups,

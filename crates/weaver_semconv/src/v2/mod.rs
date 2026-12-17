@@ -289,32 +289,35 @@ impl SemConvSpecV2 {
         let mut errors: Vec<Error> = vec![];
         let mut fatal_errors: Vec<Error> = vec![];
 
-        let mut check_requirement_level = |set: bool, group_id: String| {
+        let mut check_requirement_level = |set: bool, signal_type: &str, signal_name: String| {
             if set {
                 errors.push(Error::RemovedSignalRequirementLevelWarning {
                     path_or_url: provenance.to_owned(),
-                    group_id,
+                    signal_type: signal_type.to_owned(),
+                    signal_name,
                 });
             }
         };
         for m in &self.metrics {
-            check_requirement_level(m.requirement_level.is_some(), format!("metric.{}", m.name));
+            check_requirement_level(m.requirement_level.is_some(), "metric", m.name.to_string());
         }
         for e in &self.events {
-            check_requirement_level(e.requirement_level.is_some(), format!("event.{}", e.name));
+            check_requirement_level(e.requirement_level.is_some(), "event", e.name.to_string());
         }
         for e in &self.entities {
             check_requirement_level(
                 e.requirement_level.is_some(),
-                format!("entity.{}", e.r#type),
+                "entity",
+                e.r#type.to_string(),
             );
         }
         for s in &self.spans {
-            check_requirement_level(s.requirement_level.is_some(), format!("span.{}", s.r#type));
+            check_requirement_level(s.requirement_level.is_some(), "span", s.r#type.to_string());
             if s.name.templates.is_empty() && s.name.note.is_none() {
-                fatal_errors.push(Error::InvalidGroup {
+                fatal_errors.push(Error::InvalidSignal {
                     path_or_url: provenance.to_owned(),
-                    group_id: format!("span.{}", s.r#type),
+                    signal_type: "span".to_owned(),
+                    signal_name: s.r#type.to_string(),
                     error: "Span must specify `templates` or a `note` for its name".to_owned(),
                 });
             }
@@ -322,22 +325,24 @@ impl SemConvSpecV2 {
         for r in &self.span_refinements {
             if let Some(name) = &r.name {
                 if name.templates.is_empty() && name.note.is_none() {
-                    fatal_errors.push(Error::InvalidGroup {
+                    fatal_errors.push(Error::InvalidSignal {
                         path_or_url: provenance.to_owned(),
-                        group_id: r.id.to_string(),
+                        signal_type: "span".to_owned(),
+                        signal_name: r.id.to_string(),
                         error: "Span refinement must specify `templates` or a `note` when overriding name".to_owned(),
                     });
                 }
             }
         }
         let mut check_identity_requirement_level =
-            |identity: &[IdentityAttributeRef], group_id: String| {
+            |identity: &[IdentityAttributeRef], signal_name: String| {
                 for attr in identity {
                     if attr.requirement_level.is_some() {
-                        errors.push(Error::InvalidAttributeWarning {
+                        errors.push(Error::InvalidSignalAttributeWarning {
                             path_or_url: provenance.to_owned(),
-                            group_id: group_id.clone(),
-                            attribute_id: attr.r#ref.clone(),
+                            signal_type: "entity".to_owned(),
+                            signal_name: signal_name.clone(),
+                            attribute_key: attr.r#ref.clone(),
                             error: "Identity attributes are always required. Setting 'requirement_level' on an identity attribute is deprecated and has no effect.".to_owned(),
                         });
                     }
@@ -353,10 +358,11 @@ impl SemConvSpecV2 {
             if e.identity.is_empty() {
                 fatal_errors.push(Error::EntityMissingIdentity {
                     path_or_url: provenance.to_owned(),
-                    group_id: e.r#type.to_string(),
+                    signal_type: "entity".to_owned(),
+                    signal_name: e.r#type.to_string(),
                 });
             }
-            check_identity_requirement_level(&e.identity, format!("entity.{}", e.r#type));
+            check_identity_requirement_level(&e.identity, e.r#type.to_string());
         }
         for r in &self.entity_refinements {
             let description = r.description.iter().filter_map(|attr| match attr {
@@ -379,7 +385,9 @@ impl SemConvSpecV2 {
             });
             check_duplicate_inline_refs(
                 refs,
-                &format!("attribute_group '{}'", ag.id()),
+                "attribute_group",
+                &ag.id().to_string(),
+                None,
                 provenance,
                 &mut fatal_errors,
             );
@@ -391,7 +399,9 @@ impl SemConvSpecV2 {
             });
             check_duplicate_inline_refs(
                 refs,
-                &format!("metric '{}'", m.name),
+                "metric",
+                &m.name.to_string(),
+                None,
                 provenance,
                 &mut fatal_errors,
             );
@@ -403,14 +413,18 @@ impl SemConvSpecV2 {
             });
             check_duplicate_inline_refs(
                 refs,
-                &format!("span '{}'", s.r#type),
+                "span",
+                &s.r#type.to_string(),
+                None,
                 provenance,
                 &mut fatal_errors,
             );
             for link in &s.links {
                 check_duplicate_inline_refs(
                     link.attributes.iter().map(|a| a.base.r#ref.as_str()),
-                    &format!("span '{}' link to '{}'", s.r#type, link.r#ref),
+                    "span",
+                    &s.r#type.to_string(),
+                    Some(format!("link to '{}'", link.r#ref)),
                     provenance,
                     &mut fatal_errors,
                 );
@@ -423,7 +437,9 @@ impl SemConvSpecV2 {
             });
             check_duplicate_inline_refs(
                 refs,
-                &format!("event '{}'", e.name),
+                "event",
+                &e.name.to_string(),
+                None,
                 provenance,
                 &mut fatal_errors,
             );
@@ -432,14 +448,18 @@ impl SemConvSpecV2 {
             let id_refs = e.identity.iter().map(|r| r.r#ref.as_str());
             check_duplicate_inline_refs(
                 id_refs,
-                &format!("entity '{}' identity", e.r#type),
+                "entity",
+                &e.r#type.to_string(),
+                Some("identity".to_owned()),
                 provenance,
                 &mut fatal_errors,
             );
             let desc_refs = e.description.iter().map(|r| r.r#ref.as_str());
             check_duplicate_inline_refs(
                 desc_refs,
-                &format!("entity '{}' description", e.r#type),
+                "entity",
+                &e.r#type.to_string(),
+                Some("description".to_owned()),
                 provenance,
                 &mut fatal_errors,
             );
@@ -452,7 +472,9 @@ impl SemConvSpecV2 {
             });
             check_duplicate_inline_refs(
                 refs,
-                &format!("metric refinement '{}'", mr.id),
+                "metric",
+                &mr.id.to_string(),
+                None,
                 provenance,
                 &mut fatal_errors,
             );
@@ -465,7 +487,9 @@ impl SemConvSpecV2 {
             });
             check_duplicate_inline_refs(
                 refs,
-                &format!("span refinement '{}'", sr.id),
+                "span",
+                &sr.id.to_string(),
+                None,
                 provenance,
                 &mut fatal_errors,
             );
@@ -478,7 +502,9 @@ impl SemConvSpecV2 {
             });
             check_duplicate_inline_refs(
                 refs,
-                &format!("event refinement '{}'", er.id),
+                "event",
+                &er.id.to_string(),
+                None,
                 provenance,
                 &mut fatal_errors,
             );
@@ -487,7 +513,9 @@ impl SemConvSpecV2 {
             let id_refs = er.identity.iter().map(|r| r.r#ref.as_str());
             check_duplicate_inline_refs(
                 id_refs,
-                &format!("entity refinement '{}' identity", er.id),
+                "entity",
+                &er.id.to_string(),
+                Some("identity".to_owned()),
                 provenance,
                 &mut fatal_errors,
             );
@@ -497,7 +525,9 @@ impl SemConvSpecV2 {
             });
             check_duplicate_inline_refs(
                 desc_refs,
-                &format!("entity refinement '{}' description", er.id),
+                "entity",
+                &er.id.to_string(),
+                Some("description".to_owned()),
                 provenance,
                 &mut fatal_errors,
             );
@@ -529,15 +559,16 @@ impl SemConvSpecV2 {
 fn check_identity_overlap<'a>(
     identity: &[IdentityAttributeRef],
     description: impl Iterator<Item = &'a AttributeRef>,
-    group_id: &SignalId,
+    signal_name: &SignalId,
     provenance: &str,
 ) -> Vec<Error> {
     description
         .filter(|attr| identity.iter().any(|i| i.r#ref == attr.r#ref))
         .map(|attr| Error::AttributeInIdentityAndDescription {
             path_or_url: provenance.to_owned(),
-            group_id: group_id.to_string(),
-            attribute_id: attr.r#ref.clone(),
+            signal_type: "entity".to_owned(),
+            signal_name: signal_name.to_string(),
+            attribute_key: attr.r#ref.clone(),
         })
         .collect()
 }
@@ -545,7 +576,9 @@ fn check_identity_overlap<'a>(
 /// Appends an [`Error::DuplicateAttributeRef`] to `fatal_errors` for each repeated attribute key in `refs`.
 fn check_duplicate_inline_refs<'a>(
     refs: impl IntoIterator<Item = &'a str>,
-    context: &str,
+    signal_type: &'static str,
+    signal_name: &str,
+    section: Option<String>,
     provenance: &str,
     fatal_errors: &mut Vec<Error>,
 ) {
@@ -553,8 +586,10 @@ fn check_duplicate_inline_refs<'a>(
     for r in refs {
         if !seen.insert(r) {
             fatal_errors.push(Error::DuplicateAttributeRef {
-                attr: r.to_owned(),
-                context: context.to_owned(),
+                signal_type,
+                signal_name: signal_name.to_owned(),
+                attribute_key: r.to_owned(),
+                section: section.clone(),
                 provenance: Some(provenance.to_owned()),
             });
         }
@@ -932,19 +967,20 @@ mod tests {
                 assert_eq!(warnings.len(), 2);
                 assert!(matches!(
                     &warnings[0],
-                    Error::InvalidAttributeWarning {
-                        group_id,
-                        attribute_id,
+                    Error::InvalidSignalAttributeWarning {
+                        signal_type,
+                        signal_name,
+                        attribute_key,
                         ..
-                    } if group_id == "entity.k8s.pod" && attribute_id == "k8s.pod.uid"
+                    } if signal_type == "entity" && signal_name == "k8s.pod" && attribute_key == "k8s.pod.uid"
                 ));
                 assert!(matches!(
                     &warnings[1],
-                    Error::InvalidAttributeWarning {
-                        group_id,
-                        attribute_id,
+                    Error::InvalidSignalAttributeWarning {
+                        signal_name,
+                        attribute_key,
                         ..
-                    } if group_id == "entity.k8s.pod.refined" && attribute_id == "k8s.pod.uid"
+                    } if signal_name == "entity.k8s.pod.refined" && attribute_key == "k8s.pod.uid"
                 ));
             }
             _ => panic!("Expected OkWithNFEs"),
@@ -1060,7 +1096,18 @@ mod tests {
         };
 
         let result = spec.validate("test_prov");
-        assert!(matches!(result, WResult::FatalErr(_)));
+        let WResult::FatalErr(err) = result else {
+            panic!("expected FatalErr");
+        };
+        let errs = match err {
+            Error::CompoundError(errs) => errs,
+            e => vec![e],
+        };
+        assert!(errs.iter().any(|e| matches!(
+            e,
+            Error::InvalidSignal { signal_type, signal_name, .. }
+                if signal_type == "span" && signal_name == "test.span"
+        )));
     }
 
     #[test]
@@ -1087,7 +1134,18 @@ mod tests {
         };
 
         let result = spec.validate("test_prov");
-        assert!(matches!(result, WResult::FatalErr(_)));
+        let WResult::FatalErr(err) = result else {
+            panic!("expected FatalErr");
+        };
+        let errs = match err {
+            Error::CompoundError(errs) => errs,
+            e => vec![e],
+        };
+        assert!(errs.iter().any(|e| matches!(
+            e,
+            Error::InvalidSignal { signal_type, signal_name, .. }
+                if signal_type == "span" && signal_name == "test.refinement"
+        )));
     }
 
     #[test]
@@ -1123,9 +1181,10 @@ mod tests {
             WResult::FatalErr(Error::CompoundError(errs)) => {
                 assert!(errs.iter().any(|e| matches!(
                     e,
-                    Error::DuplicateAttributeRef { attr, context, provenance }
-                        if attr == "duplicate.key"
-                            && context == "metric 'test.metric'"
+                    Error::DuplicateAttributeRef { signal_type, signal_name, attribute_key, section: None, provenance }
+                        if attribute_key == "duplicate.key"
+                            && *signal_type == "metric"
+                            && signal_name == "test.metric"
                             && provenance.as_deref() == Some("test_metric_prov")
                 )));
             }
@@ -1163,8 +1222,9 @@ links:
                 assert_eq!(errs.len(), 1);
                 assert!(matches!(
                     &errs[0],
-                    Error::DuplicateAttributeRef { attr, context, .. }
-                        if attr == "duplicate.key" && context == "span 'test.span' link to 'a.span'"
+                    Error::DuplicateAttributeRef { signal_type, signal_name, attribute_key, section, .. }
+                        if attribute_key == "duplicate.key" && *signal_type == "span" && signal_name == "test.span"
+                            && section.as_deref() == Some("link to 'a.span'")
                 ));
             }
             WResult::FatalErr(e) => panic!("Expected CompoundError, got: {e}"),
@@ -1188,8 +1248,8 @@ links:
             WResult::FatalErr(Error::CompoundError(errs)) => {
                 assert!(errs.iter().any(|e| matches!(
                     e,
-                    Error::DuplicateAttributeRef { attr, context, .. }
-                        if attr == "duplicate.key" && context == "attribute_group 'test.group'"
+                    Error::DuplicateAttributeRef { signal_type, signal_name, attribute_key, .. }
+                        if attribute_key == "duplicate.key" && *signal_type == "attribute_group" && signal_name == "test.group"
                 )));
             }
             WResult::FatalErr(e) => panic!("Expected CompoundError, got: {e}"),

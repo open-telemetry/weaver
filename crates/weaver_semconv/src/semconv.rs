@@ -467,7 +467,8 @@ mod tests {
             .unwrap();
         assert!(warnings.iter().any(|w| matches!(
             w,
-            Error::RemovedSignalRequirementLevelWarning { group_id, .. } if group_id == "entity.test"
+            Error::RemovedSignalRequirementLevelWarning { signal_type, signal_name, .. }
+                if signal_type == "entity" && signal_name == "entity.test"
         )));
     }
 
@@ -521,9 +522,11 @@ mod tests {
         let mut ignored: Vec<_> = warnings
             .iter()
             .filter_map(|w| match w {
-                Error::RemovedSignalRequirementLevelWarning { group_id, .. } => {
-                    Some(group_id.as_str())
-                }
+                Error::RemovedSignalRequirementLevelWarning {
+                    signal_type,
+                    signal_name,
+                    ..
+                } => Some(format!("{signal_type}:{signal_name}")),
                 _ => None,
             })
             .collect();
@@ -531,10 +534,10 @@ mod tests {
         assert_eq!(
             ignored,
             [
-                "entity.test.entity",
-                "event.test.event",
-                "metric.test.metric",
-                "span.test.span"
+                "entity:test.entity",
+                "event:test.event",
+                "metric:test.metric",
+                "span:test.span"
             ]
         );
 

@@ -759,17 +759,19 @@ span_refinements:
         .expect("create repo a");
 
         match resolver.load_and_resolve_schema(repo_a, DefaultSchemaVisitor) {
-            crate::WResult::FatalErr(Error::EntityNotFoundInUpgradedSchema {
-                entity_name,
+            crate::WResult::FatalErr(Error::SignalNotFoundInUpgradedSchema {
+                signal_type,
+                signal_name,
                 original_url,
                 upgraded_url,
             }) => {
-                assert_eq!(entity_name, "k8s.cluster");
+                assert_eq!(signal_type, "entity");
+                assert_eq!(signal_name, "k8s.cluster");
                 assert_eq!(original_url, url_c_1_1.to_string());
                 assert_eq!(upgraded_url, url_c_1_2.to_string());
             }
             crate::WResult::FatalErr(e) => {
-                panic!("expected EntityNotFoundInUpgradedSchema (target={target:?}), got {e:?}")
+                panic!("expected SignalNotFoundInUpgradedSchema (target={target:?}), got {e:?}")
             }
             _ => panic!("expected FatalErr on target {target:?}, got success"),
         }

@@ -894,56 +894,57 @@ fn removed_requirement_level_warnings(schema: &V2Schema, path_or_url: &str) -> V
     let signals = registry
         .metrics
         .iter()
-        .map(|m| (m.requirement_level, format!("metric.{}", m.name)))
+        .map(|m| (m.requirement_level, ("metric", m.name.to_string())))
         .chain(
             registry
                 .spans
                 .iter()
-                .map(|s| (s.requirement_level, format!("span.{}", s.r#type))),
+                .map(|s| (s.requirement_level, ("span", s.r#type.to_string()))),
         )
         .chain(
             registry
                 .events
                 .iter()
-                .map(|e| (e.requirement_level, format!("event.{}", e.name))),
+                .map(|e| (e.requirement_level, ("event", e.name.to_string()))),
         )
         .chain(
             registry
                 .entities
                 .iter()
-                .map(|e| (e.requirement_level, format!("entity.{}", e.r#type))),
+                .map(|e| (e.requirement_level, ("entity", e.r#type.to_string()))),
         )
         .chain(
             refinements
                 .metrics
                 .iter()
-                .map(|r| (r.metric.requirement_level, format!("metric.{}", r.id))),
+                .map(|r| (r.metric.requirement_level, ("metric", r.id.to_string()))),
         )
         .chain(
             refinements
                 .spans
                 .iter()
-                .map(|r| (r.span.requirement_level, format!("span.{}", r.id))),
+                .map(|r| (r.span.requirement_level, ("span", r.id.to_string()))),
         )
         .chain(
             refinements
                 .events
                 .iter()
-                .map(|r| (r.event.requirement_level, format!("event.{}", r.id))),
+                .map(|r| (r.event.requirement_level, ("event", r.id.to_string()))),
         )
         .chain(
             refinements
                 .entities
                 .iter()
-                .map(|r| (r.entity.requirement_level, format!("entity.{}", r.id))),
+                .map(|r| (r.entity.requirement_level, ("entity", r.id.to_string()))),
         );
     signals
         .filter(|(level, _)| level.is_some())
-        .map(|(_, group_id)| {
+        .map(|(_, (signal_type, signal_name))| {
             Error::FailToResolveDefinition(
                 weaver_semconv::Error::RemovedSignalRequirementLevelWarning {
                     path_or_url: path_or_url.to_owned(),
-                    group_id,
+                    signal_type: signal_type.to_owned(),
+                    signal_name,
                 },
             )
         })
@@ -1534,13 +1535,15 @@ mod tests {
             .map(|w| match w {
                 Error::FailToResolveDefinition(
                     weaver_semconv::Error::RemovedSignalRequirementLevelWarning {
-                        group_id, ..
+                        signal_type,
+                        signal_name,
+                        ..
                     },
-                ) => group_id.as_str(),
+                ) => format!("{signal_type}:{signal_name}"),
                 other => panic!("Unexpected warning: {other:?}"),
             })
             .collect();
-        assert_eq!(ignored, ["metric.middle.metric", "metric.middle.metric"]);
+        assert_eq!(ignored, ["metric:middle.metric", "metric:middle.metric"]);
     }
 
     #[test]

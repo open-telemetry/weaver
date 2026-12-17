@@ -11,7 +11,7 @@ use weaver_semconv::provenance::Provenance;
 use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::v2::attribute::RequirementLevel;
 
-use super::signals::{EntityAssociations, SignalKind};
+use super::signals::{EntityAssociations, SignalKind, ATTRIBUTE_GROUP};
 use weaver_semconv::v2::metric::InstrumentSpec;
 use weaver_semconv::v2::signal_id::SignalId;
 use weaver_semconv::v2::span::{SpanKindSpec, SpanName};
@@ -392,7 +392,7 @@ impl V2Dependencies {
                     .filter(|a| !a.excluded))
             },
             |orig, chosen| Error::AttributeNotFoundInUpgradedSchema {
-                attribute_name: key.to_owned(),
+                attribute_key: key.to_owned(),
                 original_url: orig.to_string(),
                 upgraded_url: chosen.to_string(),
             },
@@ -433,8 +433,9 @@ impl V2Dependencies {
                     .lookup_attribute_group(id)
                     .filter(|g| !g.excluded && g.is_public))
             },
-            |orig, chosen| Error::GroupNotFoundInUpgradedSchema {
-                group_id: id.to_owned(),
+            |orig, chosen| Error::SignalNotFoundInUpgradedSchema {
+                signal_type: ATTRIBUTE_GROUP.to_owned(),
+                signal_name: id.to_owned(),
                 original_url: orig.to_string(),
                 upgraded_url: chosen.to_string(),
             },
@@ -469,16 +470,17 @@ impl V2Dependencies {
                 if let Some((other_kind, sig)) = d.lookup_signal_any_kind(id) {
                     if !sig.excluded {
                         return Err(Error::InvalidRefinement {
-                            refinement_id: refinement_id.to_owned(),
+                            signal_type: kind.as_str().to_owned(),
+                            signal_name: refinement_id.to_owned(),
                             r#ref: id.to_owned(),
-                            refinement_type: kind.title().to_owned(),
-                            signal_type: other_kind.title().to_owned(),
+                            ref_signal_type: other_kind.as_str().to_owned(),
                         });
                     }
                 }
             }
             return Err(Error::UnresolvedRefinementParent {
-                refinement_id: refinement_id.to_owned(),
+                signal_type: kind.as_str().to_owned(),
+                signal_name: refinement_id.to_owned(),
                 r#ref: id.to_owned(),
                 provenance: provenance.cloned().map(Box::new),
             });
@@ -496,8 +498,9 @@ impl V2Dependencies {
                     .lookup_signal(kind, id)
                     .filter(|s| !s.excluded))
             },
-            |orig, chosen| Error::GroupNotFoundInUpgradedSchema {
-                group_id: id.to_owned(),
+            |orig, chosen| Error::SignalNotFoundInUpgradedSchema {
+                signal_type: kind.as_str().to_owned(),
+                signal_name: id.to_owned(),
                 original_url: orig.to_string(),
                 upgraded_url: chosen.to_string(),
             },
@@ -790,7 +793,7 @@ mod tests {
 
         let err = deps.lookup_attribute("upgraded.key", &ctx).unwrap_err();
         assert!(
-            matches!(err, Error::AttributeNotFoundInUpgradedSchema { ref attribute_name, .. } if attribute_name == "upgraded.key"),
+            matches!(err, Error::AttributeNotFoundInUpgradedSchema { ref attribute_key, .. } if attribute_key == "upgraded.key"),
             "Expected AttributeNotFoundInUpgradedSchema, got: {err:?}"
         );
     }
@@ -834,7 +837,7 @@ mod tests {
             .lookup_signal(SignalKind::Metric, "upgraded.metric", "refiner", None, &ctx)
             .unwrap_err();
         assert!(
-            matches!(err, Error::GroupNotFoundInUpgradedSchema { ref group_id, .. } if group_id == "upgraded.metric"),
+            matches!(err, Error::SignalNotFoundInUpgradedSchema { ref signal_type, ref signal_name, .. } if signal_type == "metric" && signal_name == "upgraded.metric"),
             "Expected GroupNotFoundInUpgradedSchema, got: {err:?}"
         );
     }
