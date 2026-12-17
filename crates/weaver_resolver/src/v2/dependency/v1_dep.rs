@@ -6,7 +6,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use weaver_resolved_schema::convert::v2_namespace_id;
+use weaver_resolved_schema::convert::{is_refinement_of, v2_namespace_id};
 use weaver_resolved_schema::v1::attribute::Attribute as V1Attribute;
 use weaver_resolved_schema::v1::registry::Group;
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema as V1Schema;
@@ -352,10 +352,23 @@ impl V1Dependency {
             SignalKind::Entity => GroupType::Entity,
         };
 
-        let group = self.schema().registry.groups.iter().find(|g| {
-            g.r#type == expected_group_type
+        let mut matched_base = None;
+        let mut matched_refinement = None;
+        for g in &self.schema().registry.groups {
+            if g.r#type == expected_group_type
                 && v2_namespace_id(g).is_some_and(|sig_id| &*sig_id == id)
-        })?;
+            {
+                if is_refinement_of(g) {
+                    if matched_refinement.is_none() {
+                        matched_refinement = Some(g);
+                    }
+                } else {
+                    matched_base = Some(g);
+                    break;
+                }
+            }
+        }
+        let group = matched_base.or(matched_refinement)?;
 
         let meta = self.group_meta(group, my_schema_url);
         let attrs = self.convert_group_attrs(group, my_schema_url);
@@ -424,6 +437,7 @@ impl V1Dependency {
             common: meta.common,
             origin: meta.origin,
             excluded: meta.excluded,
+            is_refinement: is_refinement_of(group),
             entity_associations,
             association_origins,
         })

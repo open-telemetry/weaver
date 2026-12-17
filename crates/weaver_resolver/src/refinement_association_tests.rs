@@ -470,45 +470,70 @@ span_refinements:
         direct_dependencies: vec![],
     };
 
-    for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
-        let mut consumer_loaded = create_registry_with_url(&consumer_url, consumer_yaml);
-        let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut consumer_loaded else {
-            unreachable!()
-        };
-        dependencies.push(Arc::new(dependency.clone()));
+    // V1 still allows refinement chains; V2 rejects refining a refinement.
+    let mut consumer_loaded_v1 = create_registry_with_url(&consumer_url, consumer_yaml);
+    let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut consumer_loaded_v1 else {
+        unreachable!()
+    };
+    dependencies.push(Arc::new(dependency.clone()));
 
-        let v2 = resolve_v2(consumer_loaded, target);
+    let v2 = resolve_v2(consumer_loaded_v1, ResolutionTarget::V1);
 
-        for id in ["consumer.span.step1", "consumer.span.step2"] {
-            let span_ref = v2
-                .refinements
-                .spans
-                .iter()
-                .find(|s| &*s.id == id)
-                .unwrap_or_else(|| {
-                    panic!(
-                        "refinement {id} not found in {:#?} (target={target:?})",
-                        v2.refinements.spans
-                    )
-                });
-            assert_eq!(
-                span_ref.span.entity_associations.len(),
-                1,
-                "Failed for {id} (target={target:?})"
-            );
-            match &span_ref.span.entity_associations[0] {
-                EntityAssociation::Ref(EntityRef { r#type, provenance }) => {
-                    assert_eq!(&**r#type, "common.entity");
-                    assert_eq!(
-                        provenance.source,
-                        Some(DependencyRef(0)),
-                        "Chain refinement {id} must retain DependencyRef(0) (target={target:?})"
-                    );
-                }
-                other => panic!("Expected EntityAssociation::Ref, got {other:?}"),
+    for id in ["consumer.span.step1", "consumer.span.step2"] {
+        let span_ref = v2
+            .refinements
+            .spans
+            .iter()
+            .find(|s| &*s.id == id)
+            .unwrap_or_else(|| {
+                panic!("refinement {id} not found in {:#?}", v2.refinements.spans);
+            });
+        assert_eq!(
+            span_ref.span.entity_associations.len(),
+            1,
+            "Failed for {id}"
+        );
+        match &span_ref.span.entity_associations[0] {
+            EntityAssociation::Ref(EntityRef { r#type, provenance }) => {
+                assert_eq!(&**r#type, "common.entity");
+                assert_eq!(
+                    provenance.source,
+                    Some(DependencyRef(0)),
+                    "Chain refinement {id} must retain DependencyRef(0)"
+                );
             }
+            other => panic!("Expected EntityAssociation::Ref, got {other:?}"),
         }
     }
+
+    let mut consumer_loaded_v2 = create_registry_with_url(&consumer_url, consumer_yaml);
+    let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut consumer_loaded_v2 else {
+        unreachable!()
+    };
+    dependencies.push(Arc::new(dependency));
+
+    let err = WeaverResolver::new(WeaverResolverConfig {
+        target: ResolutionTarget::V2,
+        ..Default::default()
+    })
+    .resolve_loaded(consumer_loaded_v2)
+    .into_result_failing_non_fatal()
+    .expect_err("V2 must reject refining a refinement");
+    assert!(
+        matches!(
+            err,
+            crate::Error::InvalidRefinement {
+                ref signal_type,
+                ref signal_name,
+                ref r#ref,
+                ref ref_signal_type,
+            } if signal_name == "consumer.span.step2"
+                && r#ref == "consumer.span.step1"
+                && signal_type == "span"
+                && ref_signal_type == "span refinement"
+        ),
+        "Expected InvalidRefinement, got: {err:?}"
+    );
 }
 
 #[test]

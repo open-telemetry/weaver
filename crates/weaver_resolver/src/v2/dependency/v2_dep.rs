@@ -32,7 +32,7 @@ enum SignalSlot {
     Base(usize),
 }
 
-/// Builds an `O(1)` signal lookup map preferring `refinements` over `bases` on identical IDs.
+/// Builds an `O(1)` signal lookup map preferring `bases` over `refinements` on identical IDs.
 fn index_signal_slots<'a, R, B>(
     refinements: &'a [R],
     ref_id: impl Fn(&'a R) -> &'a str,
@@ -40,15 +40,15 @@ fn index_signal_slots<'a, R, B>(
     base_id: impl Fn(&'a B) -> &'a str,
 ) -> HashMap<String, SignalSlot> {
     let mut map = HashMap::with_capacity(refinements.len() + bases.len());
-    for (idx, r) in refinements.iter().enumerate() {
-        let _ = map
-            .entry(ref_id(r).to_owned())
-            .or_insert(SignalSlot::Refinement(idx));
-    }
     for (idx, b) in bases.iter().enumerate() {
         let _ = map
             .entry(base_id(b).to_owned())
             .or_insert(SignalSlot::Base(idx));
+    }
+    for (idx, r) in refinements.iter().enumerate() {
+        let _ = map
+            .entry(ref_id(r).to_owned())
+            .or_insert(SignalSlot::Refinement(idx));
     }
     map
 }
@@ -191,9 +191,9 @@ impl V2Dependency {
         let schema = self.schema();
         match kind {
             SignalKind::Span => {
-                let span = match *self.span_index.get(id)? {
-                    SignalSlot::Refinement(i) => &schema.refinements.spans[i].span,
-                    SignalSlot::Base(i) => &schema.registry.spans[i],
+                let (span, is_refinement) = match *self.span_index.get(id)? {
+                    SignalSlot::Refinement(i) => (&schema.refinements.spans[i].span, true),
+                    SignalSlot::Base(i) => (&schema.registry.spans[i], false),
                 };
                 let attributes = span
                     .attributes
@@ -220,6 +220,7 @@ impl V2Dependency {
                     common: span.common.clone(),
                     origin: self.source_url(span.provenance.source),
                     excluded: is_excluded(&span.common.annotations),
+                    is_refinement,
                     entity_associations: EntityAssociations::Resolved(
                         span.entity_associations.clone(),
                     ),
@@ -227,9 +228,9 @@ impl V2Dependency {
                 })
             }
             SignalKind::Metric => {
-                let metric = match *self.metric_index.get(id)? {
-                    SignalSlot::Refinement(i) => &schema.refinements.metrics[i].metric,
-                    SignalSlot::Base(i) => &schema.registry.metrics[i],
+                let (metric, is_refinement) = match *self.metric_index.get(id)? {
+                    SignalSlot::Refinement(i) => (&schema.refinements.metrics[i].metric, true),
+                    SignalSlot::Base(i) => (&schema.registry.metrics[i], false),
                 };
                 let attributes = self.resolve_signal_attrs(
                     metric
@@ -248,6 +249,7 @@ impl V2Dependency {
                     common: metric.common.clone(),
                     origin: self.source_url(metric.provenance.source),
                     excluded: is_excluded(&metric.common.annotations),
+                    is_refinement,
                     entity_associations: EntityAssociations::Resolved(
                         metric.entity_associations.clone(),
                     ),
@@ -255,9 +257,9 @@ impl V2Dependency {
                 })
             }
             SignalKind::Event => {
-                let event = match *self.event_index.get(id)? {
-                    SignalSlot::Refinement(i) => &schema.refinements.events[i].event,
-                    SignalSlot::Base(i) => &schema.registry.events[i],
+                let (event, is_refinement) = match *self.event_index.get(id)? {
+                    SignalSlot::Refinement(i) => (&schema.refinements.events[i].event, true),
+                    SignalSlot::Base(i) => (&schema.registry.events[i], false),
                 };
                 let attributes = self.resolve_signal_attrs(
                     event
@@ -274,6 +276,7 @@ impl V2Dependency {
                     common: event.common.clone(),
                     origin: self.source_url(event.provenance.source),
                     excluded: is_excluded(&event.common.annotations),
+                    is_refinement,
                     entity_associations: EntityAssociations::Resolved(
                         event.entity_associations.clone(),
                     ),
@@ -281,9 +284,9 @@ impl V2Dependency {
                 })
             }
             SignalKind::Entity => {
-                let entity = match *self.entity_index.get(id)? {
-                    SignalSlot::Refinement(i) => &schema.refinements.entities[i].entity,
-                    SignalSlot::Base(i) => &schema.registry.entities[i],
+                let (entity, is_refinement) = match *self.entity_index.get(id)? {
+                    SignalSlot::Refinement(i) => (&schema.refinements.entities[i].entity, true),
+                    SignalSlot::Base(i) => (&schema.registry.entities[i], false),
                 };
                 let identity = entity
                     .identity
@@ -306,6 +309,7 @@ impl V2Dependency {
                     common: entity.common.clone(),
                     origin: self.source_url(entity.provenance.source),
                     excluded: is_excluded(&entity.common.annotations),
+                    is_refinement,
                     entity_associations: EntityAssociations::Resolved(vec![]),
                     association_origins: BTreeMap::new(),
                 })

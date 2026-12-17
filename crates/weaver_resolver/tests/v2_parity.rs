@@ -5501,3 +5501,403 @@ fn strip_signal_prefix(id: &str) -> &str {
         .find_map(|p| id.strip_prefix(p))
         .unwrap_or(id)
 }
+
+#[test]
+fn test_v2_disallows_refining_local_refinements() {
+    let base_yaml = r#"file_format: definition/2
+attributes:
+  - key: entity.id
+    type: string
+    brief: entity id
+    stability: stable
+metrics:
+  - name: base.metric
+    brief: base metric
+    instrument: counter
+    unit: "1"
+    stability: stable
+spans:
+  - type: base.span
+    kind: internal
+    brief: base span
+    stability: stable
+    name:
+      note: base span
+events:
+  - name: base.event
+    brief: base event
+    stability: stable
+entities:
+  - type: base.entity
+    brief: base entity
+    stability: stable
+    identity:
+      - ref: entity.id
+metric_refinements:
+  - id: refined.metric
+    ref: base.metric
+span_refinements:
+  - id: refined.span
+    ref: base.span
+event_refinements:
+  - id: refined.event
+    ref: base.event
+entity_refinements:
+  - id: refined.entity
+    ref: base.entity
+"#;
+
+    let cases = [
+        (
+            "metric_refinements:\n  - id: refined2.metric\n    ref: refined.metric\n",
+            "refined2.metric",
+            "refined.metric",
+            "metric",
+            "metric refinement",
+        ),
+        (
+            "span_refinements:\n  - id: refined2.span\n    ref: refined.span\n",
+            "refined2.span",
+            "refined.span",
+            "span",
+            "span refinement",
+        ),
+        (
+            "event_refinements:\n  - id: refined2.event\n    ref: refined.event\n",
+            "refined2.event",
+            "refined.event",
+            "event",
+            "event refinement",
+        ),
+        (
+            "entity_refinements:\n  - id: refined2.entity\n    ref: refined.entity\n",
+            "refined2.entity",
+            "refined.entity",
+            "entity",
+            "entity refinement",
+        ),
+        (
+            "span_refinements:\n  - id: cross.span\n    ref: refined.metric\n",
+            "cross.span",
+            "refined.metric",
+            "span",
+            "metric refinement",
+        ),
+        (
+            "metric_refinements:\n  - id: self.metric\n    ref: self.metric\n",
+            "self.metric",
+            "self.metric",
+            "metric",
+            "metric refinement",
+        ),
+    ];
+
+    for (extra, expected_id, expected_ref, expected_ref_type, expected_sig_type) in cases {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let reg_dir = dir.path().join("registry");
+        std::fs::create_dir_all(&reg_dir).expect("mkdir");
+        std::fs::write(
+            reg_dir.join("manifest.yaml"),
+            "file_format: definition_manifest/2.0\nschema_url: https://example.com/local/1.0.0\n",
+        )
+        .expect("write manifest");
+        std::fs::write(reg_dir.join("base.yaml"), base_yaml).expect("write base");
+        std::fs::write(
+            reg_dir.join("nested.yaml"),
+            format!("file_format: definition/2\n{extra}"),
+        )
+        .expect("write nested");
+
+        match resolve_fixture(dir.path().to_str().unwrap(), ResolutionTarget::V2) {
+            Err(Error::InvalidRefinement {
+                signal_type,
+                signal_name,
+                r#ref,
+                ref_signal_type,
+            }) => {
+                assert_eq!(signal_name, expected_id);
+                assert_eq!(r#ref, expected_ref);
+                assert_eq!(signal_type, expected_ref_type);
+                assert_eq!(ref_signal_type, expected_sig_type);
+            }
+            other => panic!(
+                "expected InvalidRefinement for {expected_id} -> {expected_ref}, got {other:?}"
+            ),
+        }
+    }
+
+    // V1 path remains unaffected for local chained refinements.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let reg_dir = dir.path().join("registry");
+    std::fs::create_dir_all(&reg_dir).expect("mkdir");
+    std::fs::write(
+        reg_dir.join("manifest.yaml"),
+        "file_format: definition_manifest/2.0\nschema_url: https://example.com/local-v1/1.0.0\n",
+    )
+    .expect("write manifest");
+    std::fs::write(
+        reg_dir.join("schema.yaml"),
+        r#"file_format: definition/2
+metrics:
+  - name: base.metric
+    brief: base metric
+    instrument: counter
+    unit: "1"
+    stability: stable
+metric_refinements:
+  - id: metric.refined.metric
+    ref: base.metric
+  - id: metric.refined2.metric
+    ref: refined.metric
+"#,
+    )
+    .expect("write schema");
+    let _ = resolve_fixture(dir.path().to_str().unwrap(), ResolutionTarget::V1)
+        .expect("V1 path should still resolve local chained refinements");
+}
+
+#[test]
+fn test_v2_disallows_refining_v2_dependency_refinements() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dep_dir = dir.path().join("dep");
+    let consumer_dir = dir.path().join("consumer").join("registry");
+    std::fs::create_dir_all(&dep_dir).expect("mkdir dep");
+    std::fs::create_dir_all(&consumer_dir).expect("mkdir consumer");
+
+    std::fs::write(
+        dep_dir.join("manifest.yaml"),
+        "file_format: definition_manifest/2.0\nschema_url: https://example.com/dep/1.0.0\n",
+    )
+    .expect("write dep manifest");
+    std::fs::write(
+        dep_dir.join("schema.yaml"),
+        r#"file_format: definition/2
+metrics:
+  - name: base.metric
+    brief: base metric
+    instrument: counter
+    unit: "1"
+    stability: stable
+metric_refinements:
+  - id: refined.metric
+    ref: base.metric
+"#,
+    )
+    .expect("write dep schema");
+
+    std::fs::write(
+        consumer_dir.join("manifest.yaml"),
+        format!(
+            "file_format: definition_manifest/2.0\nschema_url: https://example.com/consumer/1.0.0\ndependencies:\n  - schema_url: https://example.com/dep/1.0.0\n    registry_path: {}\n",
+            dep_dir.display()
+        ),
+    )
+    .expect("write consumer manifest");
+
+    // Same-kind dependency refinement is rejected.
+    std::fs::write(
+        consumer_dir.join("schema.yaml"),
+        "file_format: definition/2\nmetric_refinements:\n  - id: leaf.metric\n    ref: refined.metric\n",
+    )
+    .expect("write consumer schema");
+    match resolve_fixture(
+        consumer_dir.parent().unwrap().to_str().unwrap(),
+        ResolutionTarget::V2,
+    ) {
+        Err(Error::InvalidRefinement {
+            signal_type,
+            signal_name,
+            r#ref,
+            ref_signal_type,
+        }) => {
+            assert_eq!(signal_name, "leaf.metric");
+            assert_eq!(r#ref, "refined.metric");
+            assert_eq!(signal_type, "metric");
+            assert_eq!(ref_signal_type, "metric refinement");
+        }
+        other => panic!("expected InvalidRefinement, got {other:?}"),
+    }
+
+    // Cross-kind dependency refinement is rejected with the refinement's kind.
+    std::fs::write(
+        consumer_dir.join("schema.yaml"),
+        "file_format: definition/2\nspan_refinements:\n  - id: leaf.span\n    ref: refined.metric\n",
+    )
+    .expect("write consumer schema");
+    match resolve_fixture(
+        consumer_dir.parent().unwrap().to_str().unwrap(),
+        ResolutionTarget::V2,
+    ) {
+        Err(Error::InvalidRefinement {
+            signal_type,
+            signal_name,
+            r#ref,
+            ref_signal_type,
+        }) => {
+            assert_eq!(signal_name, "leaf.span");
+            assert_eq!(r#ref, "refined.metric");
+            assert_eq!(signal_type, "span");
+            assert_eq!(ref_signal_type, "metric refinement");
+        }
+        other => panic!("expected InvalidRefinement, got {other:?}"),
+    }
+
+    // Refining the dependency base signal still succeeds even when another local refinement reuses the base id.
+    std::fs::write(
+        consumer_dir.join("schema.yaml"),
+        r#"file_format: definition/2
+metric_refinements:
+  - id: base.metric
+    ref: base.metric
+  - id: other.metric
+    ref: base.metric
+"#,
+    )
+    .expect("write consumer schema");
+    let resolved = resolve_fixture(
+        consumer_dir.parent().unwrap().to_str().unwrap(),
+        ResolutionTarget::V2,
+    )
+    .expect(
+        "refining a dependency base signal alongside a same-id local refinement should succeed",
+    );
+    assert!(resolved
+        .refinements
+        .metrics
+        .iter()
+        .any(|m| &*m.id == "base.metric"));
+    assert!(resolved
+        .refinements
+        .metrics
+        .iter()
+        .any(|m| &*m.id == "other.metric"));
+
+    // Multi-dependency: Dep A defines base `base.metric`, Dep B refines it with `id: base.metric`.
+    // A consumer depending on both resolves `ref: base.metric` to Dep A's base without ambiguity.
+    let dep_b_dir = dir.path().join("dep_b");
+    let multi_consumer_dir = dir.path().join("multi_consumer").join("registry");
+    std::fs::create_dir_all(&dep_b_dir).expect("mkdir dep_b");
+    std::fs::create_dir_all(&multi_consumer_dir).expect("mkdir multi_consumer");
+    std::fs::write(
+        dep_b_dir.join("manifest.yaml"),
+        format!(
+            "file_format: definition_manifest/2.0\nschema_url: https://example.com/dep_b/1.0.0\ndependencies:\n  - schema_url: https://example.com/dep/1.0.0\n    registry_path: {}\n",
+            dep_dir.display()
+        ),
+    )
+    .expect("write dep_b manifest");
+    std::fs::write(
+        dep_b_dir.join("schema.yaml"),
+        "file_format: definition/2\nmetric_refinements:\n  - id: base.metric\n    ref: base.metric\n",
+    )
+    .expect("write dep_b schema");
+    std::fs::write(
+        multi_consumer_dir.join("manifest.yaml"),
+        format!(
+            "file_format: definition_manifest/2.0\nschema_url: https://example.com/multi/1.0.0\ndependencies:\n  - schema_url: https://example.com/dep/1.0.0\n    registry_path: {}\n  - schema_url: https://example.com/dep_b/1.0.0\n    registry_path: {}\n",
+            dep_dir.display(),
+            dep_b_dir.display()
+        ),
+    )
+    .expect("write multi_consumer manifest");
+    std::fs::write(
+        multi_consumer_dir.join("schema.yaml"),
+        "file_format: definition/2\nmetric_refinements:\n  - id: consumer.metric\n    ref: base.metric\n",
+    )
+    .expect("write multi_consumer schema");
+    let multi_resolved = resolve_fixture(
+        multi_consumer_dir.parent().unwrap().to_str().unwrap(),
+        ResolutionTarget::V2,
+    )
+    .expect("base signal in Dep A should win over same-id refinement in Dep B");
+    assert!(multi_resolved
+        .refinements
+        .metrics
+        .iter()
+        .any(|m| &*m.id == "consumer.metric"));
+}
+
+#[test]
+fn test_v2_disallows_refining_v1_dependency_refinements() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dep_dir = dir.path().join("dep");
+    let consumer_dir = dir.path().join("consumer").join("registry");
+    std::fs::create_dir_all(&dep_dir).expect("mkdir dep");
+    std::fs::create_dir_all(&consumer_dir).expect("mkdir consumer");
+
+    std::fs::write(
+        dep_dir.join("manifest.yaml"),
+        "file_format: definition_manifest/2.0\nschema_url: https://example.com/dep/1.0.0\n",
+    )
+    .expect("write dep manifest");
+    std::fs::write(
+        dep_dir.join("spans.yaml"),
+        r#"groups:
+  - id: span.base.op
+    type: span
+    span_kind: server
+    brief: base op
+    stability: stable
+  - id: span.mid.op
+    type: span
+    extends: span.base.op
+    brief: mid refinement
+    stability: stable
+"#,
+    )
+    .expect("write dep spans");
+
+    std::fs::write(
+        consumer_dir.join("manifest.yaml"),
+        format!(
+            "file_format: definition_manifest/2.0\nschema_url: https://example.com/consumer/1.0.0\ndependencies:\n  - schema_url: https://example.com/dep/1.0.0\n    registry_path: {}\n",
+            dep_dir.display()
+        ),
+    )
+    .expect("write consumer manifest");
+
+    std::fs::write(
+        consumer_dir.join("schema.yaml"),
+        "file_format: definition/2\nspan_refinements:\n  - id: leaf.op\n    ref: mid.op\n",
+    )
+    .expect("write consumer schema");
+    match resolve_fixture(
+        consumer_dir.parent().unwrap().to_str().unwrap(),
+        ResolutionTarget::V2,
+    ) {
+        Err(Error::InvalidRefinement {
+            signal_type,
+            signal_name,
+            r#ref,
+            ref_signal_type,
+        }) => {
+            assert_eq!(signal_name, "leaf.op");
+            assert_eq!(r#ref, "mid.op");
+            assert_eq!(signal_type, "span");
+            assert_eq!(ref_signal_type, "span refinement");
+        }
+        other => panic!("expected InvalidRefinement, got {other:?}"),
+    }
+
+    // Refining the V1 base span still succeeds (with the expected V1-dependency NFE warning).
+    std::fs::write(
+        consumer_dir.join("schema.yaml"),
+        "file_format: definition/2\nspan_refinements:\n  - id: leaf.op\n    ref: base.op\n",
+    )
+    .expect("write consumer schema");
+    let repo = RegistryRepo::try_new(
+        None,
+        &VirtualDirectoryPath::LocalFolder {
+            path: consumer_dir.display().to_string(),
+        },
+        &mut vec![],
+    )
+    .expect("consumer repo");
+    let config = WeaverResolverConfig::default().with_target(ResolutionTarget::V2);
+    match WeaverResolver::new(config).load_and_resolve_schema(repo, DefaultSchemaVisitor) {
+        WResult::Ok(_) | WResult::OkWithNFEs(_, _) => {}
+        WResult::FatalErr(e) => {
+            panic!("refining a V1 dependency base span should succeed, got: {e:?}")
+        }
+    }
+}
