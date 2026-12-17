@@ -376,10 +376,16 @@ impl V1Dependency {
         // Prefer non-excluded entries, and bases over refinements within each tier.
         let mut best: Option<(&Group, u8, bool)> = None;
         for g in &self.schema().registry.groups {
-            if g.r#type == expected_group_type
-                && v2_namespace_id(g).is_some_and(|sig_id| &*sig_id == id)
-            {
-                let is_ref = self.is_group_refinement(g);
+            if g.r#type != expected_group_type {
+                continue;
+            }
+            let is_ref = self.is_group_refinement(g);
+            let matches = if is_ref {
+                &*kind.normalize_id(&SignalId::from(g.id.as_str())) == id
+            } else {
+                v2_namespace_id(g).is_some_and(|sig_id| &*sig_id == id)
+            };
+            if matches {
                 let excluded = g.annotations.as_ref().is_some_and(is_excluded);
                 let rank = (u8::from(excluded) << 1) | u8::from(is_ref);
                 if best.is_none_or(|(_, best_rank, _)| rank < best_rank) {
@@ -1038,6 +1044,45 @@ mod tests {
         v1_schema.registry.groups.push(base_span);
         v1_schema.registry.groups.push(mid_span);
 
+        let base_metric = Group {
+            id: "metric.base.count".to_owned(),
+            r#type: GroupType::Metric,
+            brief: "base metric".to_owned(),
+            note: None,
+            prefix: String::new(),
+            extends: None,
+            stability: None,
+            deprecated: None,
+            attributes: vec![],
+            span_kind: None,
+            span_name: None,
+            span_links: Vec::new(),
+            events: vec![],
+            metric_name: Some("base.count".to_owned()),
+            instrument: Some(weaver_semconv::v1::group::InstrumentSpec::Counter),
+            unit: Some("1".to_owned()),
+            name: None,
+            lineage: None,
+            display_name: None,
+            body: None,
+            annotations: None,
+            entity_associations: vec![],
+            visibility: None,
+            is_v2: false,
+        };
+        let mut mid_metric_lineage = weaver_resolved_schema::v1::lineage::GroupLineage::new(
+            weaver_semconv::provenance::Provenance::new(
+                SchemaUrl::try_from("https://example.com/v1/1.0.0").unwrap(),
+                "metrics.yaml",
+            ),
+        );
+        mid_metric_lineage.extends_group = Some("metric.base.count".to_owned());
+        let mut mid_metric = base_metric.clone();
+        mid_metric.id = "metric.mid.count".to_owned();
+        mid_metric.lineage = Some(mid_metric_lineage);
+        v1_schema.registry.groups.push(base_metric);
+        v1_schema.registry.groups.push(mid_metric);
+
         let dep = V1Dependency::new(v1_schema);
         let base = dep
             .lookup_signal(SignalKind::Span, "base.op")
@@ -1047,5 +1092,14 @@ mod tests {
             .lookup_signal(SignalKind::Span, "mid.op")
             .expect("mid span");
         assert!(mid.is_refinement);
+
+        let base_m = dep
+            .lookup_signal(SignalKind::Metric, "base.count")
+            .expect("base metric");
+        assert!(!base_m.is_refinement);
+        let mid_m = dep
+            .lookup_signal(SignalKind::Metric, "mid.count")
+            .expect("mid metric");
+        assert!(mid_m.is_refinement);
     }
 }
