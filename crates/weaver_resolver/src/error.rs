@@ -268,9 +268,11 @@ pub enum Error {
     },
 
     /// A `ref_group` references a signal instead of an `attribute_group`.
-    #[error("The {signal_type} `{signal_name}` uses `ref_group: {ref_group}`, which references a `{ref_signal_type}` signal rather than an `attribute_group`. Extract a shared `attribute_group` instead; referencing signals via `ref_group` is deprecated and will be removed in a future version.{provenance}", provenance = format_provenance(.provenance))]
-    #[diagnostic(severity(Warning))]
-    DeprecatedSignalRefGroup {
+    #[error("The {signal_type} `{signal_name}` uses `ref_group: {ref_group}`, which references a `{ref_signal_type}` signal rather than an `attribute_group`.{provenance}", provenance = format_provenance(.provenance))]
+    #[diagnostic(help(
+        "`ref_group` can only reference `attribute_groups`. Extract the shared attributes into an `attribute_group` and reference it from both definitions."
+    ))]
+    SignalRefGroup {
         /// The kind of definition containing the `ref_group` (a signal type or `attribute_group`).
         signal_type: String,
         /// The name of the signal, group, or refinement containing the `ref_group`.

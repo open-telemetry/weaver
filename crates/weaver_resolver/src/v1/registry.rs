@@ -155,7 +155,7 @@ pub(crate) fn resolve_registry_with_dependencies<C: SchemaCacheLookup>(
         return WResult::FatalErr(e);
     }
 
-    if let Err(e) = resolve_extends_references(&mut ureg, cache_lookup, &mut errors) {
+    if let Err(e) = resolve_extends_references(&mut ureg, cache_lookup) {
         return WResult::FatalErr(e);
     }
 
@@ -429,7 +429,6 @@ fn group_from_spec(group: GroupSpecWithProvenance) -> UnresolvedGroup {
             metric_name: group.spec.metric_name,
             instrument: group.spec.instrument,
             unit: group.spec.unit,
-            requirement_level: group.spec.requirement_level,
             name: group.spec.name,
             lineage: Some(GroupLineage::new(group.provenance.clone())),
             display_name: group.spec.display_name,
@@ -747,9 +746,30 @@ fn resolve_attribute_references<C: SchemaCacheLookup>(
     Ok(())
 }
 
+/// Resolved groups by id. A V2 span `s` and an attribute group `span.s` share the converted id
+/// `span.s`, so attribute groups are also kept separately for `ref_group` lookups.
+#[derive(Default)]
+struct GroupIndex {
+    all: HashMap<String, GroupSummary>,
+    attribute_groups: HashMap<String, GroupSummary>,
+}
+
+impl GroupIndex {
+    fn insert(&mut self, id: String, summary: GroupSummary) {
+        if summary.r#type == GroupType::AttributeGroup {
+            _ = self.attribute_groups.insert(id.clone(), summary.clone());
+        }
+        _ = self.all.insert(id, summary);
+    }
+
+    fn get_ref_group(&self, id: &str) -> Option<&GroupSummary> {
+        self.attribute_groups.get(id).or_else(|| self.all.get(id))
+    }
+}
+
 /// Clears pending inheritance fields on `unresolved_group` and inserts its `GroupSummary` into `group_index`.
 fn add_resolved_group_to_index(
-    group_index: &mut HashMap<String, GroupSummary>,
+    group_index: &mut GroupIndex,
     unresolved_group: &mut UnresolvedGroup,
     resolved_group_count: &mut usize,
     association_origins: BTreeMap<String, SchemaUrl>,
@@ -770,7 +790,7 @@ fn add_resolved_group_to_index(
         GroupSummary::from_without_attributes(&unresolved_group.group, GroupSource::Local);
     summary.attributes = unresolved_group.attributes.clone();
     summary.association_origins = association_origins;
-    _ = group_index.insert(unresolved_group.group.id.clone(), summary);
+    group_index.insert(unresolved_group.group.id.clone(), summary);
     *resolved_group_count += 1;
 }
 
@@ -778,17 +798,15 @@ fn add_resolved_group_to_index(
 /// if any target is unresolved, excluded, or introduces duplicate attribute IDs.
 fn collect_included_group_attrs<'a>(
     group: &UnresolvedGroup,
-    group_index: &'a HashMap<String, GroupSummary>,
+    group_index: &'a GroupIndex,
     errors: &mut Vec<Error>,
-    warnings: &mut Vec<Error>,
 ) -> Option<Vec<(String, &'a [UnresolvedAttribute])>> {
     let mut seen_attr_ids = HashSet::new();
     let mut included = Vec::new();
     let mut all_resolved = true;
-    let mut pending_warnings = Vec::new();
 
     for include_group in group.include_groups.iter() {
-        let Some(summary) = group_index.get(include_group) else {
+        let Some(summary) = group_index.get_ref_group(include_group) else {
             errors.push(Error::UnresolvedIncludeRef {
                 group_id: group.group.id.clone(),
                 include_ref: include_group.clone(),
@@ -809,13 +827,15 @@ fn collect_included_group_attrs<'a>(
                 GroupType::Event => "event",
                 _ => "signal",
             };
-            pending_warnings.push(Error::DeprecatedSignalRefGroup {
+            errors.push(Error::SignalRefGroup {
                 signal_type: group_type_name(&group.group.r#type).to_owned(),
                 signal_name: group.group.id.clone(),
                 ref_group: include_group.clone(),
                 ref_signal_type: signal_type.to_owned(),
                 provenance: group.provenance.clone().map(Box::new),
             });
+            all_resolved = false;
+            continue;
         }
         for attr in &summary.attributes {
             if !seen_attr_ids.insert(attr.spec.id()) {
@@ -830,7 +850,6 @@ fn collect_included_group_attrs<'a>(
     }
 
     if all_resolved {
-        warnings.extend(pending_warnings);
         Some(included)
     } else {
         None
@@ -909,7 +928,6 @@ fn inherit_v2_refinement_fields(
     if refinement.group.r#type == GroupType::Event {
         refinement.group.name = parent.name.clone();
     }
-    refinement.group.requirement_level = parent.requirement_level.clone();
 
     if refinement.group.stability.is_none() {
         refinement.group.stability = parent.stability.clone();
@@ -950,7 +968,6 @@ fn inherit_v2_refinement_fields(
 fn resolve_extends_references<C: SchemaCacheLookup>(
     ureg: &mut UnresolvedRegistry,
     cache_lookup: &C,
-    warnings: &mut Vec<Error>,
 ) -> Result<(), Error> {
     let mut fatal_errors: Vec<Error> = vec![];
     let defined_roles = AttributeRoles::new(&ureg.groups, &ureg.dependencies);
@@ -959,7 +976,7 @@ fn resolve_extends_references<C: SchemaCacheLookup>(
         let mut resolved_group_count = 0;
         let mut inherited_origins_to_record = Vec::new();
 
-        let mut group_index = HashMap::new();
+        let mut group_index = GroupIndex::default();
         let dependencies = &ureg.dependencies;
         // TODO - we need to add in the *dependencies* registry here for lookups.
         for group in ureg.groups.iter() {
@@ -983,7 +1000,7 @@ fn resolve_extends_references<C: SchemaCacheLookup>(
                 {
                     summary.association_origins = origins.clone();
                 }
-                _ = group_index.insert(group.group.id.clone(), summary);
+                group_index.insert(group.group.id.clone(), summary);
             }
         }
         // Resolve every group's `extends` (parent signal) and `include_groups`
@@ -998,20 +1015,16 @@ fn resolve_extends_references<C: SchemaCacheLookup>(
             }
 
             // Attribute priority, low to high: parent (`extends`), included (`ref_group`), own (`ref`)
-            let included = match collect_included_group_attrs(
-                unresolved_group,
-                &group_index,
-                &mut errors,
-                warnings,
-            ) {
-                Some(included) => included,
-                None => continue,
-            };
+            let included =
+                match collect_included_group_attrs(unresolved_group, &group_index, &mut errors) {
+                    Some(included) => included,
+                    None => continue,
+                };
             let mut parent = match unresolved_group.group.extends.clone() {
                 Some(parent_ref) => match resolve_refinement_parent(
                     unresolved_group,
                     &parent_ref,
-                    &group_index,
+                    &group_index.all,
                     dependencies,
                     cache_lookup,
                     &mut errors,
@@ -1027,12 +1040,13 @@ fn resolve_extends_references<C: SchemaCacheLookup>(
                             && unresolved_group.group.r#type == GroupType::Entity
                         {
                             let parent_type = group_index
+                                .all
                                 .get(&parent_ref)
                                 .map(|s| s.r#type.clone())
                                 .or_else(|| {
                                     lookup_group_with_dependencies(
                                         dependencies,
-                                        &group_index,
+                                        &group_index.all,
                                         &parent_ref,
                                         &unresolved_group.group.id,
                                         cache_lookup,
@@ -1684,7 +1698,6 @@ mod tests {
             metric_name: Default::default(),
             instrument: Default::default(),
             unit: Default::default(),
-            requirement_level: Default::default(),
             name: Default::default(),
             lineage: Some(weaver_resolved_schema::v1::lineage::GroupLineage::new(
                 Provenance {
@@ -2153,7 +2166,6 @@ groups:
                     metric_name: Default::default(),
                     instrument: Default::default(),
                     unit: Default::default(),
-                    requirement_level: Default::default(),
                     name: Default::default(),
                     lineage: Default::default(),
                     display_name: Default::default(),
@@ -2256,7 +2268,6 @@ groups:
                         metric_name: Default::default(),
                         instrument: Default::default(),
                         unit: Default::default(),
-                        requirement_level: Default::default(),
                         name: Default::default(),
                         lineage: Default::default(),
                         display_name: Default::default(),
@@ -2294,7 +2305,6 @@ groups:
                         metric_name: Default::default(),
                         instrument: Default::default(),
                         unit: Default::default(),
-                        requirement_level: Default::default(),
                         name: Default::default(),
                         lineage: Default::default(),
                         display_name: Default::default(),
@@ -2332,7 +2342,6 @@ groups:
                         metric_name: Default::default(),
                         instrument: Default::default(),
                         unit: Default::default(),
-                        requirement_level: Default::default(),
                         name: Default::default(),
                         lineage: Default::default(),
                         display_name: Default::default(),
@@ -2526,7 +2535,6 @@ groups:
                 note: None,
             }),
             span_links: Vec::new(),
-            requirement_level: None,
         };
 
         let registry = Registry {

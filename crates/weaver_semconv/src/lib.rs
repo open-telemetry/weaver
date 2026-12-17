@@ -307,6 +307,22 @@ pub enum Error {
         error: String,
     },
 
+    /// A signal sets `requirement_level`, which is no longer supported and is ignored.
+    /// Elevated to an error with `--future`.
+    #[error("The {signal_type} `{signal_name}` sets `requirement_level`, which is no longer supported and is ignored.\nProvenance: {path_or_url:?}")]
+    #[diagnostic(
+        severity(Warning),
+        help("Remove `requirement_level` from the signal. To mark a signal as opt-in, use annotations, e.g. `annotations: {{ advisory: {{ opt_in: true }} }}`.")
+    )]
+    RemovedSignalRequirementLevelWarning {
+        /// The path or URL of the semantic convention asset.
+        path_or_url: String,
+        /// The kind of signal (`metric`, `span`, `event`, or `entity`).
+        signal_type: String,
+        /// The name of the signal or refinement id (the group id on the legacy v1 path).
+        signal_name: String,
+    },
+
     /// The semantic convention asset contains an invalid attribute definition.
     #[error("Invalid attribute definition detected while resolving '{path_or_url:?}' (group_id='{group_id}', attribute_id='{attribute_id}'). {error}")]
     InvalidAttribute {
@@ -374,32 +390,6 @@ pub enum Error {
         path_or_url: String,
         /// The group id of the attribute.
         group_id: String,
-    },
-
-    /// This warning indicates that a signal group does not set a requirement level.
-    /// It is treated as a non-critical warning unless the `--future` flag is enabled.
-    /// With the `--future` flag, this warning is elevated to an error.
-    #[error("The signal group `{group_id}` does not set `requirement_level`. This will be required in the future.\nProvenance: {path_or_url:?}")]
-    #[diagnostic(severity(Warning))]
-    MissingRequirementLevelWarning {
-        /// The path or URL of the semantic convention asset.
-        path_or_url: String,
-        /// The group id of the signal.
-        group_id: String,
-    },
-
-    /// A v2 signal does not set a requirement level.
-    /// It is treated as a non-critical warning unless the `--future` flag is enabled.
-    /// With the `--future` flag, this warning is elevated to an error.
-    #[error("The {signal_type} `{signal_name}` does not set `requirement_level`. This will be required in the future.\nProvenance: {path_or_url:?}")]
-    #[diagnostic(severity(Warning))]
-    SignalMissingRequirementLevelWarning {
-        /// The path or URL of the semantic convention asset.
-        path_or_url: String,
-        /// The kind of signal (`metric`, `span`, `event`, or `entity`).
-        signal_type: String,
-        /// The name of the signal.
-        signal_name: String,
     },
 
     /// The semantic convention spec contains an invalid v2 signal or refinement definition.

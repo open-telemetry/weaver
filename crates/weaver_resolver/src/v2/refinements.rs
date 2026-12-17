@@ -228,7 +228,6 @@ fn prepare_refinement_attributes<C: SchemaCacheLookup>(
     is_consumer_excluded: bool,
     is_span_consumer: bool,
     provenance: Option<&SemconvProvenance>,
-    warnings: &mut Vec<Error>,
 ) -> Result<
     (
         BTreeMap<String, GroupAttributeItem>,
@@ -244,7 +243,6 @@ fn prepare_refinement_attributes<C: SchemaCacheLookup>(
         is_consumer_excluded,
         is_span_consumer,
         provenance,
-        warnings,
     )?;
 
     let mut included_group_attrs = HashMap::new();
@@ -365,7 +363,6 @@ fn resolve_refined_attributes<'a, E, A, C>(
     provenance: &SemconvProvenance,
     expanded_groups: &ExpandedGroups,
     catalog: &mut Catalog<'a, C>,
-    warnings: &mut Vec<Error>,
 ) -> Result<Vec<A>, Vec<Error>>
 where
     E: RefinementAttrEntry,
@@ -383,7 +380,6 @@ where
         is_ref_excluded,
         A::IS_SPAN_SLOT,
         Some(provenance),
-        warnings,
     )
     .map_err(|e| vec![e])?;
 
@@ -516,7 +512,6 @@ trait RefinementKindSpec {
         schema_provenance: SchemaProvenance,
         expanded_groups: &ExpandedGroups,
         catalog: &mut Catalog<'_, C>,
-        warnings: &mut Vec<Error>,
     ) -> Result<Self::Resolved, Vec<Error>>;
 }
 
@@ -528,7 +523,6 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
     expanded_groups: &ExpandedGroups,
     catalog: &mut Catalog<'a, C>,
     cache_lookup: &C,
-    warnings: &mut Vec<Error>,
 ) -> Result<Vec<(SignalId, S::Resolved)>, Error> {
     let mut resolved_map: BTreeMap<SignalId, S::Resolved> = BTreeMap::new();
     let mut unresolved: Vec<(&SignalId, &Indexed<S::Raw>)> = S::indexed_map(index).iter().collect();
@@ -636,7 +630,6 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
                 schema_provenance,
                 expanded_groups,
                 catalog,
-                warnings,
             ) {
                 Ok(resolved) => {
                     _ = resolved_map.insert(refinement_id, resolved);
@@ -709,7 +702,6 @@ impl RefinementKindSpec for MetricRefinementSpec {
             name,
             instrument,
             unit,
-            requirement_level,
             attributes,
         } = dep_signal.payload
         else {
@@ -728,7 +720,6 @@ impl RefinementKindSpec for MetricRefinementSpec {
                 attributes: resolved_attrs,
                 entity_associations: dep_signal.entity_associations,
                 association_origins: dep_signal.association_origins,
-                requirement_level,
                 common: dep_signal.common,
                 provenance: SchemaProvenance::default(),
             },
@@ -745,7 +736,6 @@ impl RefinementKindSpec for MetricRefinementSpec {
         schema_provenance: SchemaProvenance,
         expanded_groups: &ExpandedGroups,
         catalog: &mut Catalog<'_, C>,
-        warnings: &mut Vec<Error>,
     ) -> Result<Self::Resolved, Vec<Error>> {
         let empty_ident = HashSet::new();
         let attributes = resolve_refined_attributes(
@@ -759,7 +749,6 @@ impl RefinementKindSpec for MetricRefinementSpec {
             provenance,
             expanded_groups,
             catalog,
-            warnings,
         )?;
         let (entity_associations, association_origins) = inherit_entity_associations(
             m_ref.entity_associations.as_deref(),
@@ -781,7 +770,6 @@ impl RefinementKindSpec for MetricRefinementSpec {
             attributes,
             entity_associations,
             association_origins,
-            requirement_level: parent.requirement_level,
             common,
             provenance: schema_provenance,
         })
@@ -829,7 +817,6 @@ impl RefinementKindSpec for SpanRefinementSpec {
             r#type,
             kind,
             name,
-            requirement_level,
             attributes,
             links,
         } = dep_signal.payload
@@ -866,7 +853,6 @@ impl RefinementKindSpec for SpanRefinementSpec {
                 links: resolved_links,
                 entity_associations: dep_signal.entity_associations,
                 association_origins: dep_signal.association_origins,
-                requirement_level,
                 common: dep_signal.common,
                 provenance: SchemaProvenance::default(),
             },
@@ -883,7 +869,6 @@ impl RefinementKindSpec for SpanRefinementSpec {
         schema_provenance: SchemaProvenance,
         expanded_groups: &ExpandedGroups,
         catalog: &mut Catalog<'_, C>,
-        warnings: &mut Vec<Error>,
     ) -> Result<Self::Resolved, Vec<Error>> {
         let empty_ident = HashSet::new();
         let attributes = resolve_refined_attributes(
@@ -897,7 +882,6 @@ impl RefinementKindSpec for SpanRefinementSpec {
             provenance,
             expanded_groups,
             catalog,
-            warnings,
         )?;
 
         let name = rules::inherit_span_name(&s_ref.name, &parent.name);
@@ -938,7 +922,6 @@ impl RefinementKindSpec for SpanRefinementSpec {
             links: parent.links,
             entity_associations,
             association_origins,
-            requirement_level: parent.requirement_level,
             common,
             provenance: schema_provenance,
         })
@@ -982,12 +965,7 @@ impl RefinementKindSpec for EventRefinementSpec {
         dep_signal: DepSignal,
         catalog: &mut Catalog<'_, C>,
     ) -> Result<Option<ParentSnapshot<Self::Resolved>>, Error> {
-        let DepSignalPayload::Event {
-            name,
-            requirement_level,
-            attributes,
-        } = dep_signal.payload
-        else {
+        let DepSignalPayload::Event { name, attributes } = dep_signal.payload else {
             return Ok(None);
         };
         let mut resolved_attrs = Vec::with_capacity(attributes.len());
@@ -1001,7 +979,6 @@ impl RefinementKindSpec for EventRefinementSpec {
                 attributes: resolved_attrs,
                 entity_associations: dep_signal.entity_associations,
                 association_origins: dep_signal.association_origins,
-                requirement_level,
                 common: dep_signal.common,
                 provenance: SchemaProvenance::default(),
             },
@@ -1018,7 +995,6 @@ impl RefinementKindSpec for EventRefinementSpec {
         schema_provenance: SchemaProvenance,
         expanded_groups: &ExpandedGroups,
         catalog: &mut Catalog<'_, C>,
-        warnings: &mut Vec<Error>,
     ) -> Result<Self::Resolved, Vec<Error>> {
         let empty_ident = HashSet::new();
         let attributes = resolve_refined_attributes(
@@ -1032,7 +1008,6 @@ impl RefinementKindSpec for EventRefinementSpec {
             provenance,
             expanded_groups,
             catalog,
-            warnings,
         )?;
         let (entity_associations, association_origins) = inherit_entity_associations(
             e_ref.entity_associations.as_deref(),
@@ -1052,7 +1027,6 @@ impl RefinementKindSpec for EventRefinementSpec {
             attributes,
             entity_associations,
             association_origins,
-            requirement_level: parent.requirement_level,
             common,
             provenance: schema_provenance,
         })
@@ -1100,7 +1074,6 @@ impl RefinementKindSpec for EntityRefinementSpec {
             r#type,
             identity,
             description,
-            requirement_level,
         } = dep_signal.payload
         else {
             return Ok(None);
@@ -1120,7 +1093,6 @@ impl RefinementKindSpec for EntityRefinementSpec {
                 r#type,
                 identity: resolved_ident,
                 description: resolved_desc,
-                requirement_level,
                 common: dep_signal.common,
                 provenance: SchemaProvenance::default(),
             },
@@ -1137,7 +1109,6 @@ impl RefinementKindSpec for EntityRefinementSpec {
         schema_provenance: SchemaProvenance,
         expanded_groups: &ExpandedGroups,
         catalog: &mut Catalog<'_, C>,
-        warnings: &mut Vec<Error>,
     ) -> Result<Self::Resolved, Vec<Error>> {
         let identity_ref_keys: Vec<String> =
             en_ref.identity.iter().map(|i| i.r#ref.clone()).collect();
@@ -1185,7 +1156,6 @@ impl RefinementKindSpec for EntityRefinementSpec {
             provenance,
             expanded_groups,
             catalog,
-            warnings,
         )?;
 
         identity_attrs.sort_by(|a, b| a.key.cmp(&b.key));
@@ -1202,7 +1172,6 @@ impl RefinementKindSpec for EntityRefinementSpec {
             r#type: parent.r#type,
             identity: identity_attrs,
             description,
-            requirement_level: parent.requirement_level,
             common,
             provenance: schema_provenance,
         })
@@ -1217,7 +1186,6 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
     expanded_groups: &ExpandedGroups,
     catalog: &mut Catalog<'a, C>,
     cache_lookup: &C,
-    warnings: &mut Vec<Error>,
 ) -> Result<ResolvedRefinements, Error> {
     let base_index = BaseSignalIndex::new(base_signals);
     let metrics = resolve_kind_refinements::<MetricRefinementSpec, _>(
@@ -1227,7 +1195,6 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
         expanded_groups,
         catalog,
         cache_lookup,
-        warnings,
     )?;
     let spans = resolve_kind_refinements::<SpanRefinementSpec, _>(
         index,
@@ -1236,7 +1203,6 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
         expanded_groups,
         catalog,
         cache_lookup,
-        warnings,
     )?;
     let events = resolve_kind_refinements::<EventRefinementSpec, _>(
         index,
@@ -1245,7 +1211,6 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
         expanded_groups,
         catalog,
         cache_lookup,
-        warnings,
     )?;
     let entities = resolve_kind_refinements::<EntityRefinementSpec, _>(
         index,
@@ -1254,7 +1219,6 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
         expanded_groups,
         catalog,
         cache_lookup,
-        warnings,
     )?;
 
     Ok(ResolvedRefinements {

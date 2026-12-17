@@ -315,6 +315,7 @@ mod test {
                 provenance: Default::default(),
             }],
             spans: vec![Span {
+                requirement_level: None,
                 r#type: "test.span".to_owned().into(),
                 kind: SpanKindSpec::Client,
                 name: SpanName {
@@ -324,7 +325,6 @@ mod test {
                 attributes: vec![],
                 entity_associations: vec![],
                 links: vec![],
-                requirement_level: None,
                 common: CommonFields {
                     brief: "test".to_owned(),
                     note: Some("span note".to_owned()),
@@ -337,12 +337,12 @@ mod test {
                 provenance: Default::default(),
             }],
             metrics: vec![Metric {
+                requirement_level: None,
                 name: "test.metric".to_owned().into(),
                 instrument: InstrumentSpec::Counter,
                 unit: "{tests}".to_owned(),
                 attributes: vec![],
                 entity_associations: vec![],
-                requirement_level: None,
                 common: CommonFields {
                     brief: "test".to_owned(),
                     note: Some("metric note".to_owned()),
@@ -355,10 +355,10 @@ mod test {
                 provenance: Default::default(),
             }],
             events: vec![Event {
+                requirement_level: None,
                 name: "test.event".to_owned().into(),
                 attributes: vec![],
                 entity_associations: vec![],
-                requirement_level: None,
                 common: CommonFields {
                     brief: "event brief".to_owned(),
                     note: Some("event note".to_owned()),
@@ -371,10 +371,10 @@ mod test {
                 provenance: Default::default(),
             }],
             entities: vec![Entity {
+                requirement_level: None,
                 r#type: "test.entity".to_owned().into(),
                 identity: vec![AttributeRef(0)],
                 description: vec![],
-                requirement_level: None,
                 common: CommonFields {
                     brief: "test".to_owned(),
                     note: Some("entity note".to_owned()),

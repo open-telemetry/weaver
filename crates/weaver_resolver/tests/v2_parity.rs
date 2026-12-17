@@ -116,8 +116,6 @@ fn resolve_fixture(test_dir: &str, target: ResolutionTarget) -> Result<V2Schema,
                                 | weaver_semconv::Error::LegacyRegistryManifest { .. }
                                 | weaver_semconv::Error::DeprecatedVersionField { .. }
                                 | weaver_semconv::Error::MissingManifestFileFormat { .. }
-                                | weaver_semconv::Error::MissingRequirementLevelWarning { .. }
-                                | weaver_semconv::Error::SignalMissingRequirementLevelWarning { .. }
                                 | weaver_semconv::Error::InvalidGroupStability { .. }
                         )
                 );
@@ -1542,7 +1540,6 @@ attribute_groups:
         brief: override b
 spans:
   - type: base.span
-    requirement_level: recommended
     kind: client
     name:
       note: base span
@@ -2580,7 +2577,7 @@ metric_refinements:
 }
 
 #[test]
-fn test_parity_deprecated_signal_ref_group() {
+fn test_parity_signal_ref_group_is_fatal() {
     let dir = tempfile::tempdir().expect("tempdir");
     let reg_dir = dir.path().join("registry");
     std::fs::create_dir_all(&reg_dir).expect("create_dir");
@@ -2619,7 +2616,7 @@ events:
     brief: Details of client inference operation.
     stability: stable
     attributes:
-      - ref_group: span.gen_ai.client.inference
+      - ref_group: gen_ai.client.inference
       - ref: event.detail
 "#;
     std::fs::write(reg_dir.join("schema.yaml"), yaml).expect("write schema");
@@ -2628,64 +2625,295 @@ events:
         path: reg_dir.display().to_string(),
     };
 
-    let run_resolver = |target: ResolutionTarget| -> (V2Schema, Vec<Error>) {
+    for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
         let mut repo_nfes = Vec::new();
         let repo = RegistryRepo::try_new(None, &location, &mut repo_nfes).expect("repo");
         let mut resolver = WeaverResolver::new(WeaverResolverConfig::default().with_target(target));
-        let result = resolver.load_and_resolve_schema(repo, DefaultSchemaVisitor);
-
-        match result {
-            WResult::OkWithNFEs(r, nfes) => {
-                let failing_res =
-                    WResult::OkWithNFEs((), nfes.clone()).into_result_failing_non_fatal();
-                assert!(
-                    failing_res.is_err(),
-                    "Target {target:?} should fail under --future due to DeprecatedSignalRefGroup"
-                );
-                (into_v2(&r), nfes)
-            }
-            WResult::Ok(r) => (into_v2(&r), Vec::new()),
-            WResult::FatalErr(e) => panic!("Target {target:?} failed unexpectedly: {e}"),
+        let err = match resolver.load_and_resolve_schema(repo, DefaultSchemaVisitor) {
+            WResult::FatalErr(e) => e,
+            _ => panic!("Target {target:?} should fail when ref_group references a signal"),
+        };
+        if target == ResolutionTarget::V2 {
+            assert!(
+                matches!(
+                    unwrap_compound_error(&err),
+                    Error::SignalRefGroup { signal_type, signal_name, ref_group, ref_signal_type, .. }
+                        if signal_type == "event"
+                            && signal_name == "gen_ai.client.inference.operation.details"
+                            && ref_group == "gen_ai.client.inference"
+                            && ref_signal_type == "span"
+                ),
+                "expected SignalRefGroup, got: {err:?}"
+            );
         }
-    };
+    }
+}
 
-    let (legacy_v2, legacy_nfes) = run_resolver(ResolutionTarget::V1);
-    let (native_v2, native_nfes) = run_resolver(ResolutionTarget::V2);
+#[test]
+fn test_parity_signal_ref_group_in_refinement_and_group_is_fatal() {
+    let base = r#"file_format: definition/2
+attributes:
+  - key: a.one
+    type: string
+    brief: one
+    stability: stable
+spans:
+  - type: s
+    kind: client
+    brief: s
+    stability: stable
+    name:
+      note: s
+    attributes:
+      - ref: a.one
+metrics:
+  - name: m
+    brief: m
+    stability: stable
+    instrument: counter
+    unit: "1"
+    attributes:
+      - ref: a.one
+"#;
+    // Native resolution matches signals by id only, so a `<signal>.` prefix is just an unknown id.
+    let cases = [
+        (
+            "metric_refinements:\n  - id: m.refined\n    ref: m\n    attributes:\n      - ref_group: s\n",
+            "s",
+            Some("span"),
+        ),
+        (
+            "attribute_groups:\n  - id: g\n    visibility: internal\n    attributes:\n      - ref_group: m\n",
+            "m",
+            Some("metric"),
+        ),
+        (
+            "attribute_groups:\n  - id: g\n    visibility: internal\n    attributes:\n      - ref_group: span.s\n",
+            "span.s",
+            None,
+        ),
+    ];
 
-    assert_v2_schema_eq(&native_v2, &legacy_v2);
+    for (tail, expected_ref_group, expected_signal_type) in cases {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let reg_dir = dir.path().join("registry");
+        std::fs::create_dir_all(&reg_dir).expect("create_dir");
+        std::fs::write(reg_dir.join("schema.yaml"), format!("{base}{tail}")).expect("write schema");
+        let location = VirtualDirectoryPath::LocalFolder {
+            path: reg_dir.display().to_string(),
+        };
 
-    let assert_has_warning = |nfes: &[Error], engine: &str, expected_signal_name: &str| {
-        let found = nfes.iter().any(|e| match e {
-            Error::DeprecatedSignalRefGroup {
-                signal_type,
-                signal_name,
-                ref_group,
-                ref_signal_type,
-                ..
-            } => {
-                signal_type == "event"
-                    && signal_name == expected_signal_name
-                    && ref_group == "span.gen_ai.client.inference"
-                    && ref_signal_type == "span"
+        for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
+            let mut repo_nfes = Vec::new();
+            let repo = RegistryRepo::try_new(None, &location, &mut repo_nfes).expect("repo");
+            let mut resolver =
+                WeaverResolver::new(WeaverResolverConfig::default().with_target(target));
+            let err = match resolver.load_and_resolve_schema(repo, DefaultSchemaVisitor) {
+                WResult::FatalErr(e) => e,
+                _ => panic!("Target {target:?} should fail for `{expected_ref_group}`"),
+            };
+            if target != ResolutionTarget::V2 {
+                continue;
             }
-            _ => false,
-        });
-        assert!(
-            found,
-            "Engine {engine} missing expected DeprecatedSignalRefGroup warning, got: {nfes:?}"
-        );
-    };
+            let matched = match (unwrap_compound_error(&err), expected_signal_type) {
+                (
+                    Error::SignalRefGroup {
+                        ref_group,
+                        ref_signal_type,
+                        ..
+                    },
+                    Some(expected),
+                ) => ref_group == expected_ref_group && ref_signal_type == expected,
+                (Error::UnresolvedRefGroup { ref_group, .. }, None) => {
+                    ref_group == expected_ref_group
+                }
+                _ => false,
+            };
+            assert!(
+                matched,
+                "unexpected error for `{expected_ref_group}`: {err:?}"
+            );
+        }
+    }
+}
 
-    assert_has_warning(
-        &legacy_nfes,
-        "Legacy",
-        "event.gen_ai.client.inference.operation.details",
-    );
-    assert_has_warning(
-        &native_nfes,
-        "Native",
-        "gen_ai.client.inference.operation.details",
-    );
+#[test]
+fn test_parity_ref_group_prefers_attribute_group_over_colliding_span() {
+    let group_yaml = r#"file_format: definition/2
+attributes:
+  - key: a.one
+    type: string
+    brief: one
+    stability: stable
+  - key: a.two
+    type: string
+    brief: two
+    stability: stable
+attribute_groups:
+  - id: span.s
+    visibility: internal
+    attributes:
+      - ref: a.two
+events:
+  - name: e
+    brief: e
+    stability: stable
+    attributes:
+      - ref_group: span.s
+"#;
+    let span_yaml = r#"file_format: definition/2
+spans:
+  - type: s
+    kind: client
+    brief: s
+    stability: stable
+    name:
+      note: s
+    attributes:
+      - ref: a.one
+"#;
+
+    for (group_file, span_file) in [("a.yaml", "b.yaml"), ("b.yaml", "a.yaml")] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let reg_dir = dir.path().join("registry");
+        std::fs::create_dir_all(&reg_dir).expect("create_dir");
+        std::fs::write(reg_dir.join(group_file), group_yaml).expect("write group");
+        std::fs::write(reg_dir.join(span_file), span_yaml).expect("write span");
+        let location = VirtualDirectoryPath::LocalFolder {
+            path: reg_dir.display().to_string(),
+        };
+
+        let run_resolver = |target: ResolutionTarget| -> V2Schema {
+            let mut repo_nfes = Vec::new();
+            let repo = RegistryRepo::try_new(None, &location, &mut repo_nfes).expect("repo");
+            let mut resolver =
+                WeaverResolver::new(WeaverResolverConfig::default().with_target(target));
+            match resolver.load_and_resolve_schema(repo, DefaultSchemaVisitor) {
+                WResult::Ok(r) | WResult::OkWithNFEs(r, _) => into_v2(&r),
+                WResult::FatalErr(e) => {
+                    panic!("Target {target:?} failed with group in `{group_file}`: {e}")
+                }
+            }
+        };
+
+        let legacy_v2 = run_resolver(ResolutionTarget::V1);
+        let native_v2 = run_resolver(ResolutionTarget::V2);
+        assert_v2_schema_eq(&native_v2, &legacy_v2);
+    }
+}
+
+#[test]
+fn test_v2_ref_group_prefers_dependency_attribute_group_over_local_span() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let producer_dir = dir.path().join("producer");
+    let consumer_dir = dir.path().join("consumer");
+    for d in [&producer_dir, &consumer_dir] {
+        std::fs::create_dir_all(d).expect("mkdir");
+    }
+    std::fs::write(
+        producer_dir.join("manifest.yaml"),
+        "file_format: definition_manifest/2.0\nschema_url: https://example.com/producer/1.0.0\n",
+    )
+    .expect("write producer manifest");
+    std::fs::write(
+        producer_dir.join("registry.yaml"),
+        r#"file_format: definition/2
+attributes:
+  - key: dep.attr
+    type: string
+    brief: dep
+    stability: development
+attribute_groups:
+  - id: s
+    visibility: public
+    brief: Collides with the consumer span `s`.
+    stability: development
+    attributes:
+      - ref: dep.attr
+"#,
+    )
+    .expect("write producer registry");
+
+    let producer_path = producer_dir.to_string_lossy().replace('\\', "/");
+    std::fs::write(
+        consumer_dir.join("manifest.yaml"),
+        format!(
+            "file_format: definition_manifest/2.0\nschema_url: https://example.com/consumer/1.0.0\ndependencies:\n  - schema_url: https://example.com/producer/1.0.0\n    registry_path: {producer_path}\n"
+        ),
+    )
+    .expect("write consumer manifest");
+    std::fs::write(
+        consumer_dir.join("registry.yaml"),
+        r#"file_format: definition/2
+imports:
+  attribute_groups: [s]
+attributes:
+  - key: local.attr
+    type: string
+    brief: local
+    stability: development
+spans:
+  - type: s
+    kind: internal
+    name:
+      note: s
+    brief: s
+    stability: development
+    attributes:
+      - ref: local.attr
+events:
+  - name: e
+    brief: e
+    stability: development
+    attributes:
+      - ref_group: s
+span_refinements:
+  - id: s.refined
+    ref: s
+    attributes:
+      - ref_group: s
+"#,
+    )
+    .expect("write consumer registry");
+
+    let repo = RegistryRepo::try_new(
+        None,
+        &VirtualDirectoryPath::LocalFolder {
+            path: consumer_dir.display().to_string(),
+        },
+        &mut vec![],
+    )
+    .expect("consumer repo");
+    let config = WeaverResolverConfig::default().with_target(ResolutionTarget::V2);
+    let schema =
+        match WeaverResolver::new(config).load_and_resolve_schema(repo, DefaultSchemaVisitor) {
+            WResult::Ok(s) | WResult::OkWithNFEs(s, _) => into_v2(&s),
+            WResult::FatalErr(e) => panic!("consumer resolve failed: {e}"),
+        };
+    let json = serde_json::to_value(&schema).expect("serialize");
+    let catalog = json["attribute_catalog"].as_array().expect("catalog");
+    let keys = |signal: &serde_json::Value| -> Vec<&str> {
+        let mut keys: Vec<&str> = signal["attributes"]
+            .as_array()
+            .expect("attributes")
+            .iter()
+            .map(|a| {
+                catalog[a["base"].as_u64().expect("base") as usize]["key"]
+                    .as_str()
+                    .expect("key")
+            })
+            .collect();
+        keys.sort_unstable();
+        keys
+    };
+    assert_eq!(keys(&json["registry"]["events"][0]), ["dep.attr"]);
+    let refined = json["refinements"]["spans"]
+        .as_array()
+        .expect("span refinements")
+        .iter()
+        .find(|s| s["id"] == "s.refined")
+        .expect("s.refined");
+    assert_eq!(keys(refined), ["dep.attr", "local.attr"]);
 }
 
 #[test]
@@ -4187,7 +4415,6 @@ metrics:
     unit: "1"
     brief: Metric foo
     stability: stable
-    requirement_level: recommended
     attributes:
       - ref: attr.metric_own
 spans:
@@ -4195,7 +4422,6 @@ spans:
     kind: internal
     brief: Span bar
     stability: stable
-    requirement_level: recommended
     name:
       note: bar span
     attributes:
@@ -4204,7 +4430,6 @@ events:
   - name: baz
     brief: Event baz
     stability: stable
-    requirement_level: recommended
     attributes:
       - ref: attr.event_own
 "#;
@@ -4295,7 +4520,6 @@ spans:
       note: Base span.
     brief: Base span.
     stability: development
-    requirement_level: recommended
 "#,
     )
     .expect("write producer registry");
@@ -4354,7 +4578,6 @@ spans:
       note: Use example.operation.
     brief: Example operation.
     stability: development
-    requirement_level: recommended
     attributes:
       - ref_group: example.common
       - ref: example.name
@@ -4438,7 +4661,6 @@ spans:
       note: Use example.operation.
     brief: Example operation.
     stability: development
-    requirement_level: recommended
     attributes:
       - ref_group: example.common
 "#,
@@ -4487,7 +4709,6 @@ spans:
       note: Use example.operation.
     brief: Example operation.
     stability: development
-    requirement_level: recommended
     attributes:
       - ref_group: {private_id}
 "#

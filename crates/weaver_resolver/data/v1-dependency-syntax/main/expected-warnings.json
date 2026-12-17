@@ -6,14 +6,5 @@
         "error": "The 'semconv_version' and 'schema_base_url' fields are deprecated in favor of 'schema_url'."
       }
     }
-  },
-  {
-    "FailToResolveDefinition": {
-      "SignalMissingRequirementLevelWarning": {
-        "path_or_url": "data/v1-dependency-syntax/dep/semconv.yaml",
-        "signal_type": "metric",
-        "signal_name": "dep.uptime"
-      }
-    }
   }
 ]

@@ -14,7 +14,6 @@ use weaver_semconv::v2::entity::IdentityAttributeRef;
 use weaver_semconv::v2::entity_association::EntityAssociation as SemconvEntityAssociation;
 use weaver_semconv::v2::metric::InstrumentSpec;
 use weaver_semconv::v2::signal_id::SignalId;
-use weaver_semconv::v2::signal_requirement_level::SignalRequirementLevel;
 use weaver_semconv::v2::span::{SpanKindSpec, SpanName};
 use weaver_semconv::v2::CommonFields;
 
@@ -147,7 +146,6 @@ pub(crate) struct ResolvedMetric {
     pub attributes: Vec<(Attribute, RequirementLevel)>,
     pub entity_associations: EntityAssociations,
     pub association_origins: BTreeMap<String, SchemaUrl>,
-    pub requirement_level: Option<SignalRequirementLevel>,
     pub common: CommonFields,
     pub provenance: Provenance,
 }
@@ -171,7 +169,6 @@ pub(crate) struct ResolvedSpan {
     pub links: Vec<ResolvedSpanLink>,
     pub entity_associations: EntityAssociations,
     pub association_origins: BTreeMap<String, SchemaUrl>,
-    pub requirement_level: Option<SignalRequirementLevel>,
     pub common: CommonFields,
     pub provenance: Provenance,
 }
@@ -183,7 +180,6 @@ pub(crate) struct ResolvedEvent {
     pub attributes: Vec<(Attribute, RequirementLevel)>,
     pub entity_associations: EntityAssociations,
     pub association_origins: BTreeMap<String, SchemaUrl>,
-    pub requirement_level: Option<SignalRequirementLevel>,
     pub common: CommonFields,
     pub provenance: Provenance,
 }
@@ -194,7 +190,6 @@ pub(crate) struct ResolvedEntity {
     pub r#type: SignalId,
     pub identity: Vec<Attribute>,
     pub description: Vec<(Attribute, RequirementLevel)>,
-    pub requirement_level: Option<SignalRequirementLevel>,
     pub common: CommonFields,
     pub provenance: Provenance,
 }
@@ -325,7 +320,6 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             attributes,
             entity_associations: EntityAssociations::Raw(m.entity_associations.clone()),
             association_origins: BTreeMap::new(),
-            requirement_level: m.requirement_level.clone(),
             common: m.common.clone(),
             provenance,
         });
@@ -400,7 +394,6 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             links,
             entity_associations: EntityAssociations::Raw(s.entity_associations.clone()),
             association_origins: BTreeMap::new(),
-            requirement_level: s.requirement_level.clone(),
             common: s.common.clone(),
             provenance,
         });
@@ -427,7 +420,6 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             attributes,
             entity_associations: EntityAssociations::Raw(e.entity_associations.clone()),
             association_origins: BTreeMap::new(),
-            requirement_level: e.requirement_level.clone(),
             common: e.common.clone(),
             provenance,
         });
@@ -481,7 +473,6 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             r#type: type_id.clone(),
             identity,
             description,
-            requirement_level: en.requirement_level.clone(),
             common: en.common.clone(),
             provenance,
         });

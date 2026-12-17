@@ -33,7 +33,6 @@ registry:
       - type: host
         provenance:
           source: 0
-    requirement_level: recommended
     brief: Count of requests, defined in middle.
     stability: stable
   events: []
@@ -41,7 +40,6 @@ registry:
   - type: service
     identity:
     - 1
-    requirement_level: recommended
     brief: A service, defined in middle.
     stability: stable
 refinements:
@@ -60,7 +58,6 @@ refinements:
       - type: host
         provenance:
           source: 0
-    requirement_level: recommended
     brief: Count of requests, defined in middle.
     stability: stable
   events: []
@@ -69,7 +66,6 @@ refinements:
     type: service
     identity:
     - 1
-    requirement_level: recommended
     brief: A service, defined in middle.
     stability: stable
 dependencies:

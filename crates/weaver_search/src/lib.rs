@@ -639,7 +639,6 @@ mod tests {
     };
     use weaver_semconv::v2::deprecated::Deprecated;
     use weaver_semconv::v2::metric::InstrumentSpec;
-    use weaver_semconv::v2::signal_requirement_level::SignalRequirementLevel;
     use weaver_semconv::v2::span::{SpanKindSpec, SpanName};
     use weaver_semconv::v2::stability::Stability;
     use weaver_semconv::v2::CommonFields;
@@ -730,7 +729,6 @@ mod tests {
                     name: "http.server.request.duration".to_owned().into(),
                     instrument: InstrumentSpec::Histogram,
                     unit: "s".to_owned(),
-                    requirement_level: Some(SignalRequirementLevel::OptIn),
                     attributes: vec![],
                     entity_associations: vec![],
                     common: CommonFields {
@@ -743,7 +741,6 @@ mod tests {
                     provenance: Default::default(),
                 }],
                 spans: vec![Span {
-                    requirement_level: None,
                     r#type: "http.client".to_owned().into(),
                     kind: SpanKindSpec::Client,
                     name: SpanName {
@@ -762,7 +759,6 @@ mod tests {
                     provenance: Default::default(),
                 }],
                 events: vec![Event {
-                    requirement_level: None,
                     name: "exception".to_owned().into(),
                     attributes: vec![],
                     entity_associations: vec![],
@@ -776,7 +772,6 @@ mod tests {
                     provenance: Default::default(),
                 }],
                 entities: vec![Entity {
-                    requirement_level: None,
                     r#type: "service".to_owned().into(),
                     identity: vec![],
                     description: vec![],

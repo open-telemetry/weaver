@@ -48,7 +48,6 @@ entities:
   - type: example.entity
     brief: Example entity.
     stability: development
-    requirement_level: recommended
     identity:
       - ref: example.id
 attributes:
@@ -60,7 +59,6 @@ spans:
   - type: example.span
     brief: Example span.
     stability: development
-    requirement_level: recommended
     kind: internal
     name:
       note: Span name.
@@ -70,7 +68,6 @@ metrics:
   - name: example.metric
     brief: Example metric.
     stability: development
-    requirement_level: recommended
     instrument: counter
     unit: '1'
     entity_associations:
@@ -79,7 +76,6 @@ events:
   - name: example.event
     brief: Example event.
     stability: development
-    requirement_level: recommended
     entity_associations:
       - example.entity
 span_refinements:
@@ -154,13 +150,11 @@ entities:
   - type: example.entity_a
     brief: Entity A.
     stability: development
-    requirement_level: recommended
     identity:
       - ref: example.id
   - type: example.entity_b
     brief: Entity B.
     stability: development
-    requirement_level: recommended
     identity:
       - ref: example.id
 attributes:
@@ -172,7 +166,6 @@ spans:
   - type: example.span
     brief: Example span.
     stability: development
-    requirement_level: recommended
     kind: internal
     name:
       note: Span name.
@@ -182,7 +175,6 @@ metrics:
   - name: example.metric
     brief: Example metric.
     stability: development
-    requirement_level: recommended
     instrument: counter
     unit: '1'
     entity_associations:
@@ -191,7 +183,6 @@ events:
   - name: example.event
     brief: Example event.
     stability: development
-    requirement_level: recommended
     entity_associations:
       - example.entity_a
 span_refinements:
@@ -267,7 +258,6 @@ entities:
   - type: common.entity
     brief: Entity in dependency.
     stability: development
-    requirement_level: recommended
     identity:
       - ref: dep.id
 attributes:
@@ -279,7 +269,6 @@ spans:
   - type: dep.span
     brief: Dependency span.
     stability: development
-    requirement_level: recommended
     kind: internal
     name:
       note: Dep span name.
@@ -289,7 +278,6 @@ metrics:
   - name: dep.metric
     brief: Dependency metric.
     stability: development
-    requirement_level: recommended
     instrument: counter
     unit: '1'
     entity_associations:
@@ -298,7 +286,6 @@ events:
   - name: dep.event
     brief: Dependency event.
     stability: development
-    requirement_level: recommended
     entity_associations:
       - common.entity
 "#;
@@ -310,7 +297,6 @@ entities:
   - type: common.entity
     brief: Unrelated entity defined locally in consumer.
     stability: development
-    requirement_level: recommended
     identity:
       - ref: consumer.id
 attributes:
@@ -430,7 +416,6 @@ entities:
   - type: common.entity
     brief: Entity in dependency.
     stability: development
-    requirement_level: recommended
     identity:
       - ref: dep.id
 attributes:
@@ -442,7 +427,6 @@ spans:
   - type: dep.span
     brief: Dependency span.
     stability: development
-    requirement_level: recommended
     kind: internal
     name:
       note: Dep span name.
@@ -457,7 +441,6 @@ entities:
   - type: common.entity
     brief: Unrelated entity defined locally in consumer.
     stability: development
-    requirement_level: recommended
     identity:
       - ref: consumer.id
 attributes:
@@ -565,7 +548,6 @@ entities:
   - type: k8s.cluster
     brief: Kubernetes cluster.
     stability: development
-    requirement_level: recommended
     identity:
       - ref: k8s.cluster.id
 attributes:
@@ -589,7 +571,6 @@ entities:
   - type: k8s.cluster
     brief: Kubernetes cluster (upgraded).
     stability: development
-    requirement_level: recommended
     identity:
       - ref: k8s.cluster.id
 attributes:
@@ -633,7 +614,6 @@ spans:
   - type: b.span
     brief: Span in dependency B.
     stability: development
-    requirement_level: recommended
     kind: internal
     name:
       note: Span name.
