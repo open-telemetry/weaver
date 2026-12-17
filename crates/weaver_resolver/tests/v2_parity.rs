@@ -3310,17 +3310,19 @@ fn test_parity_upgrade_newly_excluded_items_fail() {
                     ),
                 },
                 "entity" => match res {
-                    Err(Error::EntityNotFoundInUpgradedSchema {
-                        entity_name,
+                    Err(Error::SignalNotFoundInUpgradedSchema {
+                        signal_type,
+                        signal_name,
                         original_url,
                         upgraded_url,
                     }) => {
-                        assert_eq!(entity_name, "c.item");
+                        assert_eq!(signal_type, "entity");
+                        assert_eq!(signal_name, "c.item");
                         assert_eq!(original_url, "https://example.com/c/1.1.0");
                         assert_eq!(upgraded_url, "https://example.com/c/1.2.0");
                     }
                     other => panic!(
-                        "Target {target:?} expected EntityNotFoundInUpgradedSchema, got {other:?}"
+                        "Target {target:?} expected SignalNotFoundInUpgradedSchema, got {other:?}"
                     ),
                 },
                 "metric" => match res {

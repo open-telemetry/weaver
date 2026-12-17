@@ -96,7 +96,7 @@ flowchart LR
    - Rejects rival imported definitions from distinct origins, local-vs-imported collisions, and imported-signal-vs-local-refinement ID collisions as fatal errors (`DuplicateSignal`).
    - Skips dependency items marked with `dependency_resolution.exclude: true`.
    - Emits a non-fatal `UnmatchedImport` warning when an explicit import pattern matches no dependency item.
-   - Applies checked dependency upgrades (`AttributeNotFoundInUpgradedSchema`, `SignalNotFoundInUpgradedSchema`, `EntityNotFoundInUpgradedSchema`).
+   - Applies checked dependency upgrades (`AttributeNotFoundInUpgradedSchema`, `SignalNotFoundInUpgradedSchema`).
 
 7. **`entities` (`v2::entities`)**:
    - Resolves `entity_associations` across all signals, refinements, and imported items (bounded by `MAX_ENTITY_ASSOC_DEPTH = 64`).
@@ -121,7 +121,7 @@ The V2 resolver implements precise visibility and resolution rules:
 | **Dependency Exclusion (`exclude: true`)** | Cross-Registry vs Local | When an item is marked `dependency_resolution.exclude: true`, it is completely invisible across dependency boundaries. Dependents attempting to reference it fail as if the item does not exist (`UnresolvedSignalAttributeRef`, `UnresolvedRefinementParent`, `UnresolvedSignalEntityAssociation`, `UnmatchedImport`), preventing internal private API details from leaking. Wildcard imports silently skip excluded items. Within the defining registry, referencing an excluded item from a non-excluded item fails with `ReferencesExcludedDefinition` / `ReferencesExcludedAttribute`. |
 | **Internal Groups (`visibility: internal`)** | Defining Registry Only | Attribute groups marked `visibility: internal` may be included locally by signals or other groups within the registry. Internal groups are never emitted into the resolved schema's public `attribute_groups` and cannot be imported by dependent registries. |
 | **Entity Association Resolution** | Signals & Refinements | An entity association name resolves to a local entity type or local entity refinement, then to dependencies. Imported or inherited associations preserve their original resolved provenance (`SchemaUrl`). Private local entities may only be associated with private local signals. |
-| **Checked Dependency Upgrades** | Linearized Dependencies | When dependency version conflict resolution selects a compatible newer version of a dependency, all items (attributes, groups, refinement parents, entity associations) are validated against the upgraded version. If an item was removed in the chosen version, resolution fails immediately (`AttributeNotFoundInUpgradedSchema`, `SignalNotFoundInUpgradedSchema`, `EntityNotFoundInUpgradedSchema`). |
+| **Checked Dependency Upgrades** | Linearized Dependencies | When dependency version conflict resolution selects a compatible newer version of a dependency, all items (attributes, groups, refinement parents, entity associations) are validated against the upgraded version. If an item was removed in the chosen version, resolution fails immediately (`AttributeNotFoundInUpgradedSchema`, `SignalNotFoundInUpgradedSchema`). |
 | **Implicit Imports (`--include-unreferenced`)** | CLI Option | Enabled via `--include-unreferenced`. Creates an implicit wildcard import with typed origin `ImportOrigin::IncludeUnreferenced`. Implicit imports never trigger `UnmatchedImport` warnings even when dependencies contain no items for a given signal kind. Emits `DeprecatedIncludeUnreferencedWarning`. |
 
 ---

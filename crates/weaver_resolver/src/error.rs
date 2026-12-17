@@ -735,20 +735,6 @@ pub enum Error {
         upgraded_url: String,
     },
 
-    /// Entity was removed or missing in an upgraded dependency version.
-    #[error("Entity '{entity_name}' defined in '{original_url}' was not found in upgraded dependency schema '{upgraded_url}'.")]
-    #[diagnostic(help(
-        "Ensure that upgraded schema `{upgraded_url}` provides entity `{entity_name}`, or update the reference."
-    ))]
-    EntityNotFoundInUpgradedSchema {
-        /// Name of the entity.
-        entity_name: String,
-        /// Original dependency schema URL.
-        original_url: String,
-        /// Chosen upgraded dependency schema URL.
-        upgraded_url: String,
-    },
-
     /// A chosen dependency schema should have been pre-resolved into cache, but was not.
     #[error("Chosen schema `{schema_url}` was not loaded into cache prior to resolution. This is a bug in weaver.")]
     #[diagnostic(

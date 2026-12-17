@@ -3354,16 +3354,18 @@ groups:
         let missing =
             v1::upgrade::upgrade_entity_origin("missing_entity", &url_base_v1_0, &lookup_ctx);
         match missing {
-            Err(Error::EntityNotFoundInUpgradedSchema {
-                entity_name,
+            Err(Error::SignalNotFoundInUpgradedSchema {
+                signal_type,
+                signal_name,
                 original_url,
                 upgraded_url,
             }) => {
-                assert_eq!(entity_name, "missing_entity");
+                assert_eq!(signal_type, "entity");
+                assert_eq!(signal_name, "missing_entity");
                 assert_eq!(original_url, url_base_v1_0.to_string());
                 assert_eq!(upgraded_url, url_base_v1_1.to_string());
             }
-            other => panic!("Expected EntityNotFoundInUpgradedSchema, got {other:?}"),
+            other => panic!("Expected SignalNotFoundInUpgradedSchema, got {other:?}"),
         }
 
         Ok(())
