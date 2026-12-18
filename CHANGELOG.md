@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- When a local registry folder or archive does not exist, the error now includes the absolute path a relative path was expanded to. Previously it gave only the path as written, e.g. `IO error for operation on <path>: No such file or directory`. ([#1598](https://github.com/open-telemetry/weaver/pull/1598) by @ANcpLua)
 - 💥 BREAKING CHANGE 💥 v2: disallow refining another refinement (locally or across dependencies); resolution now fails with `InvalidRefinement`. The v1 resolution path is unchanged. Fixes [#1590](https://github.com/open-telemetry/weaver/issues/1590)
 - Load a dependency without `registry_path` from its `schema_url` publication manifest instead of failing with an unsupported archive error.
 - 💥 BREAKING CHANGE 💥 v2: remove signal-level `requirement_level` from metrics, spans, events and entities, along with the missing-requirement-level warning. It's still accepted in definitions (including undocumented group-level `requirement_level` in v1) and published resolved schemas, ignored with a warning (an error with `--future`). Templates and policies no longer see it on signals; use annotations (e.g. `annotations: { advisory: { opt_in: true } }`) until the spec settles. Attribute `requirement_level` is unchanged. Fixes [#1955](https://github.com/open-telemetry/weaver/issues/1955) - ([#2014](https://github.com/open-telemetry/weaver/pull/2014) by @lmolkova)
