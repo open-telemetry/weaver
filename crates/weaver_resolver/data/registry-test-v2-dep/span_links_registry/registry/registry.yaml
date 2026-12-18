@@ -10,7 +10,6 @@ spans:
       note: Batch span name.
     brief: A local batch span.
     stability: stable
-    requirement_level: recommended
   # A local span with two links: one to the local span above, one to an
   # imported span. The second link carries a link attribute resolved from
   # the dependency catalog; its brief override gets its own catalog entry.
@@ -20,7 +19,6 @@ spans:
       note: Op span name.
     brief: A local op span with links.
     stability: stable
-    requirement_level: recommended
     links:
       - ref: worker.batch
         brief: The batch this op belongs to.

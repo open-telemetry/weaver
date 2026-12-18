@@ -350,8 +350,8 @@ fn test_v2_goldens_native_engine() {
                         .expect_err("Expected fatal error for rival import collision in native V2");
                     let msg = err.to_string();
                     assert!(
-                        msg.contains("entity.host") && msg.contains("host"),
-                        "Expected duplicate entity.host / host error, got: {msg}"
+                        msg.contains("The entity `host` is declared multiple times"),
+                        "Expected duplicate host error, got: {msg}"
                     );
                     continue;
                 }
@@ -437,9 +437,9 @@ fn test_v2_goldens_native_engine() {
                         matches!(
                             &observed_err,
                             Error::EntityRefinementChangedIdentity {
-                                refinement_id,
+                                signal_name: refinement_id,
                                 r#ref,
-                                attribute_id,
+                                attribute_key: attribute_id,
                                 role: AttributeRole::Descriptive,
                                 ..
                             } if refinement_id == "demoting.entity" && r#ref == "base.entity" && attribute_id == "test.attr"
@@ -452,9 +452,9 @@ fn test_v2_goldens_native_engine() {
                         matches!(
                             &observed_err,
                             Error::EntityRefinementChangedIdentity {
-                                refinement_id,
+                                signal_name: refinement_id,
                                 r#ref,
-                                attribute_id,
+                                attribute_key: attribute_id,
                                 role: AttributeRole::Identifying,
                                 ..
                             } if refinement_id == "promoting.entity" && r#ref == "base.entity" && attribute_id == "test.attr2"
@@ -467,12 +467,31 @@ fn test_v2_goldens_native_engine() {
                         matches!(
                             &observed_err,
                             Error::EntityRefinementChangedIdentity {
-                                refinement_id,
+                                signal_name: refinement_id,
                                 r#ref,
-                                attribute_id,
+                                attribute_key: attribute_id,
                                 role: AttributeRole::Identifying,
                                 ..
                             } if refinement_id == "adding.entity" && r#ref == "base.entity" && attribute_id == "test.attr2"
+                        ),
+                        "Unexpected error for {}: {observed_err:?}",
+                        case.test_dir,
+                    );
+                } else if case.test_dir == "data/registry-test-16-attr-conflict" {
+                    // V2 resolution reports the receiving signal rather than only the source groups.
+                    let errs = match &observed_err {
+                        Error::CompoundError(errs) => errs.as_slice(),
+                        other => std::slice::from_ref(other),
+                    };
+                    assert!(
+                        matches!(
+                            errs,
+                            [Error::DuplicateSignalAttribute {
+                                signal_type,
+                                signal_name,
+                                attribute_key,
+                                ..
+                            }] if signal_type == "span" && signal_name == "test.span" && attribute_key == "test.attr.one"
                         ),
                         "Unexpected error for {}: {observed_err:?}",
                         case.test_dir,

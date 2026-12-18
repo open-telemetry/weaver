@@ -17,7 +17,6 @@ use weaver_semconv::v1::attribute::{
     AttributeRole, AttributeSpec, BasicRequirementLevelSpec, RequirementLevel,
 };
 use weaver_semconv::v1::group::GroupType;
-use weaver_semconv::v2::signal_requirement_level::SignalRequirementLevel;
 use weaver_semconv::v2::CommonFields;
 
 use crate::graph::entity_lookup::{
@@ -92,7 +91,6 @@ fn attr_spec(
 fn signal_summary(
     r#type: GroupType,
     common: &CommonFields,
-    requirement_level: Option<SignalRequirementLevel>,
     attributes: Vec<UnresolvedAttribute>,
 ) -> GroupSummary {
     GroupSummary {
@@ -105,7 +103,6 @@ fn signal_summary(
         name: None,
         instrument: None,
         unit: None,
-        requirement_level: requirement_level.map(Into::into),
         span_kind: None,
         span_name: None,
         span_links: Vec::new(),
@@ -144,12 +141,7 @@ fn entity_group_summary(schema: &V2Schema, deps: &[SchemaUrl], e: &Entity) -> Gr
                 .map(|a| attr_spec(schema, deps, a, req_level, None, Some(role)))
         })
         .collect();
-    let mut summary = signal_summary(
-        GroupType::Entity,
-        &e.common,
-        e.requirement_level.clone(),
-        attributes,
-    );
+    let mut summary = signal_summary(GroupType::Entity, &e.common, attributes);
     summary.name = Some(e.r#type.to_string());
     summary.origin = Some(v2_source_url(schema, deps, e.provenance.source));
     summary
@@ -187,12 +179,7 @@ impl GroupRefinementLookup for V2Schema {
                     })
                 })
                 .collect();
-            let mut summary = signal_summary(
-                GroupType::Metric,
-                &m.common,
-                m.requirement_level.clone(),
-                attributes,
-            );
+            let mut summary = signal_summary(GroupType::Metric, &m.common, attributes);
             summary.metric_name = Some(m.name.to_string());
             summary.instrument = Some(v2_instrument_to_v1(m.instrument));
             summary.unit = Some(m.unit.clone());
@@ -219,12 +206,7 @@ impl GroupRefinementLookup for V2Schema {
                     })
                 })
                 .collect();
-            let mut summary = signal_summary(
-                GroupType::Event,
-                &e.common,
-                e.requirement_level.clone(),
-                attributes,
-            );
+            let mut summary = signal_summary(GroupType::Event, &e.common, attributes);
             summary.name = Some(e.name.to_string());
             summary.entity_associations = to_named_associations(&e.entity_associations);
             summary.association_origins =
@@ -249,12 +231,7 @@ impl GroupRefinementLookup for V2Schema {
                     })
                 })
                 .collect();
-            let mut summary = signal_summary(
-                GroupType::Span,
-                &s.common,
-                s.requirement_level.clone(),
-                attributes,
-            );
+            let mut summary = signal_summary(GroupType::Span, &s.common, attributes);
             summary.span_kind = Some(v2_span_kind_to_v1(s.kind));
             summary.span_name = Some(v2_span_name_to_v1(s.name.clone()));
             summary.entity_associations = to_named_associations(&s.entity_associations);
@@ -307,6 +284,7 @@ pub(crate) fn example_v2_schema() -> V2Schema {
                 provenance: Default::default(),
             }],
             metrics: vec![Metric {
+                requirement_level: None,
                 name: "metric.a".to_owned().into(),
                 instrument: V2InstrumentSpec::Counter,
                 unit: "1".to_owned(),
@@ -314,19 +292,19 @@ pub(crate) fn example_v2_schema() -> V2Schema {
                 entity_associations: vec![V2EntityAssociation::Ref(EntityRef::local(
                     "entity.c".to_owned().into(),
                 ))],
-                requirement_level: None,
                 common: Default::default(),
                 provenance: Default::default(),
             }],
             events: vec![Event {
+                requirement_level: None,
                 name: "event.b".to_owned().into(),
                 attributes: vec![],
                 entity_associations: vec![],
-                requirement_level: None,
                 common: Default::default(),
                 provenance: Default::default(),
             }],
             spans: vec![Span {
+                requirement_level: None,
                 r#type: "span.d".to_owned().into(),
                 kind: V2SpanKindSpec::Client,
                 name: V2SpanName {
@@ -348,11 +326,11 @@ pub(crate) fn example_v2_schema() -> V2Schema {
                         ),
                     }],
                 }],
-                requirement_level: None,
                 common: Default::default(),
                 provenance: Default::default(),
             }],
             entities: vec![Entity {
+                requirement_level: None,
                 r#type: "entity.c".to_owned().into(),
                 // An identity and a description attribute, so importing
                 // the entity has to tag each one with its role.
@@ -361,7 +339,6 @@ pub(crate) fn example_v2_schema() -> V2Schema {
                     base: V2AttributeRef(2),
                     requirement_level: Default::default(),
                 }],
-                requirement_level: None,
                 common: Default::default(),
                 provenance: Default::default(),
             }],

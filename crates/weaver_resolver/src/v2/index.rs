@@ -17,7 +17,7 @@ use weaver_semconv::v2::Imports;
 use weaver_semconv::Error as SemconvError;
 
 use super::rules::normalize_refinement_id;
-use super::signals::SignalKind;
+use super::signals::{SignalKind, ATTRIBUTE_GROUP};
 use crate::error::Error;
 
 /// Local specification item paired with its source provenance.
@@ -169,6 +169,7 @@ fn collect_unique<K: Ord, T>(
 
 /// Keeps the first refinement per normalized ID and records duplicate errors on collisions with siblings or `bases`.
 fn collect_unique_refinements<T, B>(
+    kind: SignalKind,
     raw: BTreeMap<SignalId, Vec<(T, Provenance)>>,
     bases: &BTreeMap<SignalId, Indexed<B>>,
     errors: &mut Vec<Error>,
@@ -176,16 +177,18 @@ fn collect_unique_refinements<T, B>(
     let mut out = BTreeMap::new();
     for (id, items) in raw {
         if items.len() > 1 {
-            errors.push(Error::DuplicateGroupId {
-                group_id: id.to_string(),
+            errors.push(Error::DuplicateSignal {
+                signal_type: kind.as_str().to_owned(),
+                signal_name: id.to_string(),
                 provenances: items.iter().map(|(_, p)| p.clone()).collect(),
             });
         }
         if let Some(base) = bases.get(&id) {
             let mut provenances = vec![base.provenance.clone()];
             provenances.extend(items.iter().map(|(_, p)| p.clone()));
-            errors.push(Error::DuplicateGroupId {
-                group_id: id.to_string(),
+            errors.push(Error::DuplicateSignal {
+                signal_type: kind.as_str().to_owned(),
+                signal_name: id.to_string(),
                 provenances,
             });
         }
@@ -289,37 +292,58 @@ pub(crate) fn build(specs: &[SemConvSpecWithProvenance]) -> Result<Index, Error>
     let mut errors = Vec::new();
 
     let attributes = collect_unique(raw_attributes, &mut errors, |key, provenances| {
-        Error::DuplicateAttributeId {
-            attribute_id: key.clone(),
-            group_ids: provenances.into_iter().map(|p| p.path).collect(),
+        Error::DuplicateAttribute {
+            attribute_key: key.clone(),
+            provenances,
         }
     });
     let attribute_groups = collect_unique(raw_groups, &mut errors, |id, provenances| {
-        Error::DuplicateGroupId {
-            group_id: id.to_string(),
+        Error::DuplicateSignal {
+            signal_type: ATTRIBUTE_GROUP.to_owned(),
+            signal_name: id.to_string(),
             provenances,
         }
     });
-    let metrics = collect_unique(raw_metrics, &mut errors, |name, provenances| {
-        Error::DuplicateMetricName {
-            metric_name: name.to_string(),
+    let duplicate_signal = |kind: SignalKind| {
+        move |name: &SignalId, provenances| Error::DuplicateSignal {
+            signal_type: kind.as_str().to_owned(),
+            signal_name: name.to_string(),
             provenances,
         }
-    });
-    let duplicate_group_name = |name: &SignalId, provenances| Error::DuplicateGroupName {
-        group_name: name.to_string(),
-        provenances,
     };
-    let spans = collect_unique(raw_spans, &mut errors, duplicate_group_name);
-    let events = collect_unique(raw_events, &mut errors, duplicate_group_name);
-    let entities = collect_unique(raw_entities, &mut errors, duplicate_group_name);
+    let metrics = collect_unique(
+        raw_metrics,
+        &mut errors,
+        duplicate_signal(SignalKind::Metric),
+    );
+    let spans = collect_unique(raw_spans, &mut errors, duplicate_signal(SignalKind::Span));
+    let events = collect_unique(raw_events, &mut errors, duplicate_signal(SignalKind::Event));
+    let entities = collect_unique(
+        raw_entities,
+        &mut errors,
+        duplicate_signal(SignalKind::Entity),
+    );
 
-    let metric_refinements =
-        collect_unique_refinements(raw_metric_refinements, &metrics, &mut errors);
-    let span_refinements = collect_unique_refinements(raw_span_refinements, &spans, &mut errors);
-    let event_refinements = collect_unique_refinements(raw_event_refinements, &events, &mut errors);
-    let entity_refinements =
-        collect_unique_refinements(raw_entity_refinements, &entities, &mut errors);
+    let metric_refinements = collect_unique_refinements(
+        SignalKind::Metric,
+        raw_metric_refinements,
+        &metrics,
+        &mut errors,
+    );
+    let span_refinements =
+        collect_unique_refinements(SignalKind::Span, raw_span_refinements, &spans, &mut errors);
+    let event_refinements = collect_unique_refinements(
+        SignalKind::Event,
+        raw_event_refinements,
+        &events,
+        &mut errors,
+    );
+    let entity_refinements = collect_unique_refinements(
+        SignalKind::Entity,
+        raw_entity_refinements,
+        &entities,
+        &mut errors,
+    );
 
     handle_errors(errors)?;
 

@@ -7,7 +7,6 @@ attributes:
     examples: ["abc123"]
 entities:
   - type: host
-    requirement_level: recommended
     stability: stable
     brief: A host, defined in base.
     identity:
@@ -15,7 +14,6 @@ entities:
 metrics:
   - name: base.request.count
     brief: Count of requests, defined in base.
-    requirement_level: recommended
     instrument: counter
     unit: "{request}"
     stability: stable

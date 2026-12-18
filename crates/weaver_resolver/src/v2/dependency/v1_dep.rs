@@ -6,7 +6,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use weaver_resolved_schema::convert::v2_namespace_id;
+use weaver_resolved_schema::convert::{is_refinement_of, v2_namespace_id};
 use weaver_resolved_schema::v1::attribute::Attribute as V1Attribute;
 use weaver_resolved_schema::v1::registry::Group;
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema as V1Schema;
@@ -342,6 +342,27 @@ impl V1Dependency {
         Ok(None)
     }
 
+    /// Returns `true` if `group` refines another group of the same type, recovering parent type
+    /// from `extends_group` when `extends_group_type` was omitted by V1 deserialization.
+    fn is_group_refinement(&self, group: &Group) -> bool {
+        if is_refinement_of(group) {
+            return true;
+        }
+        let Some(lineage) = group.lineage.as_ref() else {
+            return false;
+        };
+        if lineage.extends_group_type.is_some() {
+            return false;
+        }
+        lineage.extends_group.as_deref().is_some_and(|parent_id| {
+            self.schema()
+                .registry
+                .groups
+                .iter()
+                .any(|p| p.id == parent_id && p.r#type == group.r#type)
+        })
+    }
+
     /// Looks up a signal by kind and id.
     pub fn lookup_signal(&self, kind: SignalKind, id: &str) -> Option<DepSignal> {
         let my_schema_url = self.my_schema_url.as_ref()?;
@@ -352,14 +373,33 @@ impl V1Dependency {
             SignalKind::Entity => GroupType::Entity,
         };
 
-        let group = self.schema().registry.groups.iter().find(|g| {
-            g.r#type == expected_group_type
-                && v2_namespace_id(g).is_some_and(|sig_id| &*sig_id == id)
-        })?;
+        // Prefer non-excluded entries, and bases over refinements within each tier.
+        let mut best: Option<(&Group, u8, bool)> = None;
+        for g in &self.schema().registry.groups {
+            if g.r#type != expected_group_type {
+                continue;
+            }
+            let is_ref = self.is_group_refinement(g);
+            let matches = if is_ref {
+                &*kind.normalize_id(&SignalId::from(g.id.as_str())) == id
+            } else {
+                v2_namespace_id(g).is_some_and(|sig_id| &*sig_id == id)
+            };
+            if matches {
+                let excluded = g.annotations.as_ref().is_some_and(is_excluded);
+                let rank = (u8::from(excluded) << 1) | u8::from(is_ref);
+                if best.is_none_or(|(_, best_rank, _)| rank < best_rank) {
+                    best = Some((g, rank, is_ref));
+                    if rank == 0 {
+                        break;
+                    }
+                }
+            }
+        }
+        let (group, _, is_refinement) = best?;
 
         let meta = self.group_meta(group, my_schema_url);
         let attrs = self.convert_group_attrs(group, my_schema_url);
-        let requirement_level = group.requirement_level.clone().map(Into::into);
 
         let payload = match kind {
             SignalKind::Metric => {
@@ -368,7 +408,6 @@ impl V1Dependency {
                     name,
                     instrument,
                     unit,
-                    requirement_level,
                     attributes: attrs
                         .into_iter()
                         .map(|a| (a.attr, a.req, a.origin))
@@ -381,7 +420,6 @@ impl V1Dependency {
                     r#type,
                     kind: span_kind,
                     name,
-                    requirement_level,
                     attributes: attrs
                         .into_iter()
                         .map(|a| (a.attr, a.req, a.sampling_relevant, a.origin))
@@ -392,7 +430,6 @@ impl V1Dependency {
             }
             SignalKind::Event => DepSignalPayload::Event {
                 name: Self::event_name(group, Some(id)),
-                requirement_level,
                 attributes: attrs
                     .into_iter()
                     .map(|a| (a.attr, a.req, a.origin))
@@ -410,7 +447,6 @@ impl V1Dependency {
                 }
                 DepSignalPayload::Entity {
                     r#type: Self::entity_type(group, Some(id)),
-                    requirement_level,
                     identity,
                     description,
                 }
@@ -429,6 +465,7 @@ impl V1Dependency {
             common: meta.common,
             origin: meta.origin,
             excluded: meta.excluded,
+            is_refinement,
             entity_associations,
             association_origins,
         })
@@ -503,7 +540,6 @@ impl V1Dependency {
                     name,
                     instrument,
                     unit,
-                    requirement_level: g.requirement_level.clone().map(Into::into),
                     attributes,
                     entity_associations,
                     association_origins,
@@ -538,7 +574,6 @@ impl V1Dependency {
                     r#type,
                     kind,
                     name,
-                    requirement_level: g.requirement_level.clone().map(Into::into),
                     attributes,
                     links: Vec::new(),
                     entity_associations,
@@ -571,7 +606,6 @@ impl V1Dependency {
                     .collect();
                 DepImportedEvent {
                     name: Self::event_name(g, None),
-                    requirement_level: g.requirement_level.clone().map(Into::into),
                     attributes,
                     entity_associations,
                     association_origins,
@@ -606,7 +640,6 @@ impl V1Dependency {
                 }
                 DepImportedEntity {
                     r#type: Self::entity_type(g, None),
-                    requirement_level: g.requirement_level.clone().map(Into::into),
                     identity,
                     description,
                     common: meta.common,
@@ -823,7 +856,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: None,
             lineage: None,
             display_name: None,
@@ -881,7 +913,6 @@ mod tests {
             metric_name: Some("hw.errors".to_owned()),
             instrument: Some(weaver_semconv::v1::group::InstrumentSpec::Counter),
             unit: Some("{error}".to_owned()),
-            requirement_level: None,
             name: None,
             lineage: None,
             display_name: None,
@@ -947,7 +978,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: None,
             lineage: None,
             display_name: None,
@@ -973,5 +1003,107 @@ mod tests {
             }
             other => panic!("Expected Span payload, got: {other:?}"),
         }
+    }
+
+    #[test]
+    fn test_v1_dependency_classifies_deserialized_refinement_without_extends_group_type() {
+        let mut v1_schema = sample_v1_schema();
+        let base_span = Group {
+            id: "span.base.op".to_owned(),
+            r#type: GroupType::Span,
+            brief: "base op".to_owned(),
+            note: None,
+            prefix: String::new(),
+            extends: None,
+            stability: None,
+            deprecated: None,
+            attributes: vec![],
+            span_kind: Some(weaver_semconv::v1::group::SpanKindSpec::Server),
+            span_name: None,
+            span_links: Vec::new(),
+            events: vec![],
+            metric_name: None,
+            instrument: None,
+            unit: None,
+            name: None,
+            lineage: None,
+            display_name: None,
+            body: None,
+            annotations: None,
+            entity_associations: vec![],
+            visibility: None,
+            is_v2: false,
+        };
+        let mut mid_lineage = weaver_resolved_schema::v1::lineage::GroupLineage::new(
+            weaver_semconv::provenance::Provenance::new(
+                SchemaUrl::try_from("https://example.com/v1/1.0.0").unwrap(),
+                "spans.yaml",
+            ),
+        );
+        // Simulate deserialized V1 lineage where `extends_group` is persisted but `extends_group_type` is skipped.
+        mid_lineage.extends_group = Some("span.base.op".to_owned());
+        let mut mid_span = base_span.clone();
+        mid_span.id = "span.mid.op".to_owned();
+        mid_span.lineage = Some(mid_lineage);
+        v1_schema.registry.groups.push(base_span);
+        v1_schema.registry.groups.push(mid_span);
+
+        let base_metric = Group {
+            id: "metric.base.count".to_owned(),
+            r#type: GroupType::Metric,
+            brief: "base metric".to_owned(),
+            note: None,
+            prefix: String::new(),
+            extends: None,
+            stability: None,
+            deprecated: None,
+            attributes: vec![],
+            span_kind: None,
+            span_name: None,
+            span_links: Vec::new(),
+            events: vec![],
+            metric_name: Some("base.count".to_owned()),
+            instrument: Some(weaver_semconv::v1::group::InstrumentSpec::Counter),
+            unit: Some("1".to_owned()),
+            name: None,
+            lineage: None,
+            display_name: None,
+            body: None,
+            annotations: None,
+            entity_associations: vec![],
+            visibility: None,
+            is_v2: false,
+        };
+        let mut mid_metric_lineage = weaver_resolved_schema::v1::lineage::GroupLineage::new(
+            weaver_semconv::provenance::Provenance::new(
+                SchemaUrl::try_from("https://example.com/v1/1.0.0").unwrap(),
+                "metrics.yaml",
+            ),
+        );
+        mid_metric_lineage.extends_group = Some("metric.base.count".to_owned());
+        let mut mid_metric = base_metric.clone();
+        mid_metric.id = "metric.mid.count".to_owned();
+        mid_metric.lineage = Some(mid_metric_lineage);
+        v1_schema.registry.groups.push(base_metric);
+        v1_schema.registry.groups.push(mid_metric);
+
+        let dep = V1Dependency::new(v1_schema);
+        let base = dep
+            .lookup_signal(SignalKind::Span, "base.op")
+            .expect("base span");
+        assert!(!base.is_refinement);
+        let mid = dep
+            .lookup_signal(SignalKind::Span, "mid.op")
+            .expect("mid span");
+        assert!(mid.is_refinement);
+
+        let base_m = dep
+            .lookup_signal(SignalKind::Metric, "base.count")
+            .expect("base metric");
+        assert!(!base_m.is_refinement);
+        let mid_m = dep
+            .lookup_signal(SignalKind::Metric, "mid.count")
+            .expect("mid metric");
+        assert!(mid_m.is_refinement);
     }
 }

@@ -48,7 +48,6 @@ entities:
   - type: example.entity
     brief: Example entity.
     stability: development
-    requirement_level: recommended
     identity:
       - ref: example.id
 attributes:
@@ -60,7 +59,6 @@ spans:
   - type: example.span
     brief: Example span.
     stability: development
-    requirement_level: recommended
     kind: internal
     name:
       note: Span name.
@@ -70,7 +68,6 @@ metrics:
   - name: example.metric
     brief: Example metric.
     stability: development
-    requirement_level: recommended
     instrument: counter
     unit: '1'
     entity_associations:
@@ -79,7 +76,6 @@ events:
   - name: example.event
     brief: Example event.
     stability: development
-    requirement_level: recommended
     entity_associations:
       - example.entity
 span_refinements:
@@ -154,13 +150,11 @@ entities:
   - type: example.entity_a
     brief: Entity A.
     stability: development
-    requirement_level: recommended
     identity:
       - ref: example.id
   - type: example.entity_b
     brief: Entity B.
     stability: development
-    requirement_level: recommended
     identity:
       - ref: example.id
 attributes:
@@ -172,7 +166,6 @@ spans:
   - type: example.span
     brief: Example span.
     stability: development
-    requirement_level: recommended
     kind: internal
     name:
       note: Span name.
@@ -182,7 +175,6 @@ metrics:
   - name: example.metric
     brief: Example metric.
     stability: development
-    requirement_level: recommended
     instrument: counter
     unit: '1'
     entity_associations:
@@ -191,7 +183,6 @@ events:
   - name: example.event
     brief: Example event.
     stability: development
-    requirement_level: recommended
     entity_associations:
       - example.entity_a
 span_refinements:
@@ -267,7 +258,6 @@ entities:
   - type: common.entity
     brief: Entity in dependency.
     stability: development
-    requirement_level: recommended
     identity:
       - ref: dep.id
 attributes:
@@ -279,7 +269,6 @@ spans:
   - type: dep.span
     brief: Dependency span.
     stability: development
-    requirement_level: recommended
     kind: internal
     name:
       note: Dep span name.
@@ -289,7 +278,6 @@ metrics:
   - name: dep.metric
     brief: Dependency metric.
     stability: development
-    requirement_level: recommended
     instrument: counter
     unit: '1'
     entity_associations:
@@ -298,7 +286,6 @@ events:
   - name: dep.event
     brief: Dependency event.
     stability: development
-    requirement_level: recommended
     entity_associations:
       - common.entity
 "#;
@@ -310,7 +297,6 @@ entities:
   - type: common.entity
     brief: Unrelated entity defined locally in consumer.
     stability: development
-    requirement_level: recommended
     identity:
       - ref: consumer.id
 attributes:
@@ -430,7 +416,6 @@ entities:
   - type: common.entity
     brief: Entity in dependency.
     stability: development
-    requirement_level: recommended
     identity:
       - ref: dep.id
 attributes:
@@ -442,7 +427,6 @@ spans:
   - type: dep.span
     brief: Dependency span.
     stability: development
-    requirement_level: recommended
     kind: internal
     name:
       note: Dep span name.
@@ -457,7 +441,6 @@ entities:
   - type: common.entity
     brief: Unrelated entity defined locally in consumer.
     stability: development
-    requirement_level: recommended
     identity:
       - ref: consumer.id
 attributes:
@@ -487,45 +470,70 @@ span_refinements:
         direct_dependencies: vec![],
     };
 
-    for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
-        let mut consumer_loaded = create_registry_with_url(&consumer_url, consumer_yaml);
-        let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut consumer_loaded else {
-            unreachable!()
-        };
-        dependencies.push(Arc::new(dependency.clone()));
+    // V1 still allows refinement chains; V2 rejects refining a refinement.
+    let mut consumer_loaded_v1 = create_registry_with_url(&consumer_url, consumer_yaml);
+    let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut consumer_loaded_v1 else {
+        unreachable!()
+    };
+    dependencies.push(Arc::new(dependency.clone()));
 
-        let v2 = resolve_v2(consumer_loaded, target);
+    let v2 = resolve_v2(consumer_loaded_v1, ResolutionTarget::V1);
 
-        for id in ["consumer.span.step1", "consumer.span.step2"] {
-            let span_ref = v2
-                .refinements
-                .spans
-                .iter()
-                .find(|s| &*s.id == id)
-                .unwrap_or_else(|| {
-                    panic!(
-                        "refinement {id} not found in {:#?} (target={target:?})",
-                        v2.refinements.spans
-                    )
-                });
-            assert_eq!(
-                span_ref.span.entity_associations.len(),
-                1,
-                "Failed for {id} (target={target:?})"
-            );
-            match &span_ref.span.entity_associations[0] {
-                EntityAssociation::Ref(EntityRef { r#type, provenance }) => {
-                    assert_eq!(&**r#type, "common.entity");
-                    assert_eq!(
-                        provenance.source,
-                        Some(DependencyRef(0)),
-                        "Chain refinement {id} must retain DependencyRef(0) (target={target:?})"
-                    );
-                }
-                other => panic!("Expected EntityAssociation::Ref, got {other:?}"),
+    for id in ["consumer.span.step1", "consumer.span.step2"] {
+        let span_ref = v2
+            .refinements
+            .spans
+            .iter()
+            .find(|s| &*s.id == id)
+            .unwrap_or_else(|| {
+                panic!("refinement {id} not found in {:#?}", v2.refinements.spans);
+            });
+        assert_eq!(
+            span_ref.span.entity_associations.len(),
+            1,
+            "Failed for {id}"
+        );
+        match &span_ref.span.entity_associations[0] {
+            EntityAssociation::Ref(EntityRef { r#type, provenance }) => {
+                assert_eq!(&**r#type, "common.entity");
+                assert_eq!(
+                    provenance.source,
+                    Some(DependencyRef(0)),
+                    "Chain refinement {id} must retain DependencyRef(0)"
+                );
             }
+            other => panic!("Expected EntityAssociation::Ref, got {other:?}"),
         }
     }
+
+    let mut consumer_loaded_v2 = create_registry_with_url(&consumer_url, consumer_yaml);
+    let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut consumer_loaded_v2 else {
+        unreachable!()
+    };
+    dependencies.push(Arc::new(dependency));
+
+    let err = WeaverResolver::new(WeaverResolverConfig {
+        target: ResolutionTarget::V2,
+        ..Default::default()
+    })
+    .resolve_loaded(consumer_loaded_v2)
+    .into_result_failing_non_fatal()
+    .expect_err("V2 must reject refining a refinement");
+    assert!(
+        matches!(
+            err,
+            crate::Error::InvalidRefinement {
+                ref signal_type,
+                ref signal_name,
+                ref r#ref,
+                ref ref_signal_type,
+            } if signal_name == "consumer.span.step2"
+                && r#ref == "consumer.span.step1"
+                && signal_type == "span"
+                && ref_signal_type == "span refinement"
+        ),
+        "Expected InvalidRefinement, got: {err:?}"
+    );
 }
 
 #[test]
@@ -565,7 +573,6 @@ entities:
   - type: k8s.cluster
     brief: Kubernetes cluster.
     stability: development
-    requirement_level: recommended
     identity:
       - ref: k8s.cluster.id
 attributes:
@@ -589,7 +596,6 @@ entities:
   - type: k8s.cluster
     brief: Kubernetes cluster (upgraded).
     stability: development
-    requirement_level: recommended
     identity:
       - ref: k8s.cluster.id
 attributes:
@@ -633,7 +639,6 @@ spans:
   - type: b.span
     brief: Span in dependency B.
     stability: development
-    requirement_level: recommended
     kind: internal
     name:
       note: Span name.
@@ -779,17 +784,19 @@ span_refinements:
         .expect("create repo a");
 
         match resolver.load_and_resolve_schema(repo_a, DefaultSchemaVisitor) {
-            crate::WResult::FatalErr(Error::EntityNotFoundInUpgradedSchema {
-                entity_name,
+            crate::WResult::FatalErr(Error::SignalNotFoundInUpgradedSchema {
+                signal_type,
+                signal_name,
                 original_url,
                 upgraded_url,
             }) => {
-                assert_eq!(entity_name, "k8s.cluster");
+                assert_eq!(signal_type, "entity");
+                assert_eq!(signal_name, "k8s.cluster");
                 assert_eq!(original_url, url_c_1_1.to_string());
                 assert_eq!(upgraded_url, url_c_1_2.to_string());
             }
             crate::WResult::FatalErr(e) => {
-                panic!("expected EntityNotFoundInUpgradedSchema (target={target:?}), got {e:?}")
+                panic!("expected SignalNotFoundInUpgradedSchema (target={target:?}), got {e:?}")
             }
             _ => panic!("expected FatalErr on target {target:?}, got success"),
         }

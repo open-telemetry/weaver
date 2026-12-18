@@ -11,10 +11,9 @@ use weaver_semconv::provenance::Provenance;
 use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::v2::attribute::RequirementLevel;
 
-use super::signals::{EntityAssociations, SignalKind};
+use super::signals::{EntityAssociations, SignalKind, ATTRIBUTE_GROUP};
 use weaver_semconv::v2::metric::InstrumentSpec;
 use weaver_semconv::v2::signal_id::SignalId;
-use weaver_semconv::v2::signal_requirement_level::SignalRequirementLevel;
 use weaver_semconv::v2::span::{SpanKindSpec, SpanName};
 use weaver_semconv::v2::CommonFields;
 
@@ -46,7 +45,6 @@ pub(crate) struct DepImportedMetric {
     pub name: SignalId,
     pub instrument: InstrumentSpec,
     pub unit: String,
-    pub requirement_level: Option<SignalRequirementLevel>,
     pub attributes: Vec<(Attribute, RequirementLevel, SchemaUrl, bool)>,
     pub entity_associations: EntityAssociations,
     pub association_origins: BTreeMap<String, SchemaUrl>,
@@ -72,7 +70,6 @@ pub(crate) struct DepImportedSpan {
     pub r#type: SignalId,
     pub kind: SpanKindSpec,
     pub name: SpanName,
-    pub requirement_level: Option<SignalRequirementLevel>,
     pub attributes: Vec<(Attribute, RequirementLevel, Option<bool>, SchemaUrl, bool)>,
     pub links: Vec<DepSpanLink>,
     pub entity_associations: EntityAssociations,
@@ -88,7 +85,6 @@ pub(crate) struct DepImportedSpan {
 #[derive(Debug, Clone)]
 pub(crate) struct DepImportedEvent {
     pub name: SignalId,
-    pub requirement_level: Option<SignalRequirementLevel>,
     pub attributes: Vec<(Attribute, RequirementLevel, SchemaUrl, bool)>,
     pub entity_associations: EntityAssociations,
     pub association_origins: BTreeMap<String, SchemaUrl>,
@@ -103,7 +99,6 @@ pub(crate) struct DepImportedEvent {
 #[derive(Debug, Clone)]
 pub(crate) struct DepImportedEntity {
     pub r#type: SignalId,
-    pub requirement_level: Option<SignalRequirementLevel>,
     pub identity: Vec<(Attribute, SchemaUrl, bool)>,
     pub description: Vec<(Attribute, RequirementLevel, SchemaUrl, bool)>,
     pub common: CommonFields,
@@ -133,25 +128,21 @@ pub(crate) enum DepSignalPayload {
         name: SignalId,
         instrument: InstrumentSpec,
         unit: String,
-        requirement_level: Option<SignalRequirementLevel>,
         attributes: Vec<(Attribute, RequirementLevel, SchemaUrl)>,
     },
     Span {
         r#type: SignalId,
         kind: SpanKindSpec,
         name: SpanName,
-        requirement_level: Option<SignalRequirementLevel>,
         attributes: Vec<(Attribute, RequirementLevel, Option<bool>, SchemaUrl)>,
         links: Vec<DepSpanLink>,
     },
     Event {
         name: SignalId,
-        requirement_level: Option<SignalRequirementLevel>,
         attributes: Vec<(Attribute, RequirementLevel, SchemaUrl)>,
     },
     Entity {
         r#type: SignalId,
-        requirement_level: Option<SignalRequirementLevel>,
         identity: Vec<(Attribute, SchemaUrl)>,
         description: Vec<(Attribute, RequirementLevel, SchemaUrl)>,
     },
@@ -177,6 +168,7 @@ pub(crate) struct DepSignal {
     pub common: CommonFields,
     pub origin: SchemaUrl,
     pub excluded: bool,
+    pub is_refinement: bool,
     pub entity_associations: EntityAssociations,
     pub association_origins: BTreeMap<String, SchemaUrl>,
 }
@@ -408,7 +400,7 @@ impl V2Dependencies {
                     .filter(|a| !a.excluded))
             },
             |orig, chosen| Error::AttributeNotFoundInUpgradedSchema {
-                attribute_name: key.to_owned(),
+                attribute_key: key.to_owned(),
                 original_url: orig.to_string(),
                 upgraded_url: chosen.to_string(),
             },
@@ -449,8 +441,9 @@ impl V2Dependencies {
                     .lookup_attribute_group(id)
                     .filter(|g| !g.excluded && g.is_public))
             },
-            |orig, chosen| Error::GroupNotFoundInUpgradedSchema {
-                group_id: id.to_owned(),
+            |orig, chosen| Error::SignalNotFoundInUpgradedSchema {
+                signal_type: ATTRIBUTE_GROUP.to_owned(),
+                signal_name: id.to_owned(),
                 original_url: orig.to_string(),
                 upgraded_url: chosen.to_string(),
             },
@@ -471,30 +464,46 @@ impl V2Dependencies {
         provenance: Option<&Provenance>,
         cache_lookup: &C,
     ) -> Result<DepSignal, Error> {
-        let mut all_matches = Vec::new();
+        let mut base_matches = Vec::new();
+        let mut refinement_matches = Vec::new();
         for d in &self.deps {
             if let Some(signal) = d.lookup_signal(kind, id) {
                 if !signal.excluded {
-                    all_matches.push(signal);
+                    if signal.is_refinement {
+                        refinement_matches.push(signal);
+                    } else {
+                        base_matches.push(signal);
+                    }
                 }
             }
         }
+        let all_matches = if !base_matches.is_empty() {
+            base_matches
+        } else {
+            refinement_matches
+        };
 
         if all_matches.is_empty() {
             for d in &self.deps {
                 if let Some((other_kind, sig)) = d.lookup_signal_any_kind(id) {
                     if !sig.excluded {
+                        let ref_signal_type = if sig.is_refinement {
+                            format!("{} refinement", other_kind.as_str())
+                        } else {
+                            other_kind.as_str().to_owned()
+                        };
                         return Err(Error::InvalidRefinement {
-                            refinement_id: refinement_id.to_owned(),
+                            signal_type: kind.as_str().to_owned(),
+                            signal_name: refinement_id.to_owned(),
                             r#ref: id.to_owned(),
-                            refinement_type: kind.title().to_owned(),
-                            signal_type: other_kind.title().to_owned(),
+                            ref_signal_type,
                         });
                     }
                 }
             }
             return Err(Error::UnresolvedRefinementParent {
-                refinement_id: refinement_id.to_owned(),
+                signal_type: kind.as_str().to_owned(),
+                signal_name: refinement_id.to_owned(),
                 r#ref: id.to_owned(),
                 provenance: provenance.cloned().map(Box::new),
             });
@@ -512,8 +521,9 @@ impl V2Dependencies {
                     .lookup_signal(kind, id)
                     .filter(|s| !s.excluded))
             },
-            |orig, chosen| Error::GroupNotFoundInUpgradedSchema {
-                group_id: id.to_owned(),
+            |orig, chosen| Error::SignalNotFoundInUpgradedSchema {
+                signal_type: kind.as_str().to_owned(),
+                signal_name: id.to_owned(),
                 original_url: orig.to_string(),
                 upgraded_url: chosen.to_string(),
             },
@@ -582,12 +592,12 @@ mod tests {
         use weaver_semconv::v2::metric::InstrumentSpec;
 
         let metric = Metric {
+            requirement_level: None,
             name: SignalId::from("test.metric"),
             instrument: InstrumentSpec::Counter,
             unit: "1".to_owned(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: Default::default(),
             provenance: Provenance {
                 source: None,
@@ -731,12 +741,12 @@ mod tests {
         use weaver_semconv::v2::metric::InstrumentSpec;
 
         let metric = Metric {
+            requirement_level: None,
             name: SignalId::from("shared.metric"),
             instrument: InstrumentSpec::Counter,
             unit: "1".to_owned(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: Default::default(),
             provenance: Provenance {
                 source: None,
@@ -806,7 +816,7 @@ mod tests {
 
         let err = deps.lookup_attribute("upgraded.key", &ctx).unwrap_err();
         assert!(
-            matches!(err, Error::AttributeNotFoundInUpgradedSchema { ref attribute_name, .. } if attribute_name == "upgraded.key"),
+            matches!(err, Error::AttributeNotFoundInUpgradedSchema { ref attribute_key, .. } if attribute_key == "upgraded.key"),
             "Expected AttributeNotFoundInUpgradedSchema, got: {err:?}"
         );
     }
@@ -817,12 +827,12 @@ mod tests {
         use weaver_semconv::v2::metric::InstrumentSpec;
 
         let metric = Metric {
+            requirement_level: None,
             name: SignalId::from("upgraded.metric"),
             instrument: InstrumentSpec::Counter,
             unit: "1".to_owned(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: Default::default(),
             provenance: Provenance {
                 source: None,
@@ -850,7 +860,7 @@ mod tests {
             .lookup_signal(SignalKind::Metric, "upgraded.metric", "refiner", None, &ctx)
             .unwrap_err();
         assert!(
-            matches!(err, Error::GroupNotFoundInUpgradedSchema { ref group_id, .. } if group_id == "upgraded.metric"),
+            matches!(err, Error::SignalNotFoundInUpgradedSchema { ref signal_type, ref signal_name, .. } if signal_type == "metric" && signal_name == "upgraded.metric"),
             "Expected GroupNotFoundInUpgradedSchema, got: {err:?}"
         );
     }

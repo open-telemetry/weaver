@@ -147,8 +147,9 @@ pub(crate) fn upgrade_entity_origin<C: SchemaCacheLookup>(
                 .is_some_and(|loc| !loc.excluded)
                 .then_some(()))
         },
-        |orig, chosen| Error::EntityNotFoundInUpgradedSchema {
-            entity_name: entity_name.to_owned(),
+        |orig, chosen| Error::SignalNotFoundInUpgradedSchema {
+            signal_type: "entity".to_owned(),
+            signal_name: entity_name.to_owned(),
             original_url: orig.to_string(),
             upgraded_url: chosen.to_string(),
         },

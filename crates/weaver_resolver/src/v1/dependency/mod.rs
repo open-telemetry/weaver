@@ -14,7 +14,6 @@ use weaver_semconv::deprecated::Deprecated;
 use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::v1::entity_association::EntityAssociation;
 use weaver_semconv::v1::group::{GroupType, InstrumentSpec, SpanKindSpec, SpanName};
-use weaver_semconv::v1::signal_requirement_level::SignalRequirementLevel;
 use weaver_semconv::v1::stability::Stability;
 use weaver_semconv::YamlValue;
 
@@ -56,8 +55,6 @@ pub(crate) struct GroupSummary {
     pub instrument: Option<InstrumentSpec>,
     /// The unit.
     pub unit: Option<String>,
-    /// The requirement level of the signal.
-    pub requirement_level: Option<SignalRequirementLevel>,
     /// Specifies the kind of the span.
     pub span_kind: Option<SpanKindSpec>,
     /// The v2 span name specification, inherited by refinements that do not
@@ -93,7 +90,6 @@ impl GroupSummary {
             name: group.name.clone(),
             instrument: group.instrument.clone(),
             unit: group.unit.clone(),
-            requirement_level: group.requirement_level.clone(),
             span_kind: group.span_kind.clone(),
             span_name: group.span_name.clone(),
             span_links: group.span_links.clone(),
