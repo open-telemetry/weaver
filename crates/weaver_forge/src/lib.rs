@@ -931,11 +931,6 @@ pub(crate) fn confine_output_path(
 ) -> Result<PathBuf, Error> {
     let stripped = strip_output_dir_prefix(output_dir, relative_path)?;
 
-    // Reject directory-ending paths such as `a/b/..` before `..` normalization pops `b`.
-    if stripped.file_name().is_none() {
-        return Err(outside_output_dir(relative_path, output_dir));
-    }
-
     let mut normal_components = Vec::new();
     for component in stripped.components() {
         match component {
@@ -948,8 +943,15 @@ pub(crate) fn confine_output_path(
         }
     }
 
-    let Some((file_name, dir_components)) = normal_components.split_last() else {
-        return Err(outside_output_dir(relative_path, output_dir));
+    // Reject paths that stay inside output_dir but do not name a file (e.g. `""`, `.`, `a/b/..`).
+    let Some((file_name, dir_components)) = stripped
+        .file_name()
+        .and_then(|_| normal_components.split_last())
+    else {
+        return Err(OutputFileError {
+            path: relative_path.to_path_buf(),
+            error: "Output path does not name a file".to_owned(),
+        });
     };
 
     let map_io = |path: &Path, err: IoError| OutputFileError {
@@ -2447,24 +2449,29 @@ mod tests {
         assert!(!abs_target.exists());
 
         // Parent traversal is rejected and does not write outside output_dir.
-        let trav_err = TemplateEngine::save_generated_code(
-            &output_dir,
-            PathBuf::from("nested/../../outside/trav.txt"),
-            "bad".to_owned(),
-        )
-        .expect_err("parent traversal must fail");
-        assert!(matches!(trav_err, OutputPathOutsideOutputDir { .. }));
+        for escaping_rel in ["..", "a/../..", "nested/../../outside/trav.txt"] {
+            let trav_err = TemplateEngine::save_generated_code(
+                &output_dir,
+                PathBuf::from(escaping_rel),
+                "bad".to_owned(),
+            )
+            .expect_err("parent traversal must fail");
+            assert!(matches!(trav_err, OutputPathOutsideOutputDir { .. }));
+        }
         assert!(!outside_dir.join("trav.txt").exists());
 
-        // Empty, current-dir, and directory-ending `..` paths are rejected without creating files.
-        for empty_rel in ["", ".", "a/b/../..", "a/b/..", "a/..", "sub/nested/.."] {
+        // Non-escaping empty, current-dir, and directory-ending `..` paths return OutputFileError without creating files.
+        for non_file_rel in ["", ".", "a/b/../..", "a/b/..", "a/..", "sub/nested/.."] {
             let err = TemplateEngine::save_generated_code(
                 &output_dir,
-                PathBuf::from(empty_rel),
+                PathBuf::from(non_file_rel),
                 "bad".to_owned(),
             )
             .expect_err("empty or directory-ending path must fail");
-            assert!(matches!(err, OutputPathOutsideOutputDir { .. }));
+            assert!(
+                matches!(&err, OutputFileError { error, .. } if error.contains("does not name a file")),
+                "expected OutputFileError for `{non_file_rel}`, got: {err:?}"
+            );
         }
         assert!(!output_dir.join("a").exists());
         assert!(!output_dir.join("sub").exists());
@@ -2475,7 +2482,10 @@ mod tests {
             "bad".to_owned(),
         )
         .expect_err("absolute directory-ending path must fail");
-        assert!(matches!(abs_dir_end, OutputPathOutsideOutputDir { .. }));
+        assert!(
+            matches!(&abs_dir_end, OutputFileError { error, .. } if error.contains("does not name a file")),
+            "expected OutputFileError for absolute directory-ending path, got: {abs_dir_end:?}"
+        );
         assert!(!output_dir.join("a").exists());
 
         // I/O collision error cases: output_dir as file, file blocking subdir, and leaf matching dir.

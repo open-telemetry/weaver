@@ -1199,13 +1199,13 @@ mod tests {
         assert_eq!(parsed, test_data());
         assert!(!out_dir.join("sub").exists());
 
-        // Directory-ending relative paths are rejected cleanly.
+        // Non-escaping directory-ending relative paths return OutputFileError cleanly.
         let dir_end_err = confine_output_path(&out_dir, Path::new("a/b/.."))
             .expect_err("directory-ending path must fail");
-        assert!(matches!(
-            dir_end_err,
-            Error::OutputPathOutsideOutputDir { .. }
-        ));
+        assert!(
+            matches!(&dir_end_err, Error::OutputFileError { error, .. } if error.contains("does not name a file")),
+            "expected OutputFileError, got: {dir_end_err:?}"
+        );
         assert!(!out_dir.join("a").exists());
     }
 
