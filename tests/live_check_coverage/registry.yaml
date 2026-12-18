@@ -26,6 +26,5 @@ metrics:
     instrument: histogram
     unit: s
     stability: stable
-    requirement_level: recommended
     attributes:
       - ref: http.request.method

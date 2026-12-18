@@ -1231,12 +1231,10 @@ mod tests {
                     unit: "s".to_owned(),
                     attributes: vec![],
                     entity_associations: vec![],
-                    requirement_level: None,
                     common: CommonFields::default(),
                     provenance: Default::default(),
                 }],
                 spans: vec![Span {
-                    requirement_level: None,
                     r#type: SignalId::from("db.client".to_owned()),
                     kind: SpanKindSpec::Client,
                     name: SpanName {
@@ -1250,7 +1248,6 @@ mod tests {
                 }],
                 events: vec![Event {
                     name: SignalId::from("db.query".to_owned()),
-                    requirement_level: None,
                     attributes: vec![],
                     entity_associations: vec![],
                     common: CommonFields::default(),
@@ -1260,7 +1257,6 @@ mod tests {
                     r#type: SignalId::from("db.client".to_owned()),
                     identity: vec![],
                     description: vec![],
-                    requirement_level: None,
                     common: CommonFields::default(),
                     provenance: Default::default(),
                 }],
@@ -1802,7 +1798,6 @@ mod tests {
                 r#type: SignalId::from(r#type.to_owned()),
                 identity: identity_keys.iter().map(|k| identity(k)).collect(),
                 description: vec![],
-                requirement_level: None,
                 common: CommonFields::default(),
                 provenance: Default::default(),
             }
@@ -1852,7 +1847,6 @@ mod tests {
                 attribute_groups: vec![],
                 metrics: vec![],
                 spans: vec![Span {
-                    requirement_level: None,
                     r#type: SignalId::from("db.client".to_owned()),
                     kind: SpanKindSpec::Client,
                     name: SpanName {

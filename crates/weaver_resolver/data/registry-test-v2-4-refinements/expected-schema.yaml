@@ -49,7 +49,6 @@ registry:
     kind: client
     name:
       note: base span
-    requirement_level: recommended
     brief: Base span
     stability: stable
   metrics:
@@ -60,7 +59,6 @@ registry:
     - base: 1
       requirement_level:
         conditionally_required: on the base signal
-    requirement_level: recommended
     brief: Base metric
     stability: stable
     annotations:
@@ -72,7 +70,6 @@ registry:
           b: 2
   events:
   - name: base.event
-    requirement_level: recommended
     brief: Base event
     stability: stable
   entities:
@@ -82,7 +79,6 @@ registry:
     description:
     - base: 4
       requirement_level: recommended
-    requirement_level: recommended
     brief: Base entity
     stability: stable
 refinements:
@@ -92,7 +88,6 @@ refinements:
     kind: client
     name:
       note: base span
-    requirement_level: recommended
     brief: Base span
     stability: stable
   - id: refined.span
@@ -100,7 +95,6 @@ refinements:
     kind: client
     name:
       note: base span
-    requirement_level: recommended
     brief: Refined span
     stability: stable
   metrics:
@@ -112,7 +106,6 @@ refinements:
     - base: 1
       requirement_level:
         conditionally_required: on the base signal
-    requirement_level: recommended
     brief: Base metric
     stability: stable
     annotations:
@@ -132,7 +125,6 @@ refinements:
         conditionally_required: on the base signal
     - base: 6
       requirement_level: recommended
-    requirement_level: recommended
     brief: Refined metric
     stability: stable
     annotations:
@@ -147,12 +139,10 @@ refinements:
   events:
   - id: base.event
     name: base.event
-    requirement_level: recommended
     brief: Base event
     stability: stable
   - id: refined.event
     name: base.event
-    requirement_level: recommended
     brief: Refined event
     stability: stable
   entities:
@@ -163,7 +153,6 @@ refinements:
     description:
     - base: 4
       requirement_level: recommended
-    requirement_level: recommended
     brief: Base entity
     stability: stable
   - id: refined.entity
@@ -175,6 +164,5 @@ refinements:
       requirement_level: recommended
     - base: 5
       requirement_level: recommended
-    requirement_level: recommended
     brief: Refined entity
     stability: stable

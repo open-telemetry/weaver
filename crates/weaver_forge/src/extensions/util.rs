@@ -284,7 +284,6 @@ mod tests {
             r#type: r#type.to_owned().into(),
             identity: vec![test_attribute(identity_key)],
             description: vec![],
-            requirement_level: None,
             common: CommonFields::default(),
             provenance: Provenance::default(),
         }

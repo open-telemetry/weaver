@@ -14,7 +14,6 @@ use weaver_semconv::v2::entity::IdentityAttributeRef;
 use weaver_semconv::v2::entity_association::EntityAssociation as SemconvEntityAssociation;
 use weaver_semconv::v2::metric::InstrumentSpec;
 use weaver_semconv::v2::signal_id::SignalId;
-use weaver_semconv::v2::signal_requirement_level::SignalRequirementLevel;
 use weaver_semconv::v2::span::{SpanKindSpec, SpanName};
 use weaver_semconv::v2::CommonFields;
 
@@ -51,17 +50,6 @@ impl SignalKind {
         }
     }
 
-    /// Title-case signal kind label used in diagnostic messages.
-    #[must_use]
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::Metric => "Metric",
-            Self::Span => "Span",
-            Self::Event => "Event",
-            Self::Entity => "Entity",
-        }
-    }
-
     /// Optional leading `<kind>.` prefix stripped when normalizing refinement IDs.
     #[must_use]
     pub const fn prefix(self) -> &'static str {
@@ -77,6 +65,38 @@ impl SignalKind {
     #[must_use]
     pub fn normalize_id(self, id: &str) -> SignalId {
         SignalId::from(id.strip_prefix(self.prefix()).unwrap_or(id))
+    }
+}
+
+/// `signal_type` used in diagnostics for attribute groups.
+pub(crate) const ATTRIBUTE_GROUP: &str = "attribute_group";
+
+/// The definition a diagnostic is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct UsedIn<'a> {
+    /// A signal kind (`metric`, `span`, `event`, `entity`) or `attribute_group`.
+    pub signal_type: &'static str,
+    /// The signal name, refinement id, or attribute group id.
+    pub signal_name: &'a str,
+}
+
+impl<'a> UsedIn<'a> {
+    /// A signal or refinement of `kind`.
+    #[must_use]
+    pub const fn signal(kind: SignalKind, signal_name: &'a str) -> Self {
+        Self {
+            signal_type: kind.as_str(),
+            signal_name,
+        }
+    }
+
+    /// An attribute group.
+    #[must_use]
+    pub const fn attribute_group(signal_name: &'a str) -> Self {
+        Self {
+            signal_type: ATTRIBUTE_GROUP,
+            signal_name,
+        }
     }
 }
 
@@ -126,7 +146,6 @@ pub(crate) struct ResolvedMetric {
     pub attributes: Vec<(Attribute, RequirementLevel)>,
     pub entity_associations: EntityAssociations,
     pub association_origins: BTreeMap<String, SchemaUrl>,
-    pub requirement_level: Option<SignalRequirementLevel>,
     pub common: CommonFields,
     pub provenance: Provenance,
 }
@@ -150,7 +169,6 @@ pub(crate) struct ResolvedSpan {
     pub links: Vec<ResolvedSpanLink>,
     pub entity_associations: EntityAssociations,
     pub association_origins: BTreeMap<String, SchemaUrl>,
-    pub requirement_level: Option<SignalRequirementLevel>,
     pub common: CommonFields,
     pub provenance: Provenance,
 }
@@ -162,7 +180,6 @@ pub(crate) struct ResolvedEvent {
     pub attributes: Vec<(Attribute, RequirementLevel)>,
     pub entity_associations: EntityAssociations,
     pub association_origins: BTreeMap<String, SchemaUrl>,
-    pub requirement_level: Option<SignalRequirementLevel>,
     pub common: CommonFields,
     pub provenance: Provenance,
 }
@@ -173,7 +190,6 @@ pub(crate) struct ResolvedEntity {
     pub r#type: SignalId,
     pub identity: Vec<Attribute>,
     pub description: Vec<(Attribute, RequirementLevel)>,
-    pub requirement_level: Option<SignalRequirementLevel>,
     pub common: CommonFields,
     pub provenance: Provenance,
 }
@@ -190,7 +206,7 @@ pub(crate) struct ResolvedSignals {
 /// Resolves expanded group attribute items into sorted `(Attribute, RequirementLevel)` pairs.
 fn resolve_expanded_attributes<C: SchemaCacheLookup>(
     expanded_items: &[GroupAttributeItem],
-    used_in: &str,
+    used_in: UsedIn<'_>,
     consumer_excluded: bool,
     provenance: &SemconvProvenance,
     catalog: &mut Catalog<'_, C>,
@@ -230,10 +246,11 @@ pub(crate) fn validate_span_link_targets<C: SchemaCacheLookup>(
                 if is_excluded(&target.item.common.annotations)
                     && !is_excluded(&span.common.annotations)
                 {
-                    errors.push(Error::ExcludedFromDependencyResolution {
-                        id: link.r#ref.to_string(),
-                        r#type: SignalKind::Span.as_str().to_owned(),
-                        used_in: span.r#type.to_string(),
+                    errors.push(Error::ReferencesExcludedDefinition {
+                        r#ref: link.r#ref.to_string(),
+                        ref_signal_type: SignalKind::Span.as_str().to_owned(),
+                        signal_type: SignalKind::Span.as_str().to_owned(),
+                        signal_name: span.r#type.to_string(),
                         provenance: provenance(),
                     });
                 }
@@ -260,7 +277,8 @@ pub(crate) fn validate_span_link_targets<C: SchemaCacheLookup>(
                 | Err(Error::UnresolvedRefinementParent { .. })
                 | Err(Error::InvalidRefinement { .. }) => {
                     errors.push(Error::SpanLinkTargetNotFound {
-                        span_id: span.r#type.to_string(),
+                        signal_type: SignalKind::Span.as_str().to_owned(),
+                        signal_name: span.r#type.to_string(),
                         link_ref: link.r#ref.to_string(),
                         provenance: provenance(),
                     });
@@ -287,10 +305,9 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             source: None,
             path: indexed_m.provenance.path.clone(),
         };
-        let used_in = format!("metric.{name}");
         let attributes = resolve_expanded_attributes(
             groups.items_for(&ExpandKey::Metric(name.clone())),
-            &used_in,
+            UsedIn::signal(SignalKind::Metric, name.as_ref()),
             is_excluded(&m.common.annotations),
             &indexed_m.provenance,
             catalog,
@@ -303,7 +320,6 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             attributes,
             entity_associations: EntityAssociations::Raw(m.entity_associations.clone()),
             association_origins: BTreeMap::new(),
-            requirement_level: m.requirement_level.clone(),
             common: m.common.clone(),
             provenance,
         });
@@ -318,7 +334,6 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             path: indexed_s.provenance.path.clone(),
         };
         let s_excluded = is_excluded(&s.common.annotations);
-        let used_in = format!("span.{type_id}");
 
         let expanded_items = groups.items_for(&ExpandKey::Span(type_id.clone()));
 
@@ -328,7 +343,7 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
         for item in expanded_items {
             let resolved_attr = catalog.resolve_group_item(
                 item,
-                &used_in,
+                UsedIn::signal(SignalKind::Span, type_id.as_ref()),
                 s_excluded,
                 Some(&indexed_s.provenance),
             )?;
@@ -342,7 +357,8 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             for attr_key in &template.attributes {
                 if !span_attr_keys.contains(attr_key) {
                     validation_errors.push(Error::SpanNameAttributeNotOnSpan {
-                        span_id: type_id.to_string(),
+                        signal_type: SignalKind::Span.as_str().to_owned(),
+                        signal_name: type_id.to_string(),
                         attribute_key: attr_key.clone(),
                         provenance: Some(Box::new(indexed_s.provenance.clone())),
                     });
@@ -356,7 +372,7 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             for la in &link.attributes {
                 let resolved_attr = catalog.resolve_attribute_ref(
                     &la.base,
-                    &used_in,
+                    UsedIn::signal(SignalKind::Span, type_id.as_ref()),
                     s_excluded,
                     Some(&indexed_s.provenance),
                 )?;
@@ -378,7 +394,6 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             links,
             entity_associations: EntityAssociations::Raw(s.entity_associations.clone()),
             association_origins: BTreeMap::new(),
-            requirement_level: s.requirement_level.clone(),
             common: s.common.clone(),
             provenance,
         });
@@ -392,10 +407,9 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             source: None,
             path: indexed_e.provenance.path.clone(),
         };
-        let used_in = format!("event.{name}");
         let attributes = resolve_expanded_attributes(
             groups.items_for(&ExpandKey::Event(name.clone())),
-            &used_in,
+            UsedIn::signal(SignalKind::Event, name.as_ref()),
             is_excluded(&e.common.annotations),
             &indexed_e.provenance,
             catalog,
@@ -406,7 +420,6 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             attributes,
             entity_associations: EntityAssociations::Raw(e.entity_associations.clone()),
             association_origins: BTreeMap::new(),
-            requirement_level: e.requirement_level.clone(),
             common: e.common.clone(),
             provenance,
         });
@@ -421,11 +434,11 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             path: indexed_en.provenance.path.clone(),
         };
         let en_excluded = is_excluded(&en.common.annotations);
-        let used_in = format!("entity.{type_id}");
 
         if en.identity.is_empty() {
             validation_errors.push(Error::EntityMissingIdentity {
-                entity_type: type_id.to_string(),
+                signal_type: SignalKind::Entity.as_str().to_owned(),
+                signal_name: type_id.to_string(),
                 provenance: Some(Box::new(indexed_en.provenance.clone())),
             });
         }
@@ -435,7 +448,7 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             let aref = entity_identity_to_attr_ref(id_ref);
             let resolved_attr = catalog.resolve_attribute_ref(
                 &aref,
-                &used_in,
+                UsedIn::signal(SignalKind::Entity, type_id.as_ref()),
                 en_excluded,
                 Some(&indexed_en.provenance),
             )?;
@@ -447,7 +460,7 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
         for desc_ref in &en.description {
             let resolved_attr = catalog.resolve_attribute_ref(
                 desc_ref,
-                &used_in,
+                UsedIn::signal(SignalKind::Entity, type_id.as_ref()),
                 en_excluded,
                 Some(&indexed_en.provenance),
             )?;
@@ -460,7 +473,6 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             r#type: type_id.clone(),
             identity,
             description,
-            requirement_level: en.requirement_level.clone(),
             common: en.common.clone(),
             provenance,
         });

@@ -112,7 +112,6 @@ impl LoadedSemconvRegistry {
             })?;
         let spec_with_provenance =
             SemConvSpecWithProvenance::from_file(SchemaUrl::new_unknown(), temp_file.path())
-                .ignore(|e| matches!(e, weaver_semconv::Error::UnstableFileFormat { .. }))
                 .into_result_failing_non_fatal()
                 .map_err(|e| Error::InvalidUrl {
                     url: "test string".to_owned(),
@@ -636,6 +635,7 @@ fn load_resolved_repository(
         Ok(resolved) => resolved,
         Err(err) => return WResult::FatalErr(err),
     };
+    let warnings = removed_requirement_level_warnings(&schema, &path.to_string());
 
     let catalog_len = schema.attribute_catalog.len();
     let deps_len = schema.dependencies.len();
@@ -874,10 +874,80 @@ fn load_resolved_repository(
         }
     }
 
-    WResult::Ok(LoadedSemconvRegistry::ResolvedV2 {
+    let loaded = LoadedSemconvRegistry::ResolvedV2 {
         schema,
         direct_dependencies,
-    })
+    };
+    if warnings.is_empty() {
+        WResult::Ok(loaded)
+    } else {
+        WResult::OkWithNFEs(loaded, warnings)
+    }
+}
+
+/// Warns about signals of a published schema that still set the removed signal-level
+/// `requirement_level`.
+fn removed_requirement_level_warnings(schema: &V2Schema, path_or_url: &str) -> Vec<Error> {
+    let registry = &schema.registry;
+    let refinements = &schema.refinements;
+    let signals = registry
+        .metrics
+        .iter()
+        .map(|m| (m.requirement_level, ("metric", m.name.to_string())))
+        .chain(
+            registry
+                .spans
+                .iter()
+                .map(|s| (s.requirement_level, ("span", s.r#type.to_string()))),
+        )
+        .chain(
+            registry
+                .events
+                .iter()
+                .map(|e| (e.requirement_level, ("event", e.name.to_string()))),
+        )
+        .chain(
+            registry
+                .entities
+                .iter()
+                .map(|e| (e.requirement_level, ("entity", e.r#type.to_string()))),
+        )
+        .chain(
+            refinements
+                .metrics
+                .iter()
+                .map(|r| (r.metric.requirement_level, ("metric", r.id.to_string()))),
+        )
+        .chain(
+            refinements
+                .spans
+                .iter()
+                .map(|r| (r.span.requirement_level, ("span", r.id.to_string()))),
+        )
+        .chain(
+            refinements
+                .events
+                .iter()
+                .map(|r| (r.event.requirement_level, ("event", r.id.to_string()))),
+        )
+        .chain(
+            refinements
+                .entities
+                .iter()
+                .map(|r| (r.entity.requirement_level, ("entity", r.id.to_string()))),
+        );
+    signals
+        .filter(|(level, _)| level.is_some())
+        .map(|(_, (signal_type, signal_name))| {
+            Error::FailToResolveDefinition(
+                weaver_semconv::Error::RemovedSignalRequirementLevelWarning {
+                    path_or_url: path_or_url.to_owned(),
+                    signal_type: signal_type.to_owned(),
+                    signal_name,
+                },
+            )
+        })
+        .collect()
 }
 
 /// Deserializes a value from a file in the given virtual directory path, enforcing `max_yaml_file_size`.
@@ -1447,6 +1517,35 @@ mod tests {
     }
 
     #[test]
+    fn test_resolved_repository_warns_on_removed_signal_requirement_level() {
+        let loader = VirtualDirectoryLoader::new();
+        let path = VirtualDirectoryPath::LocalFolder {
+            path: "data/inherited-ref-test/middle_published/resolved.yaml".to_owned(),
+        };
+        let WResult::OkWithNFEs(LoadedSemconvRegistry::ResolvedV2 { schema, .. }, warnings) =
+            load_resolved_repository(&path, &loader, vec![], None)
+        else {
+            panic!("Expected the schema to load with warnings");
+        };
+        assert_eq!(schema.registry.metrics.len(), 1);
+        assert_eq!(schema.registry.metrics[0].unit, "1");
+        let ignored: Vec<_> = warnings
+            .iter()
+            .map(|w| match w {
+                Error::FailToResolveDefinition(
+                    weaver_semconv::Error::RemovedSignalRequirementLevelWarning {
+                        signal_type,
+                        signal_name,
+                        ..
+                    },
+                ) => format!("{signal_type}:{signal_name}"),
+                other => panic!("Unexpected warning: {other:?}"),
+            })
+            .collect();
+        assert_eq!(ignored, ["metric:middle.metric", "metric:middle.metric"]);
+    }
+
+    #[test]
     fn test_resolved_repository_and_dependency_manifest_enforce_max_yaml_file_size() {
         let temp_dir = tempfile::tempdir().unwrap();
 
@@ -1804,12 +1903,12 @@ mod tests {
                 ),
             )
             .expect("write manifest");
-            // Each dependency defines an attribute and an entity omitting `requirement_level`
-            // plus an identity attribute setting `requirement_level: required`, producing warnings.
+            // Each dependency sets `requirement_level` on an entity and on its identity attribute,
+            // producing two warnings.
             std::fs::write(
                 reg_dir.join("model.yaml"),
                 format!(
-                    "file_format: \"definition/2\"\nattributes:\n  - key: {name}.id\n    type: string\n    brief: id\n    stability: stable\nentities:\n  - type: {name}.entity\n    brief: entity\n    stability: stable\n    identity:\n      - ref: {name}.id\n        requirement_level: required\n"
+                    "file_format: \"definition/2\"\nattributes:\n  - key: {name}.id\n    type: string\n    brief: id\n    stability: stable\nentities:\n  - type: {name}.entity\n    brief: entity\n    stability: stable\n    requirement_level: required\n    identity:\n      - ref: {name}.id\n        requirement_level: required\n"
                 ),
             )
             .expect("write model");
@@ -1820,6 +1919,12 @@ mod tests {
             .map(|(n, p)| (n.as_str(), p.as_path()))
             .collect();
         let root_path = write_test_registry(dir.path(), "root", &dep_refs);
+        // Root's own warning must survive the dependency warning cap.
+        std::fs::write(
+            root_path.join("root_warning.yaml"),
+            "file_format: \"definition/2\"\nentities:\n  - type: root.entity\n    brief: entity\n    stability: stable\n    requirement_level: required\n    identity:\n      - ref: root.attr\n",
+        )
+        .expect("write root warning model");
 
         let load_with_limit = |limit: Option<usize>| {
             let repo = RegistryRepo::try_new(

@@ -208,7 +208,9 @@ fn group_common_fields(g: &V1Group) -> CommonFields {
     }
 }
 
-fn is_refinement_of(group: &V1Group) -> bool {
+/// Returns `true` if `group` is a refinement of another group of the same signal type.
+#[must_use]
+pub fn is_refinement_of(group: &V1Group) -> bool {
     group
         .lineage
         .as_ref()
@@ -492,10 +494,10 @@ pub fn convert_v1_to_v2(
             continue;
         }
         let entity = V2Entity {
+            requirement_level: None,
             r#type: entity_type,
             identity: id_attrs,
             description: desc_attrs,
-            requirement_level: g.requirement_level.clone().map(Into::into),
             common: group_common_fields(g),
             provenance: get_provenance(g),
         };
@@ -575,6 +577,7 @@ pub fn convert_v1_to_v2(
                     let links =
                         convert_span_links(g, &span_types, validate_targets, &c, &v2_catalog)?;
                     let span = V2Span {
+                        requirement_level: None,
                         r#type: fix_span_group_id(&g.id),
                         kind: span_kind,
                         name: span_name,
@@ -584,7 +587,6 @@ pub fn convert_v1_to_v2(
                             &g.id,
                         )?,
                         links,
-                        requirement_level: g.requirement_level.clone().map(Into::into),
                         common: group_common_fields(g),
                         attributes: span_attributes,
                         provenance,
@@ -608,6 +610,7 @@ pub fn convert_v1_to_v2(
                     span_refinements.push(V2SpanRefinement {
                         id: fix_span_group_id(&g.id),
                         span: V2Span {
+                            requirement_level: None,
                             r#type: span_type,
                             kind: span_kind,
                             name: span_name,
@@ -617,7 +620,6 @@ pub fn convert_v1_to_v2(
                                 &g.id,
                             )?,
                             links,
-                            requirement_level: g.requirement_level.clone().map(Into::into),
                             common: group_common_fields(g),
                             attributes: span_attributes,
                             provenance,
@@ -640,6 +642,7 @@ pub fn convert_v1_to_v2(
                 }
                 if let Some(name) = g.name.clone() {
                     let event = V2Event {
+                        requirement_level: None,
                         name: name.into(),
                         attributes: event_attributes,
                         entity_associations: convert_entity_associations(
@@ -647,7 +650,6 @@ pub fn convert_v1_to_v2(
                             &entity_refs,
                             &g.id,
                         )?,
-                        requirement_level: g.requirement_level.clone().map(Into::into),
                         common: group_common_fields(g),
                         provenance: get_provenance(g),
                     };
@@ -704,6 +706,7 @@ pub fn convert_v1_to_v2(
                             field: "unit",
                         })?;
                 let metric = V2Metric {
+                    requirement_level: None,
                     name: metric_name.into(),
                     instrument,
                     unit,
@@ -713,7 +716,6 @@ pub fn convert_v1_to_v2(
                         &entity_refs,
                         &g.id,
                     )?,
-                    requirement_level: g.requirement_level.clone().map(Into::into),
                     common: group_common_fields(g),
                     provenance: get_provenance(g),
                 };
@@ -826,7 +828,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: Some("span name".to_owned()),
             lineage: None,
             display_name: None,
@@ -1108,7 +1109,6 @@ mod tests {
                 metric_name: None,
                 instrument: None,
                 unit: None,
-                requirement_level: None,
                 body: None,
                 annotations: None,
                 entity_associations: vec![],
@@ -1235,7 +1235,6 @@ mod tests {
                     metric_name: Some("http.server.duration".to_owned()),
                     instrument: Some(V1InstrumentSpec::Histogram),
                     unit: Some("ms".to_owned()),
-                    requirement_level: None,
                     body: None,
                     annotations: None,
                     entity_associations: vec![],
@@ -1262,7 +1261,6 @@ mod tests {
                     metric_name: Some("http.server.duration".to_owned()),
                     instrument: Some(V1InstrumentSpec::Histogram),
                     unit: Some("ms".to_owned()),
-                    requirement_level: None,
                     body: None,
                     annotations: None,
                     entity_associations: vec![],
@@ -1318,7 +1316,6 @@ mod tests {
                     metric_name: None,
                     instrument: None,
                     unit: None,
-                    requirement_level: None,
                     body: None,
                     annotations: None,
                     entity_associations: vec![],
@@ -1345,7 +1342,6 @@ mod tests {
                     metric_name: None,
                     instrument: None,
                     unit: None,
-                    requirement_level: None,
                     body: None,
                     annotations: None,
                     entity_associations: vec![],
@@ -1444,7 +1440,6 @@ mod tests {
                     metric_name: None,
                     instrument: None,
                     unit: None,
-                    requirement_level: None,
                     body: None,
                     annotations: None,
                     entity_associations: vec![],
@@ -1471,7 +1466,6 @@ mod tests {
                     metric_name: None,
                     instrument: None,
                     unit: None,
-                    requirement_level: None,
                     body: None,
                     annotations: None,
                     entity_associations: vec![],
@@ -1542,7 +1536,6 @@ mod tests {
                     metric_name: None,
                     instrument: None,
                     unit: None,
-                    requirement_level: None,
                     body: None,
                     annotations: None,
                     entity_associations: vec![],
@@ -1571,7 +1564,6 @@ mod tests {
                     metric_name: None,
                     instrument: None,
                     unit: None,
-                    requirement_level: None,
                     body: None,
                     annotations: None,
                     entity_associations: vec![],
@@ -1622,7 +1614,6 @@ mod tests {
                 metric_name: name.map(|s| s.to_owned()),
                 instrument: None,
                 unit: None,
-                requirement_level: None,
                 body: None,
                 annotations: None,
                 entity_associations: vec![],
@@ -1748,7 +1739,6 @@ mod tests {
                 metric_name: None,
                 instrument: None,
                 unit: None,
-                requirement_level: None,
                 body: None,
                 annotations: None,
                 entity_associations: vec![],
@@ -1793,7 +1783,6 @@ mod tests {
                 metric_name: None,
                 instrument: None,
                 unit: None,
-                requirement_level: None,
                 body: None,
                 annotations: None,
                 entity_associations: vec![],
@@ -1832,7 +1821,6 @@ mod tests {
                 metric_name: None,
                 instrument: None,
                 unit: None,
-                requirement_level: None,
                 body: None,
                 annotations: None,
                 entity_associations: vec![
@@ -1919,7 +1907,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             body: None,
             annotations: None,
             entity_associations: vec![],
@@ -1947,7 +1934,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             body: None,
             annotations: None,
             entity_associations: vec![
@@ -2051,7 +2037,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             body: None,
             annotations: None,
             entity_associations: vec![],
@@ -2147,7 +2132,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             body: None,
             annotations: None,
             entity_associations: vec![],
@@ -2253,7 +2237,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             body: None,
             annotations: None,
             entity_associations: vec![],
@@ -2332,7 +2315,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: None,
             lineage: None,
             display_name: None,
@@ -2391,7 +2373,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: Some("missing_base".to_owned()),
             lineage: Some(lineage),
             display_name: None,
@@ -2435,7 +2416,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: Some("dangling_attr".to_owned()),
             lineage: None,
             display_name: None,
@@ -2481,7 +2461,6 @@ mod tests {
                 metric_name: None,
                 instrument: None,
                 unit: None,
-                requirement_level: None,
                 name: None,
                 lineage: None,
                 display_name: None,
@@ -2508,7 +2487,6 @@ mod tests {
                 metric_name: None,
                 instrument: None,
                 unit: None,
-                requirement_level: None,
                 name: None,
                 lineage: None,
                 display_name: None,
@@ -2587,7 +2565,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: Some("my_group".to_owned()),
             lineage: Some(lineage),
             display_name: None,
@@ -2662,7 +2639,6 @@ mod tests {
             metric_name: Some("http.server.duration".to_owned()),
             instrument: Some(V1InstrumentSpec::Histogram),
             unit: Some("ms".to_owned()),
-            requirement_level: None,
             body: None,
             annotations: None,
             entity_associations: vec![],
@@ -2769,7 +2745,6 @@ mod tests {
             name: None,
             lineage: None,
             display_name: None,
-            requirement_level: None,
             body: None,
             annotations: None,
             entity_associations: vec![],
@@ -3020,7 +2995,6 @@ mod tests {
                 body: None,
                 annotations: None,
                 entity_associations: vec![],
-                requirement_level: None,
                 visibility: None,
                 is_v2: false,
                 span_name: None,

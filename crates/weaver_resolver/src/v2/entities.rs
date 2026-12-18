@@ -17,10 +17,9 @@ use super::dependency::V2Dependencies;
 use super::imports::{ImportedItem, ImportedItems};
 use super::index::Index;
 use super::refinements::ResolvedRefinements;
-use super::rules;
 use super::signals::{
     EntityAssociations, ResolvedEntity, ResolvedEvent, ResolvedMetric, ResolvedSignals,
-    ResolvedSpan, SignalKind,
+    ResolvedSpan, SignalKind, UsedIn,
 };
 use crate::error::Error;
 use crate::graph::chosen_versions::SchemaCacheLookup;
@@ -158,8 +157,7 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
             self.resolve_signal(
                 assocs,
                 origins,
-                S::KIND.as_str(),
-                &id,
+                UsedIn::signal(S::KIND, id.as_ref()),
                 schema_url,
                 &path,
                 excluded,
@@ -180,8 +178,7 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
             self.resolve_signal(
                 assocs,
                 origins,
-                S::KIND.as_str(),
-                ref_id,
+                UsedIn::signal(S::KIND, ref_id.as_ref()),
                 schema_url,
                 &path,
                 excluded,
@@ -198,8 +195,7 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
             self.resolve_signal(
                 assocs,
                 origins,
-                S::KIND.as_str(),
-                &id,
+                UsedIn::signal(S::KIND, id.as_ref()),
                 &entry.origin,
                 &path,
                 entry.excluded,
@@ -211,8 +207,7 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
         &mut self,
         assocs: &mut EntityAssociations,
         association_origins: &BTreeMap<String, SchemaUrl>,
-        kind_prefix: &str,
-        id: &SignalId,
+        referencing: UsedIn<'_>,
         origin_url: &SchemaUrl,
         provenance_path: &str,
         referencing_is_excluded: bool,
@@ -220,13 +215,12 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
         if assocs.is_empty() {
             return;
         }
-        let signal_id = format!("{kind_prefix}.{id}");
         let provenance = SemconvProvenance::new(origin_url.clone(), provenance_path);
         let resolved = match assocs {
             EntityAssociations::Raw(raw_assocs) => self.resolve_slice(
                 raw_assocs,
                 association_origins,
-                &signal_id,
+                referencing,
                 referencing_is_excluded,
                 Some(&provenance),
                 0,
@@ -234,7 +228,7 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
             EntityAssociations::Resolved(resolved_assocs) => self.resolve_slice(
                 resolved_assocs,
                 association_origins,
-                &signal_id,
+                referencing,
                 referencing_is_excluded,
                 Some(&provenance),
                 0,
@@ -248,7 +242,7 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
         &mut self,
         nodes: &[N],
         association_origins: &BTreeMap<String, SchemaUrl>,
-        referencing_signal_id: &str,
+        referencing: UsedIn<'_>,
         referencing_is_excluded: bool,
         provenance: Option<&SemconvProvenance>,
         depth: usize,
@@ -259,7 +253,7 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
                 self.resolve_node(
                     node,
                     association_origins,
-                    referencing_signal_id,
+                    referencing,
                     referencing_is_excluded,
                     provenance,
                     depth,
@@ -273,7 +267,7 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
         &mut self,
         node: &N,
         association_origins: &BTreeMap<String, SchemaUrl>,
-        referencing_signal_id: &str,
+        referencing: UsedIn<'_>,
         referencing_is_excluded: bool,
         provenance: Option<&SemconvProvenance>,
         depth: usize,
@@ -281,7 +275,8 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
         if depth >= MAX_ENTITY_ASSOC_DEPTH {
             self.errors.push(Error::ConversionError {
                 message: format!(
-                    "maximum entity association depth of {MAX_ENTITY_ASSOC_DEPTH} exceeded for {referencing_signal_id}"
+                    "maximum entity association depth of {MAX_ENTITY_ASSOC_DEPTH} exceeded for {}",
+                    referencing.signal_name
                 ),
             });
             return None;
@@ -291,7 +286,7 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
             AssociationBranch::Leaf(entity_name) => match self.resolve_leaf(
                 entity_name,
                 association_origins,
-                referencing_signal_id,
+                referencing,
                 referencing_is_excluded,
                 provenance,
             ) {
@@ -305,7 +300,7 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
                 let one_of = self.resolve_slice(
                     children,
                     association_origins,
-                    referencing_signal_id,
+                    referencing,
                     referencing_is_excluded,
                     provenance,
                     depth + 1,
@@ -316,7 +311,7 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
                 let all_of = self.resolve_slice(
                     children,
                     association_origins,
-                    referencing_signal_id,
+                    referencing,
                     referencing_is_excluded,
                     provenance,
                     depth + 1,
@@ -331,7 +326,7 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
         &self,
         entity_name: &str,
         association_origins: &BTreeMap<String, SchemaUrl>,
-        referencing_signal_id: &str,
+        referencing: UsedIn<'_>,
         referencing_is_excluded: bool,
         provenance: Option<&SemconvProvenance>,
     ) -> Result<EntityRef, Error> {
@@ -356,10 +351,11 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
 
         if let Some(local_info) = self.local_entities.get(entity_name) {
             if local_info.excluded && !referencing_is_excluded {
-                return Err(Error::ExcludedFromDependencyResolution {
-                    id: entity_name.to_owned(),
-                    r#type: "entity".to_owned(),
-                    used_in: referencing_signal_id.to_owned(),
+                return Err(Error::ReferencesExcludedDefinition {
+                    r#ref: entity_name.to_owned(),
+                    ref_signal_type: "entity".to_owned(),
+                    signal_type: referencing.signal_type.to_owned(),
+                    signal_name: referencing.signal_name.to_owned(),
                     provenance: provenance.map(|p| Box::new(p.clone())),
                 });
             }
@@ -380,17 +376,21 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
                 })
             }
             EntityResolution::Private | EntityResolution::Unknown => {
-                Err(Error::UnresolvedEntityAssociation {
-                    group_id: referencing_signal_id.to_owned(),
+                Err(Error::UnresolvedSignalEntityAssociation {
+                    signal_type: referencing.signal_type.to_owned(),
+                    signal_name: referencing.signal_name.to_owned(),
                     entity_type: entity_name.to_owned(),
                     provenance: provenance.cloned().map(Box::new),
                 })
             }
-            EntityResolution::Ambiguous(registries) => Err(Error::AmbiguousEntityAssociation {
-                group_id: referencing_signal_id.to_owned(),
-                entity_type: entity_name.to_owned(),
-                registries: registries.iter().map(ToString::to_string).collect(),
-            }),
+            EntityResolution::Ambiguous(registries) => {
+                Err(Error::AmbiguousSignalEntityAssociation {
+                    signal_type: referencing.signal_type.to_owned(),
+                    signal_name: referencing.signal_name.to_owned(),
+                    entity_type: entity_name.to_owned(),
+                    registries: registries.iter().map(ToString::to_string).collect(),
+                })
+            }
         }
     }
 }
@@ -419,19 +419,11 @@ pub(crate) fn resolve_associations<C: SchemaCacheLookup>(
     }
 
     for (id, indexed_en) in index.entity_refinements() {
-        let norm_id = rules::normalize_refinement_id(SignalKind::Entity, id);
         let excluded = is_excluded(&indexed_en.item.annotations);
-        _ = local_entities.insert(
-            norm_id.to_string(),
-            LocalEntityInfo {
-                type_id: norm_id.clone(),
-                excluded,
-            },
-        );
         _ = local_entities.insert(
             id.to_string(),
             LocalEntityInfo {
-                type_id: norm_id,
+                type_id: id.clone(),
                 excluded,
             },
         );

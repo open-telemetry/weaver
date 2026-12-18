@@ -29,7 +29,6 @@ attribute_groups:
       - ref_group: shared
 spans:
   - type: span_base
-    requirement_level: recommended
     kind: client
     name: {note: Base name}
     brief: Base span
@@ -41,7 +40,6 @@ spans:
         note: Keep this note
 metrics:
   - name: metric_base
-    requirement_level: recommended
     instrument: counter
     unit: '1'
     brief: Base metric
@@ -50,14 +48,12 @@ metrics:
       - ref_group: shared
 events:
   - name: event_base
-    requirement_level: recommended
     brief: Base event
     stability: stable
     attributes:
       - ref_group: shared
 entities:
   - type: entity_base
-    requirement_level: recommended
     brief: Base entity
     stability: stable
     identity:
@@ -334,7 +330,8 @@ fn attrs(schema: &SchemaWrapper, id: &str) -> Vec<AttrInfo> {
 fn unref_error(error: &Error) -> (&str, &str, &str) {
     match error {
         Error::InvalidAttributeUnref {
-            refinement_id,
+            signal_type: _,
+            signal_name: refinement_id,
             attribute_key,
             reason,
             provenance,
