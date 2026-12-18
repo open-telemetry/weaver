@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Report a missing local registry folder or archive as not found and, for a relative path, include the absolute path it was expanded to. - ([#1598](https://github.com/open-telemetry/weaver/pull/1598) by @ANcpLua)
 - 💥 BREAKING CHANGE 💥 v2: native resolution uses refinement ids and `ref`s as written; a leading `metric.`, `span.`, `event.`, or `entity.` is no longer stripped. The legacy path, including v1 output, is unchanged. Related to [#2008](https://github.com/open-telemetry/weaver/issues/2008) - ([#2011](https://github.com/open-telemetry/weaver/pull/2011) by @lmolkova)
 
 # [0.30.0] - 2026-12-18
