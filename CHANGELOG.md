@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Support `Content-Encoding: gzip` for OTLP/HTTP protobuf payloads in `live-check` and `infer`, bounded by `max_message_size`. Fixes [#1979](https://github.com/open-telemetry/weaver/issues/1979) - ([#2002](https://github.com/open-telemetry/weaver/pull/2002) by @saswatdutta1310)
 - Confine `weaver_forge` generated output file paths within the configured output directory, rejecting paths or symlinks that resolve outside the output directory while allowing relative `..` segments that stay within it.
 - v2 definition (`definition/2`), definition manifest, publication manifest, resolved, and materialized schemas are now release candidates. Weaver no longer warns that `definition/2` is not yet stable.
   - 💥 BREAKING CHANGE 💥 (`weaver_semconv` library API) Remove `Error::UnstableFileFormat`.

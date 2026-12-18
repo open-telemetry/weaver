@@ -36,6 +36,7 @@ publish = false
 rust-version = "1.89.0"
 
 [workspace.dependencies]
+flate2 = "1.1.4"
 serde = { version = "1.0.228", features = ["derive", "rc"] }
 serde-saphyr = "2.0.0"
 serde_json = { version = "1.0.145" }
@@ -151,6 +152,7 @@ tonic-prost = "0.14.1"
 env_logger = "0.11.8"
 chrono = "0.4.41"
 base64 = "0.23.0"
+flate2.workspace = true
 axum.workspace = true
 tower-http = { version = "0.6", features = ["cors", "trace"] }
 mime_guess = "2.0"

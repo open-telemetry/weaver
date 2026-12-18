@@ -6298,6 +6298,7 @@ dependencies = [
  "clap_complete",
  "convert_case 0.12.0",
  "env_logger",
+ "flate2",
  "include_dir",
  "itertools 0.15.0",
  "log",

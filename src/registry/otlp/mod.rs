@@ -740,17 +740,117 @@ mod tests {
             .expect_err("JSON is refused");
         assert!(matches!(json, ureq::Error::StatusCode(415)), "{json}");
 
-        let gzip = ureq::post(&url)
+        let deflate = ureq::post(&url)
+            .header("Content-Type", "application/x-protobuf")
+            .header("Content-Encoding", "deflate")
+            .send(&[0x78_u8, 0x9c][..])
+            .expect_err("unsupported encoding is refused");
+        assert!(matches!(deflate, ureq::Error::StatusCode(415)), "{deflate}");
+
+        let bad_gzip = ureq::post(&url)
             .header("Content-Type", "application/x-protobuf")
             .header("Content-Encoding", "gzip")
             .send(&[0x1f_u8, 0x8b][..])
-            .expect_err("gzip is refused");
-        assert!(matches!(gzip, ureq::Error::StatusCode(415)), "{gzip}");
+            .expect_err("corrupt gzip is refused");
+        assert!(
+            matches!(bad_gzip, ureq::Error::StatusCode(400)),
+            "{bad_gzip}"
+        );
 
         let garbage = post_protobuf(listener.http_addr, "/v1/traces", &[0xff, 0xff, 0xff])
             .expect_err("an invalid body is refused");
         assert!(matches!(garbage, ureq::Error::StatusCode(400)), "{garbage}");
 
+        listener.handle.finish();
+    }
+
+    #[test]
+    fn http_exports_accept_gzip_protobuf() {
+        use flate2::{write::GzEncoder, Compression};
+        use std::io::Write;
+
+        let mut listener = listen_ephemeral(Duration::from_secs(1));
+        let url = format!("http://{}/v1/traces", listener.http_addr);
+
+        let traces = ExportTraceServiceRequest {
+            resource_spans: vec![Default::default()],
+        };
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder
+            .write_all(&traces.encode_to_vec())
+            .expect("write gzip payload");
+        let compressed = encoder.finish().expect("finish gzip payload");
+
+        let response = ureq::post(&url)
+            .header("Content-Type", "application/x-protobuf")
+            .header("Content-Encoding", "gzip")
+            .send(&compressed[..])
+            .expect("POST gzip /v1/traces");
+        assert_eq!(response.status(), 200);
+
+        let first = listener.requests.next().expect("received traces");
+        match first {
+            OtlpRequest::Traces(req) => assert_eq!(req.resource_spans.len(), 1),
+            other => panic!("unexpected request: {other:?}"),
+        }
+        listener.handle.finish();
+    }
+
+    #[test]
+    fn http_exports_accept_concatenated_gzip_members() {
+        use flate2::{write::GzEncoder, Compression};
+        use std::io::Write;
+
+        let mut listener = listen_ephemeral(Duration::from_secs(1));
+        let url = format!("http://{}/v1/traces", listener.http_addr);
+
+        let traces = ExportTraceServiceRequest {
+            resource_spans: vec![Default::default()],
+        };
+        let encoded = traces.encode_to_vec();
+
+        let mut compressed = Vec::new();
+        for _ in 0..2 {
+            let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+            encoder.write_all(&encoded).expect("write gzip member");
+            compressed.extend_from_slice(&encoder.finish().expect("finish gzip member"));
+        }
+
+        let response = ureq::post(&url)
+            .header("Content-Type", "application/x-protobuf")
+            .header("Content-Encoding", "gzip")
+            .send(&compressed[..])
+            .expect("POST concatenated gzip /v1/traces");
+        assert_eq!(response.status(), 200);
+
+        let first = listener.requests.next().expect("received traces");
+        match first {
+            OtlpRequest::Traces(req) => assert_eq!(req.resource_spans.len(), 2),
+            other => panic!("unexpected request: {other:?}"),
+        }
+        listener.handle.finish();
+    }
+
+    #[test]
+    fn http_gzip_respects_message_size_limit() {
+        use flate2::{write::GzEncoder, Compression};
+        use std::io::Write;
+
+        let above_default =
+            make_logs_request(DEFAULT_MAX_OTLP_MESSAGE_BYTES as usize + 1024).encode_to_vec();
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder
+            .write_all(&above_default)
+            .expect("write gzip payload");
+        let compressed = encoder.finish().expect("finish gzip payload");
+
+        let listener = listen_ephemeral(Duration::ZERO);
+        let err = ureq::post(&format!("http://{}/v1/logs", listener.http_addr))
+            .header("Content-Type", "application/x-protobuf")
+            .header("Content-Encoding", "gzip")
+            .send(&compressed[..])
+            .expect_err("oversized decompressed body is refused");
+        assert!(matches!(err, ureq::Error::StatusCode(413)), "{err}");
         listener.handle.finish();
     }
 
