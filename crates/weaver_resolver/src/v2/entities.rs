@@ -375,11 +375,6 @@ impl<'a, C: SchemaCacheLookup> AssociationResolver<'a, C> {
                     },
                 })
             }
-            EntityResolution::Converted => Err(Error::ConvertedEntityAssociation {
-                group_id: referencing_signal_id.to_owned(),
-                entity_type: entity_name.to_owned(),
-                provenance: provenance.cloned().map(Box::new),
-            }),
             EntityResolution::Private | EntityResolution::Unknown => {
                 Err(Error::UnresolvedSignalEntityAssociation {
                     signal_type: referencing.signal_type.to_owned(),

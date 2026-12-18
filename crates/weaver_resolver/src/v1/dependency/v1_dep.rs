@@ -30,14 +30,6 @@ impl EntityLookup for V1Schema {
                 excluded: g.annotations.as_ref().is_some_and(is_excluded),
             })
     }
-
-    fn has_converted_entity(&self, name: &str) -> bool {
-        self.registry.groups.iter().any(|g| {
-            g.r#type == GroupType::AttributeGroup
-                && !g.annotations.as_ref().is_some_and(is_excluded)
-                && g.id.strip_prefix("entity.") == Some(name)
-        })
-    }
 }
 
 impl GroupRefinementLookup for V1Schema {

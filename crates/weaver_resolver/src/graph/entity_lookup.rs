@@ -26,11 +26,6 @@ pub(crate) struct EntityLocation {
 pub(crate) trait EntityLookup {
     /// Looks up an entity by type or refinement ID, returning `None` if absent.
     fn lookup_entity(&self, name: &str) -> Option<EntityLocation>;
-
-    /// Returns `true` if `name` was converted from an entity without identity into an attribute group.
-    fn has_converted_entity(&self, _name: &str) -> bool {
-        false
-    }
 }
 
 impl EntityLookup for WeaverResolvedSchema {
@@ -38,13 +33,6 @@ impl EntityLookup for WeaverResolvedSchema {
         match self {
             WeaverResolvedSchema::V1(s) => s.lookup_entity(name),
             WeaverResolvedSchema::V2(s) => s.lookup_entity(name),
-        }
-    }
-
-    fn has_converted_entity(&self, name: &str) -> bool {
-        match self {
-            WeaverResolvedSchema::V1(s) => s.has_converted_entity(name),
-            WeaverResolvedSchema::V2(s) => s.has_converted_entity(name),
         }
     }
 }
@@ -58,8 +46,6 @@ pub(crate) enum EntityResolution {
     Private,
     /// Defined by multiple unrelated dependency registries.
     Ambiguous(Vec<SchemaUrl>),
-    /// Converted to an attribute group because it has no identifying attributes.
-    Converted,
     /// Not defined in any dependency.
     Unknown,
 }
@@ -89,7 +75,6 @@ pub(crate) fn resolve_entity<T: EntityLookup>(deps: &[T], name: &str) -> EntityR
     }
     match origins.len() {
         0 if private => EntityResolution::Private,
-        0 if deps.iter().any(|d| d.has_converted_entity(name)) => EntityResolution::Converted,
         0 => EntityResolution::Unknown,
         1 => EntityResolution::Found(origins.swap_remove(0)),
         _ => EntityResolution::Ambiguous(origins),

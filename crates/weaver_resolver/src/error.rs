@@ -541,20 +541,6 @@ pub enum Error {
         provenance: Option<Box<Provenance>>,
     },
 
-    /// An `entity_associations` entry references an entity that was converted to an attribute group because it has no identifying attributes.
-    #[error("The entity association '{entity_type}' of group '{group_id}' references an entity that was converted to an attribute group because it has no identifying attributes.{provenance}", provenance = format_provenance(.provenance))]
-    #[diagnostic(help(
-        "Add at least one `role: identifying` attribute to `entity.{entity_type}`, or upgrade the dependency defining it (e.g. semconv 1.44+)."
-    ))]
-    ConvertedEntityAssociation {
-        /// The id of the group that holds the association.
-        group_id: String,
-        /// The converted entity type.
-        entity_type: String,
-        /// Provenance.
-        provenance: Option<Box<Provenance>>,
-    },
-
     /// A v2 attribute defined more than once.
     #[error("The attribute `{attribute_key}` is declared multiple times in the following locations:\n{provenances:?}")]
     DuplicateAttribute {

@@ -542,8 +542,4 @@ impl EntityLookup for V2Dependency {
     fn lookup_entity(&self, name: &str) -> Option<EntityLocation> {
         self.schema().lookup_entity(name)
     }
-
-    fn has_converted_entity(&self, name: &str) -> bool {
-        self.schema().has_converted_entity(name)
-    }
 }
