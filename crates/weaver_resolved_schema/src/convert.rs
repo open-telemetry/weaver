@@ -112,11 +112,16 @@ impl TryFrom<V1ResolvedSchema> for V2ResolvedSchema {
 /// Turns the name an association entry uses into an entity reference.
 struct EntityRefResolver<'a> {
     local: &'a HashMap<SignalId, Option<provenance::DependencyRef>>,
+    converted: &'a HashSet<String>,
     dep_index: &'a HashMap<&'a SchemaUrl, provenance::DependencyRef>,
     origins: &'a crate::v1::registry::EntityAssociationOrigins,
 }
 
 impl EntityRefResolver<'_> {
+    fn is_converted(&self, name: &str) -> bool {
+        self.converted.contains(name)
+    }
+
     fn resolve(&self, group_id: &str, name: &str) -> Option<entity::EntityRef> {
         let Some(origin) = self.origins.get(group_id).and_then(|g| g.get(name)) else {
             let name = SignalId::from(name.to_owned());
@@ -157,9 +162,18 @@ fn convert_entity_associations(
             SpecAssociation::Ref(name) => entity_refs
                 .resolve(group_id, name)
                 .map(entity::EntityAssociation::Ref)
-                .ok_or_else(|| crate::error::Error::EntityAssociationNotFound {
-                    group_id: group_id.to_owned(),
-                    entity_type: name.clone(),
+                .ok_or_else(|| {
+                    if entity_refs.is_converted(name) {
+                        crate::error::Error::EntityAssociationConvertedToAttributeGroup {
+                            group_id: group_id.to_owned(),
+                            entity_type: name.clone(),
+                        }
+                    } else {
+                        crate::error::Error::EntityAssociationNotFound {
+                            group_id: group_id.to_owned(),
+                            entity_type: name.clone(),
+                        }
+                    }
                 }),
             SpecAssociation::OneOf { one_of } => Ok(entity::EntityAssociation::OneOf {
                 one_of: convert_entity_associations(one_of, entity_refs, group_id)?,
@@ -522,6 +536,12 @@ pub fn convert_v1_to_v2(
         .iter()
         .map(|refinement| (refinement.id.clone(), refinement.entity.provenance.source))
         .collect();
+    let converted_entities: HashSet<String> = r
+        .groups
+        .iter()
+        .filter(|g| g.r#type == GroupType::AttributeGroup && g.id.starts_with("entity."))
+        .map(|g| entity_type_of(g).to_string())
+        .collect();
     let dep_index: HashMap<&SchemaUrl, provenance::DependencyRef> = deps_list
         .iter()
         .enumerate()
@@ -529,6 +549,7 @@ pub fn convert_v1_to_v2(
         .collect();
     let entity_refs = EntityRefResolver {
         local: &local_entities,
+        converted: &converted_entities,
         dep_index: &dep_index,
         origins: &r.entity_association_origins,
     };

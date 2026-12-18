@@ -51,6 +51,12 @@ impl EntityLookup for V2Schema {
             excluded: is_excluded(&entity.common.annotations),
         })
     }
+
+    fn has_converted_entity(&self, name: &str) -> bool {
+        self.registry.attribute_groups.iter().any(|ag| {
+            !is_excluded(&ag.common.annotations) && ag.id.strip_prefix("entity.") == Some(name)
+        })
+    }
 }
 
 /// Converts a V2 catalog attribute and per-signal reference overrides into an `UnresolvedAttribute`.

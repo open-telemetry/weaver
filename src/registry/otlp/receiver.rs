@@ -3,6 +3,7 @@
 //! The OTLP/gRPC services and the OTLP/HTTP endpoints, as axum routers that
 //! queue exports for the checker.
 
+use std::io::Read;
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -12,6 +13,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::Router;
+use flate2::read::GzDecoder;
 use prost::Message;
 use tonic::service::Routes;
 use tonic::{Code, Request, Response, Status};
@@ -227,15 +229,59 @@ fn http_error(status: StatusCode, code: Code, message: &str) -> axum::response::
     )
 }
 
-/// Whether the body is uncompressed binary protobuf.
-fn is_plain_protobuf(headers: &HeaderMap) -> bool {
+/// Validates Content-Type / Content-Encoding and decompresses gzip payloads.
+#[allow(clippy::result_large_err)]
+fn decode_http_body(
+    headers: &HeaderMap,
+    body: Bytes,
+    max_bytes: Option<usize>,
+) -> Result<Bytes, axum::response::Response> {
     let header = |name| headers.get(name).and_then(|value| value.to_str().ok());
     let media_type = header(CONTENT_TYPE)
         .and_then(|value| value.split(';').next())
         .map(str::trim);
-    let encoding = header(CONTENT_ENCODING).unwrap_or("identity");
-    media_type.is_some_and(|media_type| media_type.eq_ignore_ascii_case(PROTOBUF))
-        && encoding.eq_ignore_ascii_case("identity")
+    if !media_type.is_some_and(|m| m.eq_ignore_ascii_case(PROTOBUF)) {
+        return Err(http_error(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            Code::InvalidArgument,
+            "only application/x-protobuf bodies are supported",
+        ));
+    }
+
+    let encoding = header(CONTENT_ENCODING).unwrap_or("identity").trim();
+    if encoding.eq_ignore_ascii_case("identity") {
+        return Ok(body);
+    }
+    if !encoding.eq_ignore_ascii_case("gzip") {
+        return Err(http_error(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            Code::InvalidArgument,
+            "unsupported Content-Encoding; only identity and gzip are supported",
+        ));
+    }
+
+    let mut decompressed = Vec::new();
+    let read = match max_bytes {
+        Some(max) => GzDecoder::new(body.as_ref())
+            .take((max as u64).saturating_add(1))
+            .read_to_end(&mut decompressed),
+        None => GzDecoder::new(body.as_ref()).read_to_end(&mut decompressed),
+    };
+    if read.is_err() {
+        return Err(http_error(
+            StatusCode::BAD_REQUEST,
+            Code::InvalidArgument,
+            "the gzip body could not be decompressed",
+        ));
+    }
+    if max_bytes.is_some_and(|max| decompressed.len() > max) {
+        return Err(http_error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Code::InvalidArgument,
+            "decompressed gzip body exceeds size limit",
+        ));
+    }
+    Ok(Bytes::from(decompressed))
 }
 
 /// Handles one OTLP/HTTP export.
@@ -244,13 +290,10 @@ async fn export_http<T: HttpExport>(
     headers: HeaderMap,
     body: Bytes,
 ) -> axum::response::Response {
-    if !is_plain_protobuf(&headers) {
-        return http_error(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            Code::InvalidArgument,
-            "only uncompressed application/x-protobuf bodies are supported",
-        );
-    }
+    let body = match decode_http_body(&headers, body, receiver.max_message_bytes) {
+        Ok(body) => body,
+        Err(response) => return response,
+    };
     let Ok(request) = T::decode(body) else {
         return http_error(
             StatusCode::BAD_REQUEST,
