@@ -17,7 +17,7 @@ use weaver_semconv::v2::manifest::{PublicationRegistryManifest, RegistryManifest
 use crate::registry::{load_config, Error, PolicyArgs, RegistryArgs};
 use crate::weaver::WeaverEngine;
 use crate::{DiagnosticArgs, ExitDirectives};
-use weaver_common::vdir::VirtualDirectoryLoader;
+use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_config::{WeaverCommand, WeaverConfig};
 use weaver_macros::weaver_command;
 
@@ -40,6 +40,11 @@ pub struct RegistryPackageArgs {
     #[arg(long, alias = "resolved-schema-uri")]
     #[config]
     resolved_registry_uri: Option<String>,
+
+    /// Local V2 CUE registry file. Repeat this option for multiple files.
+    /// Requires CUE 0.18.0 on PATH and explicit policy skipping.
+    #[arg(long, conflicts_with = "registry")]
+    cue_file: Vec<PathBuf>,
 
     /// Policy parameters
     #[command(flatten)]
@@ -72,7 +77,7 @@ pub(crate) fn command(
     cfg: Option<&WeaverConfig>,
     vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
-    let cmd_config = load_config(args, cfg)?;
+    let mut cmd_config = load_config(args, cfg)?;
     let output = cmd_config.config.output;
     if std::env::args()
         .any(|a| a == "--resolved-schema-uri" || a.starts_with("--resolved-schema-uri="))
@@ -86,6 +91,24 @@ pub(crate) fn command(
             error: "resolved_registry_uri is required (set via --resolved-registry-uri or [package] config)".to_owned(),
         })
     })?;
+    // Keep the private registry alive until the existing resolver has read it.
+    let _cue_registry = if !args.cue_file.is_empty() {
+        super::cue_input::guard(
+            cmd_config.registry.v2,
+            cmd_config.policy.skip_policies,
+            args.registry.registry.is_some() || cfg.is_some_and(|cfg| cfg.registry.path.is_some()),
+        )?;
+        let registry = super::cue_input::materialize(&args.cue_file)?;
+        let path = registry.path().to_str().ok_or_else(|| Error::Config {
+            error: "CUE temporary registry path is not UTF-8".to_owned(),
+        })?;
+        cmd_config.registry.registry = VirtualDirectoryPath::LocalFolder {
+            path: path.to_owned(),
+        };
+        Some(registry)
+    } else {
+        None
+    };
     info!("Packaging registry `{}`", cmd_config.registry.registry);
 
     // we only support packaging v2 registries
@@ -195,6 +218,7 @@ mod tests {
             },
             output: Some(output),
             resolved_registry_uri: Some(resolved_registry_uri.to_owned()),
+            cue_file: Vec::new(),
             policy: PolicyArgs {
                 skip_policies: Some(true),
                 ..Default::default()

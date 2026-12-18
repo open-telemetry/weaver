@@ -108,6 +108,7 @@ The process exits with a code of 0 if the registry validation is successful.
 * `--max-yaml-file-size <SIZE>` — Maximum size accepted when reading a single semantic convention YAML file. Accepts integer bytes, unit suffixes (e.g. `64MiB`, `128MiB`), or `unlimited` / `0` to disable. [default: 64MiB]
 * `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `--baseline-registry <BASELINE_REGISTRY>` — Parameters to specify the baseline semantic convention registry
+* `--cue-file <CUE_FILE>` — Local CUE 0.18.0 registry file. Repeat this option for more files
 * `-p`, `--policy <POLICIES>` — Optional list of policy files or directories to check against the files of the semantic convention registry.  If a directory is provided all `.rego` files in the directory will be loaded
 * `--skip-policies <SKIP_POLICIES>` — Skip the policy checks. A bare `--skip-policies` means `true`; use the `=` form (e.g. `--skip-policies=false`) to override a `.weaver.toml` value from the CLI. [default: false]
 
@@ -669,6 +670,7 @@ Packages a semantic convention registry into a self-contained artifact.
 * `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `-o`, `--output <OUTPUT>` — Path to the directory where the package will be written. [default: output]
 * `--resolved-registry-uri <RESOLVED_REGISTRY_URI>` — URI where the resolved registry artifact will eventually be published. This value is embedded in the publication manifest as `resolved_registry_uri`
+* `--cue-file <CUE_FILE>` — Local V2 CUE registry file. Repeat this option for multiple files. Requires CUE 0.18.0 on PATH and explicit policy skipping
 * `-p`, `--policy <POLICIES>` — Optional list of policy files or directories to check against the files of the semantic convention registry.  If a directory is provided all `.rego` files in the directory will be loaded
 * `--skip-policies <SKIP_POLICIES>` — Skip the policy checks. A bare `--skip-policies` means `true`; use the `=` form (e.g. `--skip-policies=false`) to override a `.weaver.toml` value from the CLI. [default: false]
 

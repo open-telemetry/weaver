@@ -34,6 +34,7 @@ use weaver_config::{
 use weaver_live_check::advice::AdvicePolicySource;
 
 mod check;
+mod cue_input;
 mod diff;
 mod emit;
 mod generate;

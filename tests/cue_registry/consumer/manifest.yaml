@@ -1,0 +1,6 @@
+file_format: definition_manifest/2.0
+schema_url: https://demo.example/consumer/1.0.0
+stability: stable
+description: Order metrics consumer.
+dependencies:
+  - schema_url: https://demo.example/provider/1.0.0
