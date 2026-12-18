@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fmt::{Debug, Display, Formatter};
-use std::io::ErrorKind as IoErrorKind;
+use std::io::{Error as IoError, ErrorKind as IoErrorKind};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::{fmt, fs};
@@ -882,6 +882,46 @@ impl TemplateEngine {
     }
 }
 
+fn outside_output_dir(path: &Path, output_dir: &Path) -> Error {
+    OutputPathOutsideOutputDir {
+        path: path.to_path_buf(),
+        output_dir: output_dir.to_path_buf(),
+    }
+}
+
+fn strip_output_dir_prefix<'a>(
+    output_dir: &Path,
+    relative_path: &'a Path,
+) -> Result<&'a Path, Error> {
+    if !relative_path.is_absolute() {
+        return Ok(relative_path);
+    }
+    relative_path
+        .strip_prefix(output_dir)
+        .ok()
+        .or_else(|| {
+            output_dir
+                .canonicalize()
+                .ok()
+                .and_then(|canon_root| relative_path.strip_prefix(&canon_root).ok())
+        })
+        .ok_or_else(|| outside_output_dir(relative_path, output_dir))
+}
+
+fn resolve_confined_symlink(
+    path: &Path,
+    canonical_root: &Path,
+    output_dir: &Path,
+    relative_path: &Path,
+) -> Result<PathBuf, Error> {
+    let attempt = || outside_output_dir(&output_dir.join(relative_path), output_dir);
+    let resolved = path.canonicalize().map_err(|_| attempt())?;
+    resolved
+        .starts_with(canonical_root)
+        .then_some(resolved)
+        .ok_or_else(attempt)
+}
+
 /// Validates and resolves `relative_path` inside `output_dir`, creating missing
 /// subdirectories along the confined path while allowing in-bounds `..` segments
 /// and rejecting paths or symlinks that resolve outside `output_dir`.
@@ -889,62 +929,37 @@ pub(crate) fn confine_output_path(
     output_dir: &Path,
     relative_path: &Path,
 ) -> Result<PathBuf, Error> {
-    let stripped = if relative_path.is_absolute() {
-        relative_path
-            .strip_prefix(output_dir)
-            .ok()
-            .or_else(|| {
-                output_dir
-                    .canonicalize()
-                    .ok()
-                    .and_then(|canon_root| relative_path.strip_prefix(&canon_root).ok())
-            })
-            .map(Path::to_path_buf)
-            .ok_or_else(|| OutputPathOutsideOutputDir {
-                path: relative_path.to_path_buf(),
-                output_dir: output_dir.to_path_buf(),
-            })?
-    } else {
-        relative_path.to_path_buf()
-    };
+    let stripped = strip_output_dir_prefix(output_dir, relative_path)?;
+
+    // Reject directory-ending paths such as `a/b/..` before `..` normalization pops `b`.
+    if stripped.file_name().is_none() {
+        return Err(outside_output_dir(relative_path, output_dir));
+    }
 
     let mut normal_components = Vec::new();
     for component in stripped.components() {
         match component {
             Component::Normal(part) => normal_components.push(part),
             Component::CurDir => {}
-            Component::ParentDir => {
-                if normal_components.pop().is_none() {
-                    return Err(OutputPathOutsideOutputDir {
-                        path: relative_path.to_path_buf(),
-                        output_dir: output_dir.to_path_buf(),
-                    });
-                }
-            }
-            Component::Prefix(_) | Component::RootDir => {
-                return Err(OutputPathOutsideOutputDir {
-                    path: relative_path.to_path_buf(),
-                    output_dir: output_dir.to_path_buf(),
-                });
+            Component::ParentDir if normal_components.pop().is_some() => {}
+            Component::ParentDir | Component::Prefix(_) | Component::RootDir => {
+                return Err(outside_output_dir(relative_path, output_dir));
             }
         }
     }
 
     let Some((file_name, dir_components)) = normal_components.split_last() else {
-        return Err(OutputPathOutsideOutputDir {
-            path: relative_path.to_path_buf(),
-            output_dir: output_dir.to_path_buf(),
-        });
+        return Err(outside_output_dir(relative_path, output_dir));
     };
 
-    fs::create_dir_all(output_dir).map_err(|e| OutputFileError {
-        path: output_dir.to_path_buf(),
-        error: format!("Failed to create output directory: {e}"),
-    })?;
-    let canonical_root = output_dir.canonicalize().map_err(|e| OutputFileError {
-        path: output_dir.to_path_buf(),
-        error: format!("Failed to canonicalize output directory: {e}"),
-    })?;
+    let map_io = |path: &Path, err: IoError| OutputFileError {
+        path: path.to_path_buf(),
+        error: err.to_string(),
+    };
+    fs::create_dir_all(output_dir).map_err(|e| map_io(output_dir, e))?;
+    let canonical_root = output_dir
+        .canonicalize()
+        .map_err(|e| map_io(output_dir, e))?;
 
     let mut current = canonical_root.clone();
     for dir_component in dir_components {
@@ -953,22 +968,11 @@ pub(crate) fn confine_output_path(
     }
 
     current.push(file_name);
-    if let Ok(meta) = fs::symlink_metadata(&current) {
-        if meta.file_type().is_symlink() {
-            let resolved = current
-                .canonicalize()
-                .map_err(|_| OutputPathOutsideOutputDir {
-                    path: output_dir.join(relative_path),
-                    output_dir: output_dir.to_path_buf(),
-                })?;
-            if !resolved.starts_with(&canonical_root) {
-                return Err(OutputPathOutsideOutputDir {
-                    path: output_dir.join(relative_path),
-                    output_dir: output_dir.to_path_buf(),
-                });
-            }
-            return Ok(resolved);
-        }
+    if fs::symlink_metadata(&current)
+        .map(|meta| meta.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return resolve_confined_symlink(&current, &canonical_root, output_dir, relative_path);
     }
 
     Ok(current)
@@ -982,50 +986,33 @@ fn ensure_confined_dir(
     relative_path: &Path,
 ) -> Result<PathBuf, Error> {
     match fs::symlink_metadata(dir) {
-        Ok(meta) => {
-            if meta.file_type().is_symlink() {
-                let resolved = dir.canonicalize().map_err(|_| OutputPathOutsideOutputDir {
-                    path: output_dir.join(relative_path),
-                    output_dir: output_dir.to_path_buf(),
-                })?;
-                if !resolved.starts_with(canonical_root) {
-                    return Err(OutputPathOutsideOutputDir {
-                        path: output_dir.join(relative_path),
-                        output_dir: output_dir.to_path_buf(),
-                    });
-                }
-                return Ok(resolved);
-            }
-            Ok(dir.to_path_buf())
+        Ok(meta) if meta.file_type().is_symlink() => {
+            resolve_confined_symlink(dir, canonical_root, output_dir, relative_path)
         }
+        Ok(_) => Ok(dir.to_path_buf()),
         Err(e) if e.kind() == IoErrorKind::NotFound => {
             // Creates one verified directory component at a time inside the confined root.
             #[allow(clippy::create_dir)]
-            match fs::create_dir(dir) {
-                Ok(()) => {}
-                Err(create_err) if create_err.kind() == IoErrorKind::AlreadyExists => {}
-                Err(create_err) => {
+            if let Err(err) = fs::create_dir(dir) {
+                if err.kind() != IoErrorKind::AlreadyExists {
                     return Err(OutputFileError {
                         path: dir.to_path_buf(),
-                        error: format!("Failed to create directory: {create_err}"),
+                        error: err.to_string(),
                     });
                 }
             }
             let resolved = dir.canonicalize().map_err(|e| OutputFileError {
                 path: dir.to_path_buf(),
-                error: format!("Failed to canonicalize directory: {e}"),
+                error: e.to_string(),
             })?;
-            if !resolved.starts_with(canonical_root) {
-                return Err(OutputPathOutsideOutputDir {
-                    path: output_dir.join(relative_path),
-                    output_dir: output_dir.to_path_buf(),
-                });
-            }
-            Ok(resolved)
+            resolved
+                .starts_with(canonical_root)
+                .then_some(resolved)
+                .ok_or_else(|| outside_output_dir(&output_dir.join(relative_path), output_dir))
         }
         Err(e) => Err(OutputFileError {
             path: dir.to_path_buf(),
-            error: format!("Failed to inspect directory: {e}"),
+            error: e.to_string(),
         }),
     }
 }
@@ -1082,7 +1069,9 @@ mod tests {
     };
     use crate::debug::print_dedup_errors;
     use crate::error::Error;
-    use crate::error::Error::OutputPathOutsideOutputDir;
+    use crate::error::Error::{
+        OutputFileError, OutputPathOutsideOutputDir, WriteGeneratedCodeFailed,
+    };
     use crate::extensions::case::case_converter;
     use crate::file_loader::FileSystemFileLoader;
     use crate::v1::registry::ResolvedRegistry;
@@ -2431,7 +2420,7 @@ mod tests {
         let outside_dir = temp.path().join("outside");
         fs::create_dir_all(&outside_dir).expect("create outside dir");
 
-        // Valid nested relative path succeeds.
+        // Valid nested relative path succeeds, and reusing existing directories succeeds.
         let saved = TemplateEngine::save_generated_code(
             &output_dir,
             PathBuf::from("nested/sub/file.txt"),
@@ -2440,6 +2429,14 @@ mod tests {
         .expect("nested relative path should succeed");
         assert_eq!(fs::read_to_string(&saved).expect("read saved"), "ok");
         assert!(saved.starts_with(output_dir.canonicalize().expect("canon out")));
+
+        let reused = TemplateEngine::save_generated_code(
+            &output_dir,
+            PathBuf::from("nested/sub/file2.txt"),
+            "ok2".to_owned(),
+        )
+        .expect("reusing existing nested directory should succeed");
+        assert_eq!(fs::read_to_string(&reused).expect("read reused"), "ok2");
 
         // Absolute path is rejected and does not write outside output_dir.
         let abs_target = outside_dir.join("abs.txt");
@@ -2459,16 +2456,57 @@ mod tests {
         assert!(matches!(trav_err, OutputPathOutsideOutputDir { .. }));
         assert!(!outside_dir.join("trav.txt").exists());
 
-        // Empty or current-dir paths are rejected.
-        for empty_rel in ["", ".", "a/b/../.."] {
+        // Empty, current-dir, and directory-ending `..` paths are rejected without creating files.
+        for empty_rel in ["", ".", "a/b/../..", "a/b/..", "a/..", "sub/nested/.."] {
             let err = TemplateEngine::save_generated_code(
                 &output_dir,
                 PathBuf::from(empty_rel),
                 "bad".to_owned(),
             )
-            .expect_err("empty resolved path must fail");
+            .expect_err("empty or directory-ending path must fail");
             assert!(matches!(err, OutputPathOutsideOutputDir { .. }));
         }
+        assert!(!output_dir.join("a").exists());
+        assert!(!output_dir.join("sub").exists());
+
+        let abs_dir_end = TemplateEngine::save_generated_code(
+            &output_dir,
+            output_dir.join("a/b/.."),
+            "bad".to_owned(),
+        )
+        .expect_err("absolute directory-ending path must fail");
+        assert!(matches!(abs_dir_end, OutputPathOutsideOutputDir { .. }));
+        assert!(!output_dir.join("a").exists());
+
+        // I/O collision error cases: output_dir as file, file blocking subdir, and leaf matching dir.
+        let file_as_root = temp.path().join("root_file");
+        fs::write(&file_as_root, "not a dir").expect("write file_as_root");
+        let root_err = TemplateEngine::save_generated_code(
+            &file_as_root,
+            PathBuf::from("out.txt"),
+            "bad".to_owned(),
+        )
+        .expect_err("output_dir as regular file must fail");
+        assert!(matches!(root_err, OutputFileError { .. }));
+
+        let blocker = output_dir.join("blocker");
+        fs::write(&blocker, "not a dir").expect("write blocker");
+        let blocker_err = TemplateEngine::save_generated_code(
+            &output_dir,
+            PathBuf::from("blocker/sub/out.txt"),
+            "bad".to_owned(),
+        )
+        .expect_err("regular file in place of parent dir must fail");
+        assert!(matches!(blocker_err, OutputFileError { .. }));
+
+        fs::create_dir_all(output_dir.join("existing_dir")).expect("create existing_dir");
+        let leaf_dir_err = TemplateEngine::save_generated_code(
+            &output_dir,
+            PathBuf::from("existing_dir"),
+            "bad".to_owned(),
+        )
+        .expect_err("leaf colliding with directory must fail");
+        assert!(matches!(leaf_dir_err, WriteGeneratedCodeFailed { .. }));
 
         // In-bounds relative parent segments resolve inside output_dir without creating cancelled dirs.
         let sub_parent = TemplateEngine::save_generated_code(
@@ -2628,5 +2666,38 @@ mod tests {
         .expect_err("dangling leaf symlink must fail");
         assert!(matches!(dangling_err, OutputPathOutsideOutputDir { .. }));
         assert!(!dangling_target.exists());
+
+        // Dangling directory symlink must fail without traversing outside output_dir.
+        let dangling_dir_target = outside_dir.join("nonexistent_dir");
+        symlink(&dangling_dir_target, output_dir.join("dangling_dir"))
+            .expect("create dangling dir symlink");
+        let dangling_dir_err = TemplateEngine::save_generated_code(
+            &output_dir,
+            PathBuf::from("dangling_dir/out.txt"),
+            "bad".to_owned(),
+        )
+        .expect_err("dangling dir symlink must fail");
+        assert!(matches!(
+            dangling_dir_err,
+            OutputPathOutsideOutputDir { .. }
+        ));
+        assert!(!dangling_dir_target.exists());
+
+        // Symlinked output_dir alias with canonical absolute relative_path succeeds via canonicalize fallback.
+        let real_out = temp.path().join("real_out");
+        let alias_out = temp.path().join("alias_out");
+        fs::create_dir_all(&real_out).expect("create real_out");
+        symlink(&real_out, &alias_out).expect("create alias_out symlink");
+        let canon_abs = real_out
+            .canonicalize()
+            .expect("canon real_out")
+            .join("canon_abs.txt");
+        let alias_saved =
+            TemplateEngine::save_generated_code(&alias_out, canon_abs, "alias_ok".to_owned())
+                .expect("canonical absolute path under symlinked output_dir should succeed");
+        assert_eq!(
+            fs::read_to_string(&alias_saved).expect("read alias_saved"),
+            "alias_ok"
+        );
     }
 }

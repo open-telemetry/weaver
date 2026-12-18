@@ -1198,5 +1198,49 @@ mod tests {
         let parsed: TestData = serde_json::from_str(&content).expect("parse JSON");
         assert_eq!(parsed, test_data());
         assert!(!out_dir.join("sub").exists());
+
+        // Directory-ending relative paths are rejected cleanly.
+        let dir_end_err = confine_output_path(&out_dir, Path::new("a/b/.."))
+            .expect_err("directory-ending path must fail");
+        assert!(matches!(
+            dir_end_err,
+            Error::OutputPathOutsideOutputDir { .. }
+        ));
+        assert!(!out_dir.join("a").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_directory_output_rejects_escaping_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let temp_dir = TempDir::new().expect("should create temp dir");
+        let out_dir = temp_dir.path().join("out");
+        let outside_dir = temp_dir.path().join("outside");
+        fs::create_dir_all(&out_dir).expect("create out dir");
+        fs::create_dir_all(&outside_dir).expect("create outside dir");
+
+        let outside_target = outside_dir.join("secret.json");
+        fs::write(&outside_target, "keep").expect("write outside target");
+        symlink(&outside_target, out_dir.join("escape.json")).expect("create leaf symlink");
+
+        let mut output = OutputProcessor::new(
+            "json",
+            "escape",
+            None,
+            None,
+            OutputTarget::Directory(out_dir),
+            Params::default(),
+        )
+        .expect("output processor construction should succeed");
+
+        let err = output
+            .generate(&test_data())
+            .expect_err("escaping leaf symlink in directory target must fail");
+        assert!(matches!(err, Error::OutputPathOutsideOutputDir { .. }));
+        assert_eq!(
+            fs::read_to_string(&outside_target).expect("read outside target"),
+            "keep"
+        );
     }
 }
