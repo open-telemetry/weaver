@@ -46,8 +46,7 @@ pub struct TestSettings {
 fn is_allowed_warning(test_dir: &str, err: &Error) -> bool {
     match err {
         Error::FailToResolveDefinition(semconv_err) => match semconv_err {
-            SemconvError::UnstableFileFormat { .. }
-            | SemconvError::LegacyRegistryManifest { .. }
+            SemconvError::LegacyRegistryManifest { .. }
             | SemconvError::DeprecatedVersionField { .. }
             | SemconvError::MissingManifestFileFormat { .. } => true,
             SemconvError::InvalidGroupUsesPrefix { .. } => test_dir.contains("prefix"),
@@ -60,8 +59,7 @@ fn is_allowed_warning(test_dir: &str, err: &Error) -> bool {
 /// Checks if a semconv non-fatal warning from `RegistryRepo::try_new` is allowed.
 fn is_allowed_semconv_warning(test_dir: &str, err: &SemconvError) -> bool {
     match err {
-        SemconvError::UnstableFileFormat { .. }
-        | SemconvError::LegacyRegistryManifest { .. }
+        SemconvError::LegacyRegistryManifest { .. }
         | SemconvError::DeprecatedVersionField { .. }
         | SemconvError::MissingManifestFileFormat { .. } => true,
         SemconvError::InvalidGroupUsesPrefix { .. } => test_dir.contains("prefix"),
