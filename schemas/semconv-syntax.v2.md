@@ -1,9 +1,6 @@
 # Semantic Convention Definition Language v2
 
-**Status**: [Alpha][DocumentStatus]
-
-> [!WARNING]
-> This document describes a new (future) version of the Semantic Conventions YAML model. This model is not yet feature-complete and is under active development.
+**Status**: [Release Candidate][DocumentStatus]
 
 <!-- toc -->
 

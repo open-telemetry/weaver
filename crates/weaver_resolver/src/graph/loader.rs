@@ -112,7 +112,6 @@ impl LoadedSemconvRegistry {
             })?;
         let spec_with_provenance =
             SemConvSpecWithProvenance::from_file(SchemaUrl::new_unknown(), temp_file.path())
-                .ignore(|e| matches!(e, weaver_semconv::Error::UnstableFileFormat { .. }))
                 .into_result_failing_non_fatal()
                 .map_err(|e| Error::InvalidUrl {
                     url: "test string".to_owned(),
@@ -1904,12 +1903,12 @@ mod tests {
                 ),
             )
             .expect("write manifest");
-            // Each dependency defines an attribute and an entity omitting `requirement_level`
-            // plus an identity attribute setting `requirement_level: required`, producing warnings.
+            // Each dependency sets `requirement_level` on an entity and on its identity attribute,
+            // producing two warnings.
             std::fs::write(
                 reg_dir.join("model.yaml"),
                 format!(
-                    "file_format: \"definition/2\"\nattributes:\n  - key: {name}.id\n    type: string\n    brief: id\n    stability: stable\nentities:\n  - type: {name}.entity\n    brief: entity\n    stability: stable\n    identity:\n      - ref: {name}.id\n        requirement_level: required\n"
+                    "file_format: \"definition/2\"\nattributes:\n  - key: {name}.id\n    type: string\n    brief: id\n    stability: stable\nentities:\n  - type: {name}.entity\n    brief: entity\n    stability: stable\n    requirement_level: required\n    identity:\n      - ref: {name}.id\n        requirement_level: required\n"
                 ),
             )
             .expect("write model");
@@ -1920,6 +1919,12 @@ mod tests {
             .map(|(n, p)| (n.as_str(), p.as_path()))
             .collect();
         let root_path = write_test_registry(dir.path(), "root", &dep_refs);
+        // Root's own warning must survive the dependency warning cap.
+        std::fs::write(
+            root_path.join("root_warning.yaml"),
+            "file_format: \"definition/2\"\nentities:\n  - type: root.entity\n    brief: entity\n    stability: stable\n    requirement_level: required\n    identity:\n      - ref: root.attr\n",
+        )
+        .expect("write root warning model");
 
         let load_with_limit = |limit: Option<usize>| {
             let repo = RegistryRepo::try_new(
