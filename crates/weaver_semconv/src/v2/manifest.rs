@@ -35,7 +35,7 @@ pub const PUBLICATION_MANIFEST_FILE_FORMAT: &str = "manifest/2.0";
 /// This is used when developing a registry before it is published.
 /// See [`PublicationRegistryManifest`] for the stricter publication form produced
 /// by `weaver registry package`.
-#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema)]
 pub struct DefinitionRegistryManifest {
     /// The file format version of this definition manifest.
     /// Always `"definition_manifest/2.0"` in this version.
@@ -81,7 +81,7 @@ impl DefinitionRegistryManifest {
 }
 
 /// Represents a dependency of a semantic convention registry (version 2).
-#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema)]
 pub struct Dependency {
     /// The schema URL for the dependency (required).
     /// It must follow OTel schema URL format, which is: `http[s]://server[:port]/path/<version>`.
@@ -255,7 +255,7 @@ impl RawManifestFields {
 /// The `file_format` field is the discriminator:
 /// - `"manifest/2.0"` → [`PublicationRegistryManifest`]
 /// - `"definition_manifest/2.0"` → [`DefinitionRegistryManifest`]
-#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema)]
 #[serde(untagged)]
 pub enum RegistryManifest {
     /// A publication manifest (produced by `weaver registry package`).
@@ -347,7 +347,7 @@ impl RegistryManifest {
 /// This is produced by `weaver registry package` and describes the contents of
 /// a self-contained registry artifact, including the URI of the resolved
 /// registry artifact (`resolved.yaml`).
-#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema)]
 pub struct PublicationRegistryManifest {
     /// The file format version of this publication manifest.
     /// Always `"manifest/2.0"` in this version.
