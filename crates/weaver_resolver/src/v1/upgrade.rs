@@ -26,7 +26,7 @@ pub(crate) fn upgrade_attribute<C: SchemaCacheLookup>(
                     .filter(|a| !a.attribute.annotations.as_ref().is_some_and(is_excluded)))
             },
             |orig, chosen| Error::AttributeNotFoundInUpgradedSchema {
-                attribute_name: attr_name.clone(),
+                attribute_key: attr_name.clone(),
                 original_url: orig.to_string(),
                 upgraded_url: chosen.to_string(),
             },

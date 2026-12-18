@@ -282,7 +282,7 @@ metrics:
       ...
 ```
 
-The `ref_group` identifies the attribute group by its `id` and does not have any properties. A `ref_group` must reference an `attribute_group` by `id`; referencing a signal via `ref_group` is deprecated and emits a warning.
+The `ref_group` identifies the attribute group by its `id` and does not have any properties. A `ref_group` must reference an `attribute_group` by `id`; referencing a signal via `ref_group` is an error.
 
 Attribute refinements can be applied along with group references:
 

@@ -208,7 +208,9 @@ fn group_common_fields(g: &V1Group) -> CommonFields {
     }
 }
 
-fn is_refinement_of(group: &V1Group) -> bool {
+/// Returns `true` if `group` is a refinement of another group of the same signal type.
+#[must_use]
+pub fn is_refinement_of(group: &V1Group) -> bool {
     group
         .lineage
         .as_ref()

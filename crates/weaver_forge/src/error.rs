@@ -228,6 +228,19 @@ pub enum Error {
         error: String,
     },
 
+    /// Attribute reference of a v2 signal or attribute group not found in the catalog.
+    #[error(
+        "Attribute reference {attr_ref} ({signal_type}: {signal_name}) not found in the catalog"
+    )]
+    SignalAttributeNotFound {
+        /// The kind of definition (a signal type or `attribute_group`).
+        signal_type: String,
+        /// The name of the definition.
+        signal_name: String,
+        /// Attribute reference.
+        attr_ref: u32,
+    },
+
     /// Attribute reference not found in the catalog.
     #[error("Attribute reference {attr_ref} (group: {group_id}) not found in the catalog")]
     AttributeNotFound {

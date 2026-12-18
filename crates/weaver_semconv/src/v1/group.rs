@@ -509,7 +509,8 @@ impl GroupSpec {
         if self.requirement_level.is_some() {
             errors.push(Error::RemovedSignalRequirementLevelWarning {
                 path_or_url: path_or_url.to_owned(),
-                group_id: self.id.clone(),
+                signal_type: self.r#type.to_string(),
+                signal_name: self.id.clone(),
             });
         }
 
