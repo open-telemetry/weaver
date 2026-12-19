@@ -36,7 +36,7 @@ in Weaver to support the creation, validation, generation, packaging, and public
 
 > [!NOTE]
 > A very close concept to the multi-registry proposal was discussed in the past under the name of "Application
-> Telemetry Schema". See the [Application Telemetry Schema Proposal](https://github.com/open-telemetry/oteps/blob/main/text/0243-app-telemetry-schema-vision-roadmap.md).
+> Telemetry Schema". See the [Application Telemetry Schema Proposal](https://github.com/open-telemetry/opentelemetry-specification/blob/main/oteps/0243-app-telemetry-schema-vision-roadmap.md).
 
 ## Use Case Example
 

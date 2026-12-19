@@ -62,7 +62,7 @@ pub struct ResolvedTelemetrySchema {
     /// version number ordering rules.
     /// This section is described in more details in the OTEP 0152 and in a dedicated
     /// section below.
-    /// <https://github.com/open-telemetry/oteps/blob/main/text/0152-telemetry-schemas.md>
+    /// <https://github.com/open-telemetry/opentelemetry-specification/blob/main/oteps/0152-telemetry-schemas.md>
     pub versions: Option<Versions>,
     /// The manifest of the registry.
     pub registry_manifest: Option<RegistryManifest>,
