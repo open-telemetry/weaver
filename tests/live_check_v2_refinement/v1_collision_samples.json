@@ -1,0 +1,2 @@
+[{"metric": {"name": "b", "unit": "1", "instrument": "counter",
+  "data_points": [{"attributes": [{"name": "myapp.x", "value": "x"}], "value": 1}]}}]

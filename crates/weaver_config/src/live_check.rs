@@ -353,8 +353,9 @@ pub struct MatcherConfig {
     /// matcher applies to every sample of its `sample_type`.
     pub when: Option<String>,
 
-    /// The registry signal the sample is checked against. When unset, the
-    /// sample is checked against the signal its name resolves to.
+    /// The id of the registry signal or refinement the sample is checked
+    /// against: a metric or event name, a span type, or a refinement id. When
+    /// unset, the sample is checked against the signal its name resolves to.
     pub signal: Option<String>,
 
     /// Registry attribute groups whose attributes are allowed on the sample,

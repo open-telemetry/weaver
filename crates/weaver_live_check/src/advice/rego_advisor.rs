@@ -265,7 +265,7 @@ pub struct LiveCheckAdviceInput<'a, A, S> {
     pub instrumentation_scope: Option<SampleInstrumentationScope>,
     /// The attribute definition matched to the sample, or `null` when there is none.
     pub registry_attribute: Option<A>,
-    /// The signal definition matched to the sample or to the signal it belongs to, or `null` when there is none.
+    /// The signal definition matched to the sample or to the signal it belongs to, or `null` when there is none. A refinement when a matcher names one.
     pub registry_group: Option<S>,
 }
 

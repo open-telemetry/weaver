@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Live-check matcher `signal` takes a signal id, so it can name a v2 metric, event or span refinement: samples are then checked against the refinement's attributes and requirement levels instead of the base signal's. Fixes [#1921](https://github.com/open-telemetry/weaver/issues/1921) - ([#TBD](https://github.com/open-telemetry/weaver/pull/TBD) by @jerbly)
+- 💥 BREAKING CHANGE 💥 Live-check counts v2 metric, event and span refinements in `registry_coverage` by id, seen when a matcher names them, so coverage and `fail_below` for a registry with refinements are lower until matchers name them or `[live-check.coverage]` excludes them. ([#TBD](https://github.com/open-telemetry/weaver/pull/TBD) by @jerbly)
+
 # [0.30.0] - 2026-12-18
 
 - Confine `weaver_forge` generated output file paths within the configured output directory, rejecting paths or symlinks that resolve outside the output directory while allowing relative `..` segments that stay within it. ([#1997](https://github.com/open-telemetry/weaver/pull/1997) by @jsuereth)

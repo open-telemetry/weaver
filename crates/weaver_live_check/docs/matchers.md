@@ -371,7 +371,7 @@ attribute_groups = ["myapp.common"]
 | `id`               | Yes      | Names the matcher in findings, statistics and coverage.                                                                                                |
 | `sample_type`      | Yes      | The kind of sample this matcher looks at. One of `span`, `span_event`, `span_link`, `log`, `metric`, `resource`, `instrumentation_scope` or `profile`. |
 | `when`             | No       | The matcher expression, in CEL. The matcher applies when it is true. Leave it out and the matcher applies to every sample of this type.               |
-| `signal`           | No       | The one signal the sample is compared with. Leave it out to keep the natural match.                                                                    |
+| `signal`           | No       | The id of the one signal or refinement the sample is compared with. Leave it out to keep the natural match.                                            |
 | `attribute_groups` | No | Attribute groups whose attributes are *permitted* on the sample, in priority order. Their definitions are used for the attribute checks, but an attribute missing from the sample is not reported. |
 | `strict_attribute_groups` | No | Attribute groups whose requirement levels are *enforced*, so an attribute missing from the sample is reported. |
 
@@ -379,20 +379,36 @@ Matchers are a v2 feature. A matcher configured against a v1 registry stops the 
 
 ### What `signal` can name
 
-`signal` is a plain id, and `sample_type` decides what kind of id it is.
+`signal` is a signal id, and `sample_type` decides what kind of signal it is. A span's id is its `type`, a metric's or event's id is its `name`, and a refinement's id is its `id`. Ids are unique within a kind of signal, refinements included, so one id names one definition. A refinement id can be written with or without its optional `span.`, `event.` or `metric.` prefix. Entity associations name entities in the same way.
 
 | `sample_type`           | What `signal` names              | The natural match, if `signal` is left out |
 | ----------------------- | -------------------------------- | ------------------------------------------ |
-| `span`                  | The `type` of a span             | None                                       |
+| `span`                  | A span or span refinement        | None                                       |
 | `span_event`            | Nothing, `signal` is not allowed | None                                       |
 | `span_link`             | Nothing, `signal` is not allowed | None                                       |
-| `log`                   | The `name` of an event           | The event, by `event_name`                 |
-| `metric`                | The `name` of a metric           | The metric, by name                        |
+| `log`                   | An event or event refinement     | The event, by `event_name`                 |
+| `metric`                | A metric or metric refinement    | The metric, by name                        |
 | `resource`              | Nothing, `signal` is not allowed | None                                       |
 | `instrumentation_scope` | Nothing, `signal` is not allowed | None                                       |
 | `profile`               | Nothing, `signal` is not allowed | None                                       |
 
 Live-check looks the id up in your registry at startup. A name that is not there stops the run before any sample is read.
+
+#### Refinements
+
+A refinement keeps the name or span type of the signal it refines, and a signal can have many refinements, so a sample does not say which one it follows. The natural match is always the base signal. To check samples against a refinement, so that its attributes and requirement levels apply, put its id in `signal` and select the samples it applies to with `when`:
+
+```toml
+[[live-check.matchers]]
+id = "postgresql.operation"
+sample_type = "span"
+when = 'attributes["db.system.name"] == "postgresql"'
+signal = "postgresql.client.operation"
+```
+
+The sample's `match_info` names the refinement, and an advice policy receives it in `input.registry_group`. Coverage counts the sample toward the refinement and toward its base signal. Each refinement counts toward `registry_coverage`, so a refinement that no matcher names is unseen. Coverage `include` and `exclude` patterns match a refinement id without its optional `span.`, `event.` or `metric.` prefix.
+
+A matcher can name only the refinements the registry itself defines. The refinements of a dependency, such as those in the semantic conventions, cannot be imported, so define your own refinement of the imported signal to check samples against.
 
 A span event is never checked against an event. A semantic convention event is a log-based event. A span event has a different data model, so the two are not comparable. Check a span event's attributes with `attribute_groups` or `strict_attribute_groups`, or with a Rego policy. A span event does not count toward event coverage.
 
