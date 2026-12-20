@@ -486,32 +486,27 @@ impl LiveChecker {
     /// Find the signal or refinement a matcher's `signal` id names for this
     /// sample type
     ///
-    /// An id that is not found is tried again without its `<kind>.` prefix, as
-    /// the resolver does. Returns `None` for a sample type that has no signal.
+    /// Returns `None` for a sample type that has no signal.
     #[must_use]
     pub fn find_signal(&self, signal: &str, sample_type: SampleType) -> Option<FoundSignal<'_>> {
-        let kind = SignalKind::for_sample_type(sample_type)?;
-        let (signals, refinements) = match kind {
+        let (signals, refinements) = match SignalKind::for_sample_type(sample_type)? {
             SignalKind::Span => (&self.semconv_spans, &self.span_refinements),
             SignalKind::Event => (&self.semconv_events, &self.event_refinements),
             SignalKind::Metric => (&self.semconv_metrics, &self.metric_refinements),
         };
-        let find = |id: &str| {
-            if let Some((id, found)) = signals.get_key_value(id) {
-                return Some(FoundSignal {
-                    id,
-                    signal: Rc::clone(found),
-                    base_id: None,
-                });
-            }
-            let (id, found) = refinements.get_key_value(id)?;
-            Some(FoundSignal {
+        if let Some((id, found)) = signals.get_key_value(signal) {
+            return Some(FoundSignal {
                 id,
                 signal: Rc::clone(found),
-                base_id: Some(root_base(found, refinements)),
-            })
-        };
-        find(signal).or_else(|| signal.strip_prefix(kind.prefix()).and_then(find))
+                base_id: None,
+            });
+        }
+        let (id, found) = refinements.get_key_value(signal)?;
+        Some(FoundSignal {
+            id,
+            signal: Rc::clone(found),
+            base_id: Some(root_base(found, refinements)),
+        })
     }
 
     /// Adds a match to the counts of the matchers that produced it

@@ -1049,30 +1049,6 @@ fn an_unmatched_sample_named_like_a_refinement_is_not_registry_coverage() {
     }
 }
 
-/// The prefix is optional in the resolver.
-#[test]
-fn a_matcher_can_name_a_refinement_with_its_kind_prefix() {
-    let (code, output) = run_refinement_check("prefixed_matchers.toml", "samples.json", &[]);
-    assert_eq!(code, 0, "got: {output}");
-    for (matcher, refinement) in [
-        ("prefixed.metric", "lenient.request.duration"),
-        ("prefixed.event", "lenient.request.failed"),
-        ("prefixed.span", "lenient.request"),
-    ] {
-        assert!(
-            output.contains(&format!("{matcher} -> signal: {refinement}\n")),
-            "{refinement}, got: {output}"
-        );
-    }
-    assert_eq!(
-        output
-            .matches("[conditionally_required_attribute_not_present]")
-            .count(),
-        3,
-        "got: {output}"
-    );
-}
-
 /// The registry refines signals of its dependency without importing them; one
 /// metric refinement has the base metric's name as its id.
 const UNIMPORTED: &str = "unimported";

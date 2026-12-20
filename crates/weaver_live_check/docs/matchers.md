@@ -379,7 +379,7 @@ Matchers are a v2 feature. A matcher configured against a v1 registry stops the 
 
 ### What `signal` can name
 
-`signal` is a signal id, and `sample_type` decides what kind of signal it is. A span's id is its `type`, a metric's or event's id is its `name`, and a refinement's id is its `id`. Ids are unique within a kind of signal, refinements included, so one id names one definition. A refinement id can be written with or without its optional `span.`, `event.` or `metric.` prefix. Entity associations name entities in the same way.
+`signal` is a signal id, and `sample_type` decides what kind of signal it is. A span's id is its `type`, a metric's or event's id is its `name`, and a refinement's id is its `id`. Ids are unique within a kind of signal, refinements included, so one id names one definition. Entity associations name entities in the same way.
 
 | `sample_type`           | What `signal` names              | The natural match, if `signal` is left out |
 | ----------------------- | -------------------------------- | ------------------------------------------ |
@@ -406,7 +406,7 @@ when = 'attributes["db.system.name"] == "postgresql"'
 signal = "postgresql.client.operation"
 ```
 
-The sample's `match_info` names the refinement, and an advice policy receives it in `input.registry_group`. Coverage counts the sample toward the refinement and toward its base signal. Each refinement counts toward `registry_coverage`, so a refinement that no matcher names is unseen. Coverage `include` and `exclude` patterns match a refinement id without its optional `span.`, `event.` or `metric.` prefix.
+The sample's `match_info` names the refinement, and an advice policy receives it in `input.registry_group`. Coverage counts the sample toward the refinement and toward its base signal. Each refinement counts toward `registry_coverage`, so a refinement that no matcher names is unseen.
 
 A matcher can name only the refinements the registry itself defines. The refinements of a dependency, such as those in the semantic conventions, cannot be imported, so define your own refinement of the imported signal to check samples against.
 

@@ -719,15 +719,6 @@ impl SignalKind {
         }
     }
 
-    /// The optional prefix of a refinement id of this kind.
-    pub(crate) fn prefix(self) -> &'static str {
-        match self {
-            Self::Span => "span.",
-            Self::Event => "event.",
-            Self::Metric => "metric.",
-        }
-    }
-
     /// The words for this kind in an error message.
     fn described(self) -> &'static str {
         match self {
