@@ -872,12 +872,15 @@ fn refinement_live_check(config: &str, input: &str, extra_args: &[&str]) -> Outp
 }
 
 /// Runs live-check on the refinements registry with ansi output labelled by
-/// finding id, with the colors removed.
+/// finding id, with the colors removed and `\n` line endings.
 fn run_refinement_check(config: &str, input: &str, extra_args: &[&str]) -> (i32, String) {
     let mut args = vec!["--format", "ansi", "-D", "show_finding_id=true"];
     args.extend_from_slice(extra_args);
     let out = refinement_live_check(config, input, &args);
-    (exit_code(&out), strip_ansi(&combined(&out)))
+    (
+        exit_code(&out),
+        strip_ansi(&combined(&out)).replace("\r\n", "\n"),
+    )
 }
 
 #[test]
