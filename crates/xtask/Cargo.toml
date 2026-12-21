@@ -17,7 +17,7 @@ serde-saphyr.workspace = true
 gix = { version = "0.90.0", default-features = false, features = [
     "comfort",
     "blocking-http-transport-reqwest",
-    "max-performance-safe",
+    "max-control",
     "worktree-mutation",
     "sha1",
 ] }
