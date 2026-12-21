@@ -70,7 +70,7 @@ fn test_attribute_upgrade_success_and_failure() {
         weaver_resolved_schema::v1::catalog::Catalog::new(vec![upgraded_attr], root_attributes);
 
     let schema_v1_1 = WeaverResolvedSchema::V1(ResolvedTelemetrySchema {
-        file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
+        file_format: FileFormat::RESOLVED_V1.to_string(),
         schema_url: "https://example.com/dep/1.1.0".to_owned(),
         registry_id: "dep".to_owned(),
         registry: Registry {
@@ -197,7 +197,7 @@ fn test_refinement_parent_upgrade() {
     };
 
     let schema_v1_1 = WeaverResolvedSchema::V1(ResolvedTelemetrySchema {
-        file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
+        file_format: FileFormat::RESOLVED_V1.to_string(),
         schema_url: "https://example.com/dep/1.1.0".to_owned(),
         registry_id: "dep".to_owned(),
         registry: Registry {

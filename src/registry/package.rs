@@ -226,8 +226,8 @@ mod tests {
         let resolved: serde_json::Value =
             serde_saphyr::from_str(&resolved_content).expect("resolved.yaml is not valid YAML");
         assert_eq!(
-            resolved["file_format"].as_str(),
-            Some(FileFormat::ResolvedRegistryV2.as_str()),
+            resolved["file_format"],
+            FileFormat::RESOLVED_V2.to_string(),
             "resolved.yaml does not contain the expected v2 resolved schema file_format"
         );
 
@@ -241,7 +241,7 @@ mod tests {
 
         assert_eq!(
             manifest.file_format,
-            FileFormat::PublicationManifestV2.as_str()
+            FileFormat::PUBLICATION_MANIFEST_V2.to_string()
         );
         assert_eq!(manifest.schema_url.as_str(), "https://test/schemas/1.0.0");
         assert_eq!(

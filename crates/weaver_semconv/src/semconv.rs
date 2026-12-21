@@ -8,7 +8,6 @@ use crate::schema_url::SchemaUrl;
 use crate::v1::group::GroupSpec;
 use crate::v1::semconv::Imports as V1Imports;
 pub use crate::v1::semconv::{SemConvSpecV1, SemConvSpecV1WithProvenance};
-use crate::v2::is_v2_file_format;
 use crate::v2::{
     attribute::AttributeDef,
     attribute_group::AttributeGroup,
@@ -18,7 +17,10 @@ use crate::v2::{
     span::{Span, SpanRefinement},
     Imports as V2Imports, SemConvSpecV2,
 };
-use crate::{convert::v2_to_v1_spec, file_format::FileFormat};
+use crate::{
+    convert::v2_to_v1_spec,
+    file_format::{FileFormat, Kind},
+};
 use crate::{
     read_bounded_yaml_file, yaml_size_limit_error, BoundedReadError, Error,
     DEFAULT_MAX_YAML_FILE_BYTES,
@@ -109,7 +111,7 @@ fn provenance_path_to_name(path: &str) -> String {
 /// The detected file format of a semantic convention spec.
 #[derive(Debug)]
 enum DetectedFileFormat {
-    /// Explicit `file_format: definition/1` (or legacy `version: 1`).
+    /// Explicit `file_format: definition/1` or `definition/1.<minor>` (or legacy `version: 1`).
     V1,
     /// Explicit `file_format: definition/2` or `definition/2.<minor>` (or legacy `version: 2`).
     V2,
@@ -143,12 +145,13 @@ impl DetectedFileFormat {
             .and_then(|v| v.as_str())
             .map(|s| s.to_owned());
 
-        let is_v2 = file_format
+        let definition_major = file_format
             .as_deref()
-            .is_some_and(|f| is_v2_file_format(f, "definition"))
-            || version == Some("2".to_owned());
-        let is_v1 = file_format == Some(FileFormat::DefinitionV1.as_str().to_owned())
-            || version == Some("1".to_owned());
+            .and_then(|f| f.parse::<FileFormat>().ok())
+            .filter(|f| f.kind == Kind::Definition)
+            .map(|f| f.major);
+        let is_v2 = definition_major == Some(2) || version.as_deref() == Some("2");
+        let is_v1 = definition_major == Some(1) || version.as_deref() == Some("1");
 
         if is_v2 {
             Ok(DetectedFileFormat::V2)
@@ -828,6 +831,38 @@ mod tests {
         assert!(semconv_from_file("file_format: 'definition/3.0'\n")
             .into_result_with_non_fatal()
             .is_err());
+    }
+
+    #[test]
+    fn test_newer_definition_minor_is_v1() {
+        for file_format in ["definition/1.0", "definition/1.1"] {
+            let spec = format!("file_format: '{file_format}'\ngroups: []\n");
+            let (semconv_spec, _) = semconv_from_file(&spec)
+                .into_result_with_non_fatal()
+                .unwrap();
+            assert!(
+                matches!(semconv_spec.spec, Versioned::V1(_)),
+                "{file_format}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_non_definition_file_format_is_rejected() {
+        for file_format in [
+            "definition_manifest/2.0",
+            "manifest/2.0",
+            "resolved/1.0",
+            "resolved/2.0",
+        ] {
+            let spec = format!("file_format: '{file_format}'\ngroups: []\n");
+            match semconv_from_file(&spec) {
+                WResult::FatalErr(Error::InvalidFileFormat { field_value, .. }) => {
+                    assert_eq!(field_value, file_format);
+                }
+                _ => panic!("expected InvalidFileFormat for '{file_format}'"),
+            }
+        }
     }
 
     #[test]

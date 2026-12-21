@@ -328,7 +328,7 @@ pub(crate) fn schema(
     };
 
     V2Schema {
-        file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
+        file_format: FileFormat::RESOLVED_V2.to_string(),
         schema_url,
         attribute_catalog: cat.into_attributes(),
         registry,

@@ -220,7 +220,7 @@ pub(crate) fn build(specs: &[SemConvSpecWithProvenance]) -> Result<Index, Error>
                 return Err(Error::FailToResolveDefinition(
                     SemconvError::InvalidFileFormat {
                         field_key: "file_format".to_owned(),
-                        field_value: FileFormat::DefinitionV1.as_str().to_owned(),
+                        field_value: FileFormat::DEFINITION_V1.to_string(),
                     },
                 ));
             }

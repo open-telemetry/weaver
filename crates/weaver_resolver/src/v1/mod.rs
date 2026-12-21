@@ -133,7 +133,7 @@ pub(crate) fn resolve_registry_internal(
         &lookup_ctx,
     )
     .map(move |resolved_registry| ResolvedTelemetrySchema {
-        file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
+        file_format: FileFormat::RESOLVED_V1.to_string(),
         schema_url: schema_url.as_str().to_owned(),
         registry_id: schema_url.name().to_owned(),
         registry: resolved_registry,

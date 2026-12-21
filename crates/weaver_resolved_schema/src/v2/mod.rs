@@ -37,7 +37,7 @@ pub mod stats;
 pub struct ResolvedTelemetrySchema {
     /// Version of the file structure.
     /// Always `"resolved/2.0"` in this version.
-    #[schemars(extend("const" = FileFormat::ResolvedRegistryV2.as_str()))]
+    #[schemars(extend("const" = FileFormat::RESOLVED_V2.to_string()))]
     pub file_format: String,
     /// Schema URL that this file is published at.
     pub schema_url: SchemaUrl,
@@ -674,7 +674,7 @@ mod tests {
         ];
 
         let schema = ResolvedTelemetrySchema {
-            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V2.to_string(),
             schema_url: "http://test/schemas/1.0"
                 .try_into()
                 .expect("Should be valid schema url"),
@@ -1086,7 +1086,7 @@ mod tests {
 
     fn empty_v2_schema() -> ResolvedTelemetrySchema {
         ResolvedTelemetrySchema {
-            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V2.to_string(),
             schema_url: "http://test/schemas/1.0"
                 .try_into()
                 .expect("Should be valid schema url"),

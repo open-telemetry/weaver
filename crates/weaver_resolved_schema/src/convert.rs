@@ -99,7 +99,7 @@ impl TryFrom<V1ResolvedSchema> for V2ResolvedSchema {
                 })?;
 
         Ok(V2ResolvedSchema {
-            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V2.to_string(),
             schema_url,
             attribute_catalog,
             registry,
@@ -1169,7 +1169,7 @@ mod tests {
         let _ = dependencies.insert("http://dependency/url/1.0.0".try_into().unwrap());
 
         let v1_schema = V1ResolvedSchema {
-            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V1.to_string(),
             schema_url: "http://test/schemas/1.0.0".to_owned(),
             registry_id: "my-registry".to_owned(),
             catalog: V1Catalog::default(),
@@ -1188,10 +1188,7 @@ mod tests {
         let v2_schema: Result<V2ResolvedSchema, _> = v1_schema.try_into();
         assert!(v2_schema.is_ok());
         let v2_schema = v2_schema.unwrap();
-        assert_eq!(
-            v2_schema.file_format,
-            FileFormat::ResolvedRegistryV2.as_str()
-        );
+        assert_eq!(v2_schema.file_format, FileFormat::RESOLVED_V2.to_string());
         assert_eq!(
             v2_schema.schema_url,
             "http://test/schemas/1.0.0".try_into().unwrap()
@@ -1864,7 +1861,7 @@ mod tests {
 
         // Test InvalidSchemaUrl on TryInto
         let bad_schema = V1ResolvedSchema {
-            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V1.to_string(),
             schema_url: "not a url".to_owned(),
             registry_id: "reg".to_owned(),
             catalog: V1Catalog::default(),
@@ -2676,7 +2673,7 @@ mod tests {
         });
 
         let v1_baseline = V1ResolvedSchema {
-            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V1.to_string(),
             schema_url: "http://test/schemas/1.0.0".to_owned(),
             registry_id: "test".to_owned(),
             catalog: catalog.clone(),
@@ -2693,7 +2690,7 @@ mod tests {
         };
 
         let v1_latest = V1ResolvedSchema {
-            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V1.to_string(),
             schema_url: "http://test/schemas/1.1.0".to_owned(),
             registry_id: "test".to_owned(),
             catalog,
@@ -2776,7 +2773,7 @@ mod tests {
         };
 
         let v1_schema = V1ResolvedSchema {
-            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V1.to_string(),
             schema_url: "http://test/schemas/1.0.0".to_owned(),
             registry_id: "test".to_owned(),
             catalog,
@@ -3025,7 +3022,7 @@ mod tests {
         };
 
         let v1_schema = V1ResolvedSchema {
-            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V1.to_string(),
             schema_url: "https://opentelemetry.io/schemas/1.0.0".to_owned(),
             registry_id: "test".to_owned(),
             registry,

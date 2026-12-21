@@ -80,7 +80,7 @@ impl ResolvedTelemetrySchema {
     /// Create a new resolved telemetry schema.
     pub fn new<S: AsRef<str>>(schema_url: S, registry_id: S, registry_url: S) -> Self {
         Self {
-            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V1.to_string(),
             schema_url: schema_url.as_ref().to_owned(),
             registry_id: registry_id.as_ref().to_owned(),
             registry: Registry::new(registry_url),

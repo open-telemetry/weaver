@@ -797,7 +797,7 @@ mod tests {
         };
 
         let schema1 = V2Schema {
-            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V2.to_string(),
             schema_url: "http://test/schema/1.0.0".try_into().unwrap(),
             attribute_catalog: vec![attr1.clone()],
             registry: weaver_resolved_schema::v2::registry::Registry {
@@ -818,7 +818,7 @@ mod tests {
         };
 
         let schema2 = V2Schema {
-            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V2.to_string(),
             schema_url: "http://test/schema/2.0.0".try_into().unwrap(),
             attribute_catalog: vec![attr1.clone()],
             registry: weaver_resolved_schema::v2::registry::Registry {
@@ -890,7 +890,7 @@ mod tests {
         );
 
         let schema_v1 = V1Schema {
-            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V1.to_string(),
             schema_url: "http://test/schema/1.0.0".to_owned(),
             registry_id: "test-registry".to_owned(),
             registry: weaver_resolved_schema::v1::registry::Registry {
@@ -918,7 +918,7 @@ mod tests {
         };
 
         let schema_v2 = V2Schema {
-            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V2.to_string(),
             schema_url: "http://test/schema/2.0.0".try_into().unwrap(),
             attribute_catalog: vec![attr_v2],
             registry: weaver_resolved_schema::v2::registry::Registry {
@@ -987,7 +987,7 @@ mod tests {
             provenance: Default::default(),
         };
         V2Schema {
-            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V2.to_string(),
             schema_url: url.try_into().expect("valid url"),
             attribute_catalog: vec![attr],
             registry: weaver_resolved_schema::v2::registry::Registry {

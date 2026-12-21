@@ -554,7 +554,7 @@ mod tests {
             },
         };
         let schema = weaver_resolved_schema::v2::ResolvedTelemetrySchema {
-            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V2.to_string(),
             schema_url: SchemaUrl::try_from("https://example.com/v2/1.0.0").unwrap(),
             attribute_catalog: vec![attr],
             registry: Registry {
@@ -602,7 +602,7 @@ mod tests {
         };
 
         let schema = weaver_resolved_schema::v2::ResolvedTelemetrySchema {
-            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V2.to_string(),
             schema_url: SchemaUrl::try_from("https://example.com/v2/1.0.0").unwrap(),
             attribute_catalog: vec![],
             registry: Registry {
@@ -650,7 +650,7 @@ mod tests {
             .map(|i| weaver_resolved_schema::v2::attribute::AttributeRef(i as u32))
             .collect();
         weaver_resolved_schema::v2::ResolvedTelemetrySchema {
-            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V2.to_string(),
             schema_url: SchemaUrl::try_from(url_str).unwrap(),
             attribute_catalog: attrs,
             registry: Registry {

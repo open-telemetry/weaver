@@ -261,7 +261,7 @@ pub(crate) fn example_v2_schema() -> V2Schema {
     use weaver_semconv::v2::span::{SpanKindSpec as V2SpanKindSpec, SpanName as V2SpanName};
 
     V2Schema {
-        file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
+        file_format: FileFormat::RESOLVED_V2.to_string(),
         schema_url: "http://test/schemas/2.0.0".try_into().unwrap(),
         registry: V2Registry {
             attribute_groups: vec![AttributeGroup {

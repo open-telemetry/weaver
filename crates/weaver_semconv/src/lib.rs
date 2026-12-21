@@ -531,7 +531,7 @@ pub enum Error {
     /// This indicates the deprecated 'version' field is being used instead of 'file_format'.
     #[error(
         "The 'version' field is deprecated and will be removed in a future version. Please use 'file_format: {v2}' instead: {provenance}",
-        v2 = FileFormat::DefinitionV2.as_str(),
+        v2 = FileFormat::DEFINITION_V2,
     )]
     #[diagnostic(severity(Warning))]
     DeprecatedVersionField {
@@ -542,8 +542,8 @@ pub enum Error {
     /// This indicates the file format (version) is not recognized.
     #[error(
         "Invalid file format: `{field_key}: {field_value}`. Expected 'file_format: {v1}' or 'file_format: {v2}'.",
-        v1 = FileFormat::DefinitionV1.as_str(),
-        v2 = FileFormat::DefinitionV2.as_str(),
+        v1 = FileFormat::DEFINITION_V1,
+        v2 = FileFormat::DEFINITION_V2,
     )]
     #[diagnostic(severity(Error))]
     InvalidFileFormat {
@@ -975,7 +975,7 @@ mod tests {
 
         let missing = crate::Error::MissingManifestFileFormat {
             path: std::path::PathBuf::from(r"data\v2\manifest.yaml"),
-            expected_format: FileFormat::DefinitionManifestV2.as_str().to_owned(),
+            expected_format: FileFormat::DEFINITION_MANIFEST_V2.to_string(),
         };
         let missing_json = serde_json::to_value(&missing).unwrap();
         assert_eq!(

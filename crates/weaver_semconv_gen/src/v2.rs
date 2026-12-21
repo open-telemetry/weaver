@@ -499,7 +499,7 @@ mod tests {
 
     fn test_registry() -> ResolvedTelemetrySchema {
         ResolvedTelemetrySchema {
-            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V2.to_string(),
             schema_url: "https://todo/1.0.0".try_into().unwrap(),
             attribute_catalog: vec![Attribute {
                 key: "attr1".to_owned(),

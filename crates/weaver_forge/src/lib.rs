@@ -2268,7 +2268,7 @@ mod tests {
 
         let dep_url: SchemaUrl = "https://example.com/dep-v1".try_into().unwrap();
         let v1_schema = weaver_resolved_schema::v1::ResolvedTelemetrySchema {
-            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V1.to_string(),
             schema_url: v1_schema_url.to_owned(),
             registry_id: "test".to_owned(),
             registry: weaver_resolved_schema::v1::registry::Registry {
@@ -2285,7 +2285,7 @@ mod tests {
         };
 
         let root_schema = ResolvedTelemetrySchema {
-            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V2.to_string(),
             schema_url: "https://example.com/root".try_into().unwrap(),
             attribute_catalog: vec![],
             dependencies: {

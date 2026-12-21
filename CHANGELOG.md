@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Represent `file_format` values as a `FileFormat` struct (kind, major and minor) instead of string constants. `definition/1.<minor>` is now accepted as v1, matching how #2036 treats v2. Minors with leading zeros (e.g. `definition/2.01`) are now rejected, as in SemVer. - ([#1989](https://github.com/open-telemetry/weaver/pull/1989) by @agarvin-nr)
+  - 💥 BREAKING CHANGE 💥 (`weaver_semconv`, `weaver_resolved_schema` library APIs) Replace the `DEFINITION_MANIFEST_FILE_FORMAT`, `PUBLICATION_MANIFEST_FILE_FORMAT`, `V1_RESOLVED_FILE_FORMAT` and `V2_RESOLVED_FILE_FORMAT` string constants with `weaver_semconv::file_format::FileFormat` constants (`DEFINITION_MANIFEST_V2`, `PUBLICATION_MANIFEST_V2`, `RESOLVED_V1`, `RESOLVED_V2`).
+
 - v2: accept any `2.x` minor version of `definition`, `definition_manifest` and `manifest` file formats (e.g. `definition/2.1`) - ([#2036](https://github.com/open-telemetry/weaver/pull/2036) by @lmolkova)
 
 - Live-check matcher `signal` takes a signal id, so it can name a v2 metric, event or span refinement: samples are then checked against the refinement's attributes and requirement levels instead of the base signal's. Fixes [#1921](https://github.com/open-telemetry/weaver/issues/1921) - ([#2025](https://github.com/open-telemetry/weaver/pull/2025) by @jerbly)

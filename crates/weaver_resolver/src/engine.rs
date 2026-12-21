@@ -1179,7 +1179,7 @@ mod tests {
         match resolver.load_and_resolve_schema(repo, DefaultSchemaVisitor) {
             WResult::Ok(resolved) => {
                 let v2 = resolved.as_v2().expect("Must resolve to V2Schema");
-                assert_eq!(v2.file_format, FileFormat::ResolvedRegistryV2.as_str());
+                assert_eq!(v2.file_format, FileFormat::RESOLVED_V2.to_string());
                 assert_eq!(v2.registry.metrics.len(), 1);
                 assert_eq!(
                     &*v2.registry.metrics[0].name,
@@ -1188,7 +1188,7 @@ mod tests {
             }
             WResult::OkWithNFEs(resolved, nfes) => {
                 let v2 = resolved.as_v2().expect("Must resolve to V2Schema");
-                assert_eq!(v2.file_format, FileFormat::ResolvedRegistryV2.as_str());
+                assert_eq!(v2.file_format, FileFormat::RESOLVED_V2.to_string());
                 assert_eq!(v2.registry.metrics.len(), 1);
                 assert_eq!(
                     &*v2.registry.metrics[0].name,
@@ -1216,7 +1216,7 @@ mod tests {
         match resolver.load_and_resolve_schema(repo, DefaultSchemaVisitor) {
             WResult::Ok(resolved) | WResult::OkWithNFEs(resolved, _) => {
                 let v2 = resolved.as_v2().expect("Must resolve to V2Schema");
-                assert_eq!(v2.file_format, FileFormat::ResolvedRegistryV2.as_str());
+                assert_eq!(v2.file_format, FileFormat::RESOLVED_V2.to_string());
             }
             WResult::FatalErr(e) => panic!("Resolution failed: {e}"),
         }

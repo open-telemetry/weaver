@@ -864,7 +864,7 @@ mod tests {
             is_v2: false,
         };
         V1Schema {
-            file_format: FileFormat::ResolvedRegistryV1.as_str().to_owned(),
+            file_format: FileFormat::RESOLVED_V1.to_string(),
             schema_url: "http://test/schemas/1.0.0".to_owned(),
             registry_id: "test".to_owned(),
             registry: weaver_resolved_schema::v1::registry::Registry {

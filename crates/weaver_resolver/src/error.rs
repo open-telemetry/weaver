@@ -799,13 +799,13 @@ pub enum Error {
     /// Registry mixes definition/1 and definition/2 files and falls back to V1 resolution.
     #[error(
         "Registry `{schema_url}` mixes {v1} and {v2} files; using the V1 resolution path",
-        v1 = FileFormat::DefinitionV1.as_str(),
-        v2 = FileFormat::DefinitionV2.as_str(),
+        v1 = FileFormat::DEFINITION_V1,
+        v2 = FileFormat::DEFINITION_V2,
     )]
     #[diagnostic(severity(Warning))]
     #[diagnostic(help(
         "Migrate all files in registry `{schema_url}` to {v2} to use the native V2 resolution path.",
-        v2 = FileFormat::DefinitionV2.as_str(),
+        v2 = FileFormat::DEFINITION_V2,
     ))]
     MixedRegistryUsesV1Path {
         /// The schema URL of the registry.
