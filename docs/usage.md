@@ -150,6 +150,16 @@ The process exits with a code of 0 if the generation is successful.
 * `-c`, `--config <CONFIG>` — List of `weaver.yaml` configuration files to use. When there is a conflict, the last one will override the previous ones for the keys that are defined in both
 * `-D`, `--param <PARAM>` — Parameters key=value, defined in the command line, to pass to the templates. The value must be a valid YAML value
 * `--params <PARAMS>` — Parameters, defined in a YAML file, to pass to the templates
+* `--format <FORMAT>` — Output format for emitting the resolved registry without templates. Writes to stdout unless an output directory is passed as the single positional argument, which creates `<dir>/resolved_registry.<ext>`
+
+  Possible values:
+  - `json`:
+    Pretty-printed JSON
+  - `yaml`:
+    YAML
+  - `jsonl`:
+    Compact JSON, one object per line
+
 * `-r`, `--registry <REGISTRY>` — Local folder, Git repo URL, or Git archive URL of the semantic convention registry. For Git URLs, a reference can be specified using the `@refspec` syntax and a sub-folder can be specified using the `[sub-folder]` syntax after the URL. [default: `https://github.com/open-telemetry/semantic-conventions.git[model]`]
 * `-s`, `--follow-symlinks <FOLLOW_SYMLINKS>` — Boolean flag to specify whether to follow symlinks when loading the registry. A bare `--follow-symlinks` means `true`; use the `=` form (e.g. `--follow-symlinks=false`) to override a `.weaver.toml` value from the CLI. [default: false]
 

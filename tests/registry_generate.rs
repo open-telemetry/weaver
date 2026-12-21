@@ -470,3 +470,175 @@ templates:
         "readme.md should be generated when the `when` clause is true"
     );
 }
+
+#[test]
+fn test_generate_format_matches_resolve_for_v1_and_v2() {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let cases = [
+        (
+            manifest_dir.join("crates/weaver_codegen_test/semconv_registry"),
+            false,
+        ),
+        (manifest_dir.join("tests/v2_forge/model"), true),
+    ];
+
+    for (registry, v2) in cases {
+        for format in ["json", "yaml", "jsonl"] {
+            let v2_args: &[&str] = if v2 { &["--v2"] } else { &[] };
+            let resolve_out = Command::cargo_bin("weaver")
+                .unwrap()
+                .arg("--quiet")
+                .arg("registry")
+                .arg("resolve")
+                .arg("--format")
+                .arg(format)
+                .arg("-r")
+                .arg(&registry)
+                .arg("--skip-policies")
+                .args(v2_args)
+                .timeout(std::time::Duration::from_secs(60))
+                .output()
+                .expect("failed to execute resolve");
+            assert!(
+                resolve_out.status.success(),
+                "resolve failed (v2={v2}, format={format}): {}",
+                String::from_utf8_lossy(&resolve_out.stderr)
+            );
+
+            let workdir = tempfile::tempdir().expect("temp dir");
+            let gen_stdout = Command::cargo_bin("weaver")
+                .unwrap()
+                .current_dir(workdir.path())
+                .arg("--quiet")
+                .arg("registry")
+                .arg("generate")
+                .arg("--format")
+                .arg(format)
+                .arg("-r")
+                .arg(&registry)
+                .arg("--skip-policies")
+                .args(v2_args)
+                .timeout(std::time::Duration::from_secs(60))
+                .output()
+                .expect("failed to execute generate");
+            assert!(
+                gen_stdout.status.success(),
+                "generate stdout failed (v2={v2}, format={format}): {}",
+                String::from_utf8_lossy(&gen_stdout.stderr)
+            );
+            assert_eq!(
+                gen_stdout.stdout, resolve_out.stdout,
+                "stdout mismatch for v2={v2}, format={format}"
+            );
+            assert_eq!(
+                fs::read_dir(workdir.path()).expect("read dir").count(),
+                0,
+                "expected no files created for stdout output (v2={v2}, format={format})"
+            );
+
+            let out_dir = workdir.path().join("out");
+            let gen_dir_out = Command::cargo_bin("weaver")
+                .unwrap()
+                .arg("--quiet")
+                .arg("registry")
+                .arg("generate")
+                .arg("--format")
+                .arg(format)
+                .arg("-r")
+                .arg(&registry)
+                .arg("--skip-policies")
+                .args(v2_args)
+                .arg(&out_dir)
+                .timeout(std::time::Duration::from_secs(60))
+                .output()
+                .expect("failed to execute generate to dir");
+            assert!(
+                gen_dir_out.status.success(),
+                "generate dir failed (v2={v2}, format={format}): {}",
+                String::from_utf8_lossy(&gen_dir_out.stderr)
+            );
+
+            let file_path = out_dir.join(format!("resolved_registry.{format}"));
+            let file_bytes = fs::read(&file_path)
+                .unwrap_or_else(|e| panic!("failed to read {}: {e}", file_path.display()));
+            // Builtin stdout adds a trailing newline for json/yaml; compare trimmed bytes.
+            assert_eq!(
+                String::from_utf8_lossy(&file_bytes).trim_end(),
+                String::from_utf8_lossy(&resolve_out.stdout).trim_end(),
+                "file mismatch for v2={v2}, format={format}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_generate_format_stdout_ignores_config_defaults() {
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/v2_forge/model");
+    let project = tempfile::tempdir().expect("temp dir");
+    fs::write(
+        project.path().join(".weaver.toml"),
+        "[generate]\ntemplates = \"missing_templates\"\noutput = \"config_out\"\n",
+    )
+    .expect("write .weaver.toml");
+
+    let mut cmd = Command::cargo_bin("weaver").unwrap();
+    let output = cmd
+        .current_dir(project.path())
+        .arg("--quiet")
+        .arg("registry")
+        .arg("generate")
+        .arg("--v2")
+        .arg("--format")
+        .arg("json")
+        .arg("-r")
+        .arg(&registry)
+        .arg("--skip-policies")
+        .timeout(std::time::Duration::from_secs(60))
+        .output()
+        .expect("failed to execute generate");
+
+    assert!(
+        output.status.success(),
+        "generate failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let _: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("expected valid JSON on stdout");
+    assert!(
+        !project.path().join("config_out").exists(),
+        "config output dir must not be created when no path is passed with --format"
+    );
+}
+
+#[test]
+fn test_generate_format_cli_conflicts_and_both_positionals() {
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/v2_forge/model");
+    let reg = registry.to_str().unwrap();
+
+    let failing_cases: Vec<Vec<&str>> = vec![
+        vec!["--format", "mute", "-r", reg],
+        vec!["--format", "xml", "-r", reg],
+        vec!["--format", "json", "-r", reg, "--templates", "templates"],
+        vec!["--format", "json", "-r", reg, "--config", "weaver.yaml"],
+        vec!["--format", "json", "-r", reg, "-D", "k=v"],
+        vec!["--format", "json", "-r", reg, "--params", "params.yaml"],
+        vec!["--format", "json", "-r", reg, "rust", "out"],
+    ];
+
+    for extra_args in failing_cases {
+        let mut cmd = Command::cargo_bin("weaver").unwrap();
+        let output = cmd
+            .arg("--quiet")
+            .arg("registry")
+            .arg("generate")
+            .args(&extra_args)
+            .timeout(std::time::Duration::from_secs(60))
+            .output()
+            .expect("failed to execute generate");
+
+        assert!(
+            !output.status.success(),
+            "expected failure for args {extra_args:?}"
+        );
+    }
+}

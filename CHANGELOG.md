@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Add `--format` (`json`, `yaml`, `jsonl`) to `weaver registry generate` to emit the resolved v1 or v2 registry without templates, matching `weaver registry resolve --format` output. Prints to stdout by default, or writes `<dir>/resolved_registry.<ext>` when a single output directory argument is given, and conflicts with `--templates`, `--config`, `--param`, and `--params`. Fixes [#1788](https://github.com/open-telemetry/weaver/issues/1788)
+
 # [0.30.0] - 2026-12-18
 
 - Confine `weaver_forge` generated output file paths within the configured output directory, rejecting paths or symlinks that resolve outside the output directory while allowing relative `..` segments that stay within it. ([#1997](https://github.com/open-telemetry/weaver/pull/1997) by @jsuereth)

@@ -4,8 +4,10 @@
 
 use std::path::PathBuf;
 
-use clap::Args;
+use clap::{Args, ValueEnum};
 use log::info;
+use schemars::JsonSchema;
+use serde::Deserialize;
 use serde_json::Value;
 
 use weaver_common::diagnostic::DiagnosticMessages;
@@ -15,11 +17,34 @@ use weaver_forge::file_loader::{FileLoader, FileSystemFileLoader};
 use weaver_forge::{OutputProcessor, OutputTarget};
 
 use crate::registry::{load_config, Error, PolicyArgs, RegistryArgs};
-use crate::weaver::WeaverEngine;
+use crate::weaver::{Resolved, WeaverEngine};
 use crate::{DiagnosticArgs, ExitDirectives};
 use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_config::{WeaverCommand, WeaverConfig as ProjectWeaverConfig};
 use weaver_macros::weaver_command;
+
+/// Output format for emitting a resolved registry without templates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum GenerateFormat {
+    /// Pretty-printed JSON.
+    Json,
+    /// YAML.
+    Yaml,
+    /// Compact JSON, one object per line.
+    Jsonl,
+}
+
+impl GenerateFormat {
+    /// Returns the builtin format name accepted by [`OutputProcessor::new`].
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Json => "json",
+            Self::Yaml => "yaml",
+            Self::Jsonl => "jsonl",
+        }
+    }
+}
 
 /// Generate artifacts from a semantic convention registry using Jinja templates.
 #[weaver_command(section = "generate")]
@@ -53,6 +78,17 @@ pub struct RegistryGenerateArgs {
     /// Parameters, defined in a YAML file, to pass to the templates.
     #[arg(long)]
     pub params: Option<PathBuf>,
+
+    /// Output format for emitting the resolved registry without templates.
+    /// Writes to stdout unless an output directory is passed as the single
+    /// positional argument, which creates `<dir>/resolved_registry.<ext>`.
+    #[arg(
+        long,
+        value_enum,
+        conflicts_with_all = ["templates", "config", "param", "params"]
+    )]
+    #[config]
+    pub format: Option<GenerateFormat>,
 
     /// Parameters to specify the semantic convention registry
     #[command(flatten)]
@@ -88,6 +124,33 @@ pub(crate) fn parse_key_val(s: &str) -> Result<(String, Value), Error> {
     Ok((s[..pos].to_string(), value))
 }
 
+/// Validate template-only conflicts and positional args when `--format` is set.
+fn resolve_format_output_dir(args: &RegistryGenerateArgs) -> Result<Option<PathBuf>, Error> {
+    let conflicts: Vec<&str> = [
+        args.templates.as_ref().map(|_| "--templates"),
+        args.config.as_ref().map(|_| "--config"),
+        args.param.as_ref().map(|_| "--param"),
+        args.params.as_ref().map(|_| "--params"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !conflicts.is_empty() {
+        return Err(Error::Config {
+            error: format!("`--format` cannot be used with {}", conflicts.join(", ")),
+        });
+    }
+
+    match (&args.target, &args.output) {
+        (Some(_), Some(_)) => Err(Error::Config {
+            error: "`--format` accepts at most one positional argument (the output directory); got both a target and an output path".to_owned(),
+        }),
+        (Some(dir), None) => Ok(Some(PathBuf::from(dir))),
+        (None, Some(dir)) => Ok(Some(dir.clone())),
+        (None, None) => Ok(None),
+    }
+}
+
 /// Generate artifacts from a semantic convention registry.
 pub(crate) fn command(
     args: &RegistryGenerateArgs,
@@ -95,6 +158,12 @@ pub(crate) fn command(
     vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
+    let format_output = cmd_config
+        .config
+        .format
+        .map(|format| resolve_format_output_dir(args).map(|dir| (format, dir)))
+        .transpose()?;
+
     info!(
         "Generating artifacts for the registry `{}`",
         cmd_config.registry.registry
@@ -109,6 +178,34 @@ pub(crate) fn command(
     );
     let config = cmd_config.config;
     let resolved = weaver.load_and_resolve_main(&mut diag_msgs)?;
+
+    if let Some((format, output_dir)) = format_output {
+        let target = OutputTarget::from_optional_dir(output_dir.as_ref());
+        let mut output = OutputProcessor::new(
+            format.as_str(),
+            "resolved_registry",
+            None,
+            None,
+            target,
+            Params::default(),
+        )?;
+        resolved.check_after_resolution_policy(&mut diag_msgs)?;
+        match &resolved {
+            Resolved::V1(v) => output.generate(v.template_schema()),
+            Resolved::V2(v) => output.generate(v.template_schema()),
+        }
+        .map_err(DiagnosticMessages::from)?;
+
+        if !diag_msgs.is_empty() {
+            return Err(diag_msgs);
+        }
+
+        return Ok(ExitDirectives {
+            exit_code: 0,
+            warnings: None,
+        });
+    }
+
     let params = generate_params(args)?;
     let templates: VirtualDirectoryPath = config
         .templates
@@ -144,10 +241,10 @@ pub(crate) fn command(
     match resolved {
         // A v2 registry goes through `generate_v2_registry`, so a template can
         // look up the entities that `entity_associations` names.
-        crate::weaver::Resolved::V2(v) => {
+        Resolved::V2(v) => {
             output.generate_v2_registry(v.into_template_schema())?;
         }
-        crate::weaver::Resolved::V1(v) => {
+        Resolved::V1(v) => {
             output.generate(v.template_schema())?;
         }
     }
@@ -253,6 +350,7 @@ mod tests {
                     config: None,
                     param: None,
                     params: None,
+                    format: None,
                     registry: RegistryArgs {
                         registry: Some(VirtualDirectoryPath::LocalFolder {
                             path: "crates/weaver_codegen_test/semconv_registry/".to_owned(),
@@ -331,6 +429,7 @@ mod tests {
                     config: None,
                     param: None,
                     params: None,
+                    format: None,
                     registry: RegistryArgs {
                         registry: Some(VirtualDirectoryPath::LocalFolder {
                             path: "crates/weaver_codegen_test/semconv_registry/".to_owned(),
@@ -379,6 +478,7 @@ mod tests {
                     ]),
                     param: None,
                     params: None,
+                    format: None,
                     registry: RegistryArgs {
                         registry: Some(VirtualDirectoryPath::LocalFolder {
                             path: "crates/weaver_codegen_test/semconv_registry/".to_owned(),
@@ -487,6 +587,7 @@ mod tests {
                         config: None,
                         param: None,
                         params: None,
+                        format: None,
                         registry: RegistryArgs {
                             registry: Some(VirtualDirectoryPath::LocalFolder {
                                 path: "data/symbolic_test/".to_owned(),
@@ -564,6 +665,7 @@ mod tests {
                     config: None,
                     param: None,
                     params: None,
+                    format: None,
                     registry: RegistryArgs {
                         registry: Some(VirtualDirectoryPath::LocalFolder {
                             path: "tests/v2_forge/model/".to_owned(),
@@ -588,5 +690,278 @@ mod tests {
         // validate expected = observed.
         let expected_output = Path::new("tests/v2_forge/expected_output");
         assert!(diff_dir(expected_output, temp_output).unwrap());
+    }
+
+    #[test]
+    fn test_format_rejects_invalid_values_and_cli_conflicts() {
+        use clap::Parser;
+
+        let invalid_invocations = [
+            vec!["weaver", "registry", "generate", "--format", "mute"],
+            vec!["weaver", "registry", "generate", "--format", "xml"],
+            vec![
+                "weaver",
+                "registry",
+                "generate",
+                "--format",
+                "json",
+                "--templates",
+                "templates",
+            ],
+            vec![
+                "weaver",
+                "registry",
+                "generate",
+                "--format",
+                "json",
+                "-t",
+                "templates",
+            ],
+            vec![
+                "weaver",
+                "registry",
+                "generate",
+                "--format",
+                "json",
+                "--config",
+                "weaver.yaml",
+            ],
+            vec![
+                "weaver",
+                "registry",
+                "generate",
+                "--format",
+                "json",
+                "-c",
+                "weaver.yaml",
+            ],
+            vec![
+                "weaver", "registry", "generate", "--format", "json", "-D", "foo=bar",
+            ],
+            vec![
+                "weaver", "registry", "generate", "--format", "json", "--param", "foo=bar",
+            ],
+            vec![
+                "weaver",
+                "registry",
+                "generate",
+                "--format",
+                "json",
+                "--params",
+                "params.yaml",
+            ],
+        ];
+
+        for args in invalid_invocations {
+            assert!(
+                Cli::try_parse_from(&args).is_err(),
+                "expected CLI parse error for {args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_format_config_conflicts_and_both_positionals() {
+        use super::{command, GenerateFormat};
+        use weaver_common::vdir::VirtualDirectoryLoader;
+
+        let temp_cfg = tempfile::NamedTempFile::new().expect("temp config file");
+        std::fs::write(temp_cfg.path(), "[generate]\nformat = \"json\"\n")
+            .expect("write temp config");
+        let cfg = weaver_config::load(temp_cfg.path()).expect("load config");
+        let loader = VirtualDirectoryLoader::new();
+
+        let base_args = || RegistryGenerateArgs {
+            target: None,
+            output: None,
+            templates: None,
+            config: None,
+            param: None,
+            params: None,
+            format: None,
+            registry: RegistryArgs {
+                registry: Some(VirtualDirectoryPath::LocalFolder {
+                    path: "crates/weaver_codegen_test/semconv_registry/".to_owned(),
+                }),
+                ..Default::default()
+            },
+            policy: PolicyArgs {
+                skip_policies: Some(true),
+                ..Default::default()
+            },
+            future: false,
+            diagnostic: Default::default(),
+        };
+
+        let cases: Vec<(&str, RegistryGenerateArgs)> = vec![
+            (
+                "--templates",
+                RegistryGenerateArgs {
+                    templates: Some("templates".to_owned()),
+                    ..base_args()
+                },
+            ),
+            (
+                "--config",
+                RegistryGenerateArgs {
+                    config: Some(vec![PathBuf::from("weaver.yaml")]),
+                    ..base_args()
+                },
+            ),
+            (
+                "--param",
+                RegistryGenerateArgs {
+                    param: Some(vec![("k".to_owned(), serde_json::json!("v"))]),
+                    ..base_args()
+                },
+            ),
+            (
+                "--params",
+                RegistryGenerateArgs {
+                    params: Some(PathBuf::from("params.yaml")),
+                    ..base_args()
+                },
+            ),
+            (
+                "positional argument",
+                RegistryGenerateArgs {
+                    target: Some("rust".to_owned()),
+                    output: Some(PathBuf::from("out")),
+                    format: Some(GenerateFormat::Json),
+                    ..base_args()
+                },
+            ),
+        ];
+
+        for (expected_msg, args) in cases {
+            let err = command(&args, Some(&cfg), &loader)
+                .expect_err(&format!("expected error mentioning {expected_msg}"));
+            let rendered = format!("{err:?}");
+            assert!(
+                rendered.contains(expected_msg),
+                "expected `{expected_msg}` in error: {rendered}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_registry_generate_format_v1_and_v2_to_dir() {
+        use super::GenerateFormat;
+
+        let registries = [
+            ("crates/weaver_codegen_test/semconv_registry/", false),
+            ("tests/v2_forge/model/", true),
+        ];
+        let formats = [
+            (GenerateFormat::Json, "resolved_registry.json"),
+            (GenerateFormat::Yaml, "resolved_registry.yaml"),
+            (GenerateFormat::Jsonl, "resolved_registry.jsonl"),
+        ];
+
+        for (registry_path, v2) in registries {
+            for (format, file_name) in formats {
+                let temp_output = TempDir::new().expect("Failed to create temporary directory");
+                let out_path = temp_output.path().join("out");
+                let cli = Cli {
+                    debug: 0,
+                    quiet: false,
+                    future: false,
+                    allow_git_credentials: false,
+                    config: None,
+                    vdir_max_size: None,
+                    vdir_max_archive_files: None,
+                    command: Some(Commands::Registry(RegistryCommand {
+                        command: RegistrySubCommand::Generate(RegistryGenerateArgs {
+                            // Single positional argument becomes the output directory with --format.
+                            target: Some(out_path.to_string_lossy().into_owned()),
+                            output: None,
+                            templates: None,
+                            config: None,
+                            param: None,
+                            params: None,
+                            format: Some(format),
+                            registry: RegistryArgs {
+                                registry: Some(VirtualDirectoryPath::LocalFolder {
+                                    path: registry_path.to_owned(),
+                                }),
+                                v2: v2.then_some(true),
+                                ..Default::default()
+                            },
+                            policy: PolicyArgs {
+                                skip_policies: Some(true),
+                                ..Default::default()
+                            },
+                            future: false,
+                            diagnostic: Default::default(),
+                        }),
+                    })),
+                };
+
+                let exit_directive = run_command(&cli);
+                assert_eq!(
+                    exit_directive.exit_code, 0,
+                    "failed for {registry_path} (v2={v2}, format={format:?})"
+                );
+
+                let written = out_path.join(file_name);
+                let content = std::fs::read_to_string(&written)
+                    .unwrap_or_else(|e| panic!("failed to read {}: {e}", written.display()));
+                match format {
+                    GenerateFormat::Json => {
+                        let _: serde_json::Value =
+                            serde_json::from_str(&content).expect("valid JSON");
+                    }
+                    GenerateFormat::Yaml => {
+                        let _: serde_json::Value =
+                            serde_saphyr::from_str(&content).expect("valid YAML");
+                    }
+                    GenerateFormat::Jsonl => {
+                        let lines: Vec<&str> = content.lines().collect();
+                        assert_eq!(lines.len(), 1, "expected single JSONL line");
+                        let _: serde_json::Value =
+                            serde_json::from_str(lines[0]).expect("valid JSONL line");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_registry_generate_format_enforces_policies() {
+        use super::GenerateFormat;
+
+        let temp_output = TempDir::new().expect("Failed to create temporary directory");
+        let cli = Cli {
+            debug: 0,
+            quiet: false,
+            future: false,
+            allow_git_credentials: false,
+            config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
+            command: Some(Commands::Registry(RegistryCommand {
+                command: RegistrySubCommand::Generate(RegistryGenerateArgs {
+                    target: Some(temp_output.path().to_string_lossy().into_owned()),
+                    output: None,
+                    templates: None,
+                    config: None,
+                    param: None,
+                    params: None,
+                    format: Some(GenerateFormat::Json),
+                    registry: RegistryArgs {
+                        registry: Some(VirtualDirectoryPath::LocalFolder {
+                            path: "crates/weaver_codegen_test/semconv_registry/".to_owned(),
+                        }),
+                        ..Default::default()
+                    },
+                    policy: PolicyArgs::default(),
+                    future: false,
+                    diagnostic: Default::default(),
+                }),
+            })),
+        };
+
+        let exit_directive = run_command(&cli);
+        assert_eq!(exit_directive.exit_code, 1);
     }
 }
