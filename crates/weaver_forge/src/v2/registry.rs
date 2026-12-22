@@ -892,6 +892,7 @@ pub(crate) mod tests {
     };
     use weaver_resolver::NullSchemaResolver;
     use weaver_semconv::{
+        file_format::FileFormat,
         schema_url::SchemaUrl,
         v2::{
             attribute::{
@@ -989,7 +990,7 @@ pub(crate) mod tests {
     fn test_try_from_resolved_schema_all_signals_and_refinements() {
         let dep_url: SchemaUrl = "https://example.com/dependency".try_into().unwrap();
         let resolved_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "https://example.com/schema".try_into().unwrap(),
             attribute_catalog: vec![
                 attribute::Attribute {
@@ -1186,7 +1187,7 @@ pub(crate) mod tests {
         };
 
         let dep_resolved_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: dep_url.clone(),
             attribute_catalog: vec![],
             dependencies: BTreeSet::new(),
@@ -1367,7 +1368,7 @@ pub(crate) mod tests {
     #[test]
     fn test_try_from_resolved_schema_deterministic_sorting() {
         let resolved_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "https://example.com/schema".try_into().unwrap(),
             attribute_catalog: vec![
                 attribute::Attribute {
@@ -1696,7 +1697,7 @@ pub(crate) mod tests {
     fn test_provenance_resolution_edge_cases() {
         let dep_url: SchemaUrl = "https://example.com/dep".try_into().unwrap();
         let resolved_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "https://example.com/schema".try_into().unwrap(),
             attribute_catalog: vec![
                 // Out-of-bounds dependency ref -> source should be None
@@ -1745,7 +1746,7 @@ pub(crate) mod tests {
 
         let mut mock_resolver = MockSchemaResolver::new();
         mock_resolver.add_v2_schema(ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: dep_url,
             attribute_catalog: vec![],
             dependencies: BTreeSet::new(),
@@ -1795,7 +1796,7 @@ pub(crate) mod tests {
     #[test]
     fn test_missing_attribute_errors_in_all_signals_and_refinements() {
         let resolved_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "https://example.com/schema".try_into().unwrap(),
             attribute_catalog: vec![], // Empty catalog, all refs are invalid
             dependencies: BTreeSet::new(),
@@ -2006,7 +2007,7 @@ pub(crate) mod tests {
     fn test_dependency_resolution_resolver_fatal_error() {
         let dep_url: SchemaUrl = "https://example.com/dep".try_into().unwrap();
         let resolved_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "https://example.com/root".try_into().unwrap(),
             attribute_catalog: vec![],
             dependencies: {
@@ -2200,7 +2201,7 @@ pub(crate) mod tests {
     /// A v2 schema with no signals, for the given url and dependencies.
     fn empty_schema(url: &SchemaUrl, deps: BTreeSet<SchemaUrl>) -> ResolvedTelemetrySchema {
         ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: url.clone(),
             attribute_catalog: vec![],
             dependencies: deps,
@@ -2297,7 +2298,7 @@ pub(crate) mod tests {
     fn test_dependency_resolution_resolver_nfes() {
         let dep_url: SchemaUrl = "https://example.com/dep".try_into().unwrap();
         let dep_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: dep_url.clone(),
             attribute_catalog: vec![],
             dependencies: BTreeSet::new(),
@@ -2318,7 +2319,7 @@ pub(crate) mod tests {
         };
 
         let root_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "https://example.com/root".try_into().unwrap(),
             attribute_catalog: vec![],
             dependencies: {
@@ -2364,7 +2365,7 @@ pub(crate) mod tests {
         let dep_b_url: SchemaUrl = "https://example.com/dep-b".try_into().unwrap();
         // Dep B has a missing attribute error
         let dep_b_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: dep_b_url.clone(),
             attribute_catalog: vec![],
             dependencies: BTreeSet::new(),
@@ -2405,7 +2406,7 @@ pub(crate) mod tests {
 
         let dep_a_url: SchemaUrl = "https://example.com/dep-a".try_into().unwrap();
         let dep_a_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: dep_a_url.clone(),
             attribute_catalog: vec![],
             dependencies: {
@@ -2432,7 +2433,7 @@ pub(crate) mod tests {
         let root_url: SchemaUrl = "https://example.com/root".try_into().unwrap();
         let root_url_for_graph = root_url.clone();
         let root_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: root_url,
             attribute_catalog: vec![],
             dependencies: {
@@ -2561,7 +2562,7 @@ pub(crate) mod tests {
     fn test_try_from_resolved_schema_recursive_dependencies_and_serialization() {
         let dep_b_url: SchemaUrl = "https://example.com/dep-b".try_into().unwrap();
         let dep_b_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: dep_b_url.clone(),
             attribute_catalog: vec![],
             dependencies: BTreeSet::new(),
@@ -2583,7 +2584,7 @@ pub(crate) mod tests {
 
         let dep_a_url: SchemaUrl = "https://example.com/dep-a".try_into().unwrap();
         let dep_a_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: dep_a_url.clone(),
             attribute_catalog: vec![],
             dependencies: {
@@ -2609,7 +2610,7 @@ pub(crate) mod tests {
 
         let root_url: SchemaUrl = "https://example.com/root".try_into().unwrap();
         let root_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: root_url.clone(),
             attribute_catalog: vec![],
             dependencies: {
@@ -2876,7 +2877,7 @@ pub(crate) mod tests {
             provenance: Default::default(),
         };
         let base_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: base_url.clone(),
             attribute_catalog: vec![],
             dependencies: BTreeSet::new(),
@@ -2901,7 +2902,7 @@ pub(crate) mod tests {
 
         // The span names the `host` of `base`, which this registry does not hold.
         let root_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "https://example.com/root/1.0.0"
                 .try_into()
                 .expect("a valid schema url"),
@@ -3065,7 +3066,7 @@ pub(crate) mod tests {
         };
 
         let b_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: b_url.clone(),
             attribute_catalog: vec![],
             dependencies: [c_url.clone()].into_iter().collect(),
@@ -3089,7 +3090,7 @@ pub(crate) mod tests {
         };
 
         let root_schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: root_url.clone(),
             attribute_catalog: vec![],
             dependencies: [b_url.clone(), c_url.clone()].into_iter().collect(),
@@ -3178,7 +3179,7 @@ pub(crate) mod tests {
     #[test]
     fn test_materialize_sorts_attribute_groups() {
         let schema = ResolvedTelemetrySchema {
-            file_format: "2.0.0".to_owned(),
+            file_format: FileFormat::ResolvedRegistryV2.as_str().to_owned(),
             schema_url: "https://example.com/root/1.0.0"
                 .try_into()
                 .expect("a valid schema url"),
