@@ -808,3 +808,105 @@ span_refinements:
         }
     }
 }
+
+#[test]
+fn test_v1_extends_fallback_does_not_redirect_to_base_signals() {
+    // `ref` must name a base signal exactly; `metric.test.metric` is not `test.metric`.
+    let yaml = r#"
+file_format: definition/2
+metrics:
+  - name: test.metric
+    brief: Base metric.
+    stability: development
+    instrument: counter
+    unit: "1"
+metric_refinements:
+  - id: refined
+    ref: metric.test.metric
+"#;
+    for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
+        let loaded = LoadedSemconvRegistry::create_from_string(yaml).expect("load");
+        let result = WeaverResolver::new(WeaverResolverConfig {
+            target,
+            ..Default::default()
+        })
+        .resolve_loaded(loaded)
+        .into_result_failing_non_fatal();
+        assert!(
+            result.is_err(),
+            "`ref: metric.test.metric` must not resolve to `test.metric` on target {target:?}"
+        );
+    }
+}
+
+#[test]
+fn test_v2_consumer_matches_mixed_dependency_entity_refinement_as_written() {
+    let dep_url = SchemaUrl::try_from("https://example.com/dep/1.0.0").unwrap();
+    let dep_yaml = r#"
+file_format: definition/2
+attributes:
+  - key: host.id
+    type: string
+    brief: Host ID.
+    stability: development
+entities:
+  - type: host
+    brief: A host.
+    stability: development
+    identity:
+      - ref: host.id
+entity_refinements:
+  - id: entity.host.windows
+    ref: host
+"#;
+    let dep_v1 = Arc::unwrap_or_clone(
+        WeaverResolver::new(WeaverResolverConfig::default())
+            .resolve_loaded(create_registry_with_url(&dep_url, dep_yaml))
+            .into_result_failing_non_fatal()
+            .expect("resolve dependency"),
+    )
+    .into_v1()
+    .unwrap();
+
+    let consumer_url = SchemaUrl::try_from("https://example.com/consumer/1.0.0").unwrap();
+    let consumer_yaml = |entity: &str| {
+        format!(
+            r#"
+file_format: definition/2
+metrics:
+  - name: consumer.metric
+    brief: Consumer metric.
+    stability: development
+    instrument: counter
+    unit: "1"
+    entity_associations:
+      - {entity}
+"#
+        )
+    };
+    let resolve = |entity: &str| {
+        let mut loaded = create_registry_with_url(&consumer_url, &consumer_yaml(entity));
+        let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut loaded else {
+            unreachable!()
+        };
+        dependencies.push(Arc::new(LoadedSemconvRegistry::Resolved {
+            schema: dep_v1.clone(),
+            direct_dependencies: vec![],
+        }));
+        WeaverResolver::new(WeaverResolverConfig {
+            target: ResolutionTarget::V2,
+            ..Default::default()
+        })
+        .resolve_loaded(loaded)
+        .into_result_failing_non_fatal()
+    };
+
+    assert!(
+        resolve("entity.host.windows").is_ok(),
+        "the refinement id as written must resolve"
+    );
+    assert!(
+        resolve("host.windows").is_err(),
+        "the prefix-stripped refinement id must not resolve"
+    );
+}

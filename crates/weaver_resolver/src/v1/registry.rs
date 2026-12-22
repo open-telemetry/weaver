@@ -964,12 +964,20 @@ fn inherit_v2_refinement_fields(
     BTreeMap::new()
 }
 
-/// Points a v2 refinement's `extends: <kind>.<ref>` at `<ref>` when only the latter exists.
+/// Points a v2 refinement's `extends: <kind>.<ref>` at the local v2 refinement `<ref>` when no
+/// group `<kind>.<ref>` exists.
 ///
 /// The v2 to v1 conversion always prefixes `extends`, but keeps refinement ids as written, so a
-/// refinement of an unprefixed refinement would otherwise not resolve.
+/// refinement of an unprefixed refinement would otherwise not resolve. Only refinements are
+/// targets: base signals already carry the prefix, so `ref` must name them exactly.
 fn redirect_v2_extends_to_unprefixed_refinements(ureg: &mut UnresolvedRegistry) {
-    let local_ids: HashSet<String> = ureg.groups.iter().map(|g| g.group.id.clone()).collect();
+    let local_ids: HashSet<&str> = ureg.groups.iter().map(|g| g.group.id.as_str()).collect();
+    let v2_refinement_ids: HashSet<&str> = ureg
+        .groups
+        .iter()
+        .filter(|g| g.is_v2 && g.group.extends.is_some())
+        .map(|g| g.group.id.as_str())
+        .collect();
     let exists = |id: &str| {
         local_ids.contains(id)
             || ureg
@@ -991,7 +999,7 @@ fn redirect_v2_extends_to_unprefixed_refinements(ureg: &mut UnresolvedRegistry) 
         else {
             continue;
         };
-        if !exists(extends) && exists(unprefixed) {
+        if !exists(extends) && v2_refinement_ids.contains(unprefixed) {
             redirects.push((i, unprefixed.to_owned()));
         }
     }
