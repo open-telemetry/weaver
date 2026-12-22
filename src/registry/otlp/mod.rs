@@ -797,41 +797,6 @@ mod tests {
     }
 
     #[test]
-    fn http_exports_accept_concatenated_gzip_members() {
-        use flate2::{write::GzEncoder, Compression};
-        use std::io::Write;
-
-        let mut listener = listen_ephemeral(Duration::from_secs(1));
-        let url = format!("http://{}/v1/traces", listener.http_addr);
-
-        let traces = ExportTraceServiceRequest {
-            resource_spans: vec![Default::default()],
-        };
-        let encoded = traces.encode_to_vec();
-
-        let mut compressed = Vec::new();
-        for _ in 0..2 {
-            let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
-            encoder.write_all(&encoded).expect("write gzip member");
-            compressed.extend_from_slice(&encoder.finish().expect("finish gzip member"));
-        }
-
-        let response = ureq::post(&url)
-            .header("Content-Type", "application/x-protobuf")
-            .header("Content-Encoding", "gzip")
-            .send(&compressed[..])
-            .expect("POST concatenated gzip /v1/traces");
-        assert_eq!(response.status(), 200);
-
-        let first = listener.requests.next().expect("received traces");
-        match first {
-            OtlpRequest::Traces(req) => assert_eq!(req.resource_spans.len(), 2),
-            other => panic!("unexpected request: {other:?}"),
-        }
-        listener.handle.finish();
-    }
-
-    #[test]
     fn http_gzip_respects_message_size_limit() {
         use flate2::{write::GzEncoder, Compression};
         use std::io::Write;

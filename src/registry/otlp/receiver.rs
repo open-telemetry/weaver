@@ -13,7 +13,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::Router;
-use flate2::read::MultiGzDecoder;
+use flate2::read::GzDecoder;
 use prost::Message;
 use tonic::service::Routes;
 use tonic::{Code, Request, Response, Status};
@@ -262,10 +262,10 @@ fn decode_http_body(
 
     let mut decompressed = Vec::new();
     let read = match max_bytes {
-        Some(max) => MultiGzDecoder::new(body.as_ref())
+        Some(max) => GzDecoder::new(body.as_ref())
             .take((max as u64).saturating_add(1))
             .read_to_end(&mut decompressed),
-        None => MultiGzDecoder::new(body.as_ref()).read_to_end(&mut decompressed),
+        None => GzDecoder::new(body.as_ref()).read_to_end(&mut decompressed),
     };
     if read.is_err() {
         return Err(http_error(
