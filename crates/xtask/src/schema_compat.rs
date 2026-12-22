@@ -120,6 +120,9 @@ fn collect_paths(
     if let Some(items) = node.get("items") {
         collect_paths(items, defs, &format!("{prefix}[]"), visited, paths);
     }
+    if let Some(values) = node.get("additionalProperties").filter(|v| v.is_object()) {
+        collect_paths(values, defs, &format!("{prefix}.*"), visited, paths);
+    }
 }
 
 fn schema_paths(schema: &serde_json::Value) -> BTreeSet<String> {
@@ -309,5 +312,27 @@ mod tests {
         let paths = schema_paths(&schema);
         assert!(paths.contains("child"));
         assert!(paths.contains("child.x"));
+    }
+
+    #[test]
+    fn test_collect_paths_map_values() {
+        let schema = json!({
+            "$defs": {
+                "Edge": { "properties": { "schema_url": { "type": "string" } } }
+            },
+            "properties": {
+                "graph": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": { "$ref": "#/$defs/Edge" }
+                    }
+                },
+                "strict": { "type": "object", "additionalProperties": false }
+            }
+        });
+        let paths = schema_paths(&schema);
+        assert!(paths.contains("graph.*[].schema_url"));
+        assert!(!paths.iter().any(|p| p.starts_with("strict.")));
     }
 }
