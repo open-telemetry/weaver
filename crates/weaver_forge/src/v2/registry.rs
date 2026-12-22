@@ -2158,6 +2158,111 @@ pub(crate) mod tests {
         );
     }
 
+    #[test]
+    fn manifests_are_exposed_for_published_v2_registry_and_dependency() {
+        use weaver_common::vdir::VirtualDirectoryPath;
+        use weaver_resolver::DefaultSchemaVisitor;
+        use weaver_semconv::registry_repo::RegistryRepo;
+
+        const CONSUMER: &str = "https://consumer.example.com/schemas/1.0.0";
+        const SERVER: &str = "https://server.example.com/schemas/1.0.0";
+
+        let published_dep_path = VirtualDirectoryPath::LocalFolder {
+            path: "../weaver_resolver/data/registry-test-v2-dep/published".to_owned(),
+        };
+        let mut config = weaver_resolver::WeaverResolverConfig::default();
+        let _ = config
+            .schema_url_overrides
+            .insert(url(SERVER), published_dep_path);
+        config.target = weaver_resolver::ResolutionTarget::V2;
+
+        // 1. Pre-resolved V2 publication manifest as the root registry.
+        let mut resolver = weaver_resolver::WeaverResolver::new(config.clone());
+        let consumer_published_repo = RegistryRepo::try_new(
+            None,
+            &VirtualDirectoryPath::LocalFolder {
+                path: "../weaver_resolver/data/registry-test-v2-dep/consumer_published/registry"
+                    .to_owned(),
+            },
+            &mut vec![],
+        )
+        .expect("consumer_published repo");
+        let resolved_pub =
+            match resolver.load_and_resolve_schema(consumer_published_repo, DefaultSchemaVisitor) {
+                WResult::Ok(r) | WResult::OkWithNFEs(r, _) => r,
+                WResult::FatalErr(e) => panic!("failed to resolve consumer_published: {e}"),
+            };
+        let v2_pub = resolved_pub.into_v2().expect("expected v2 resolved schema");
+        let forge_pub = match ForgeResolvedRegistry::try_from_resolved_schema(v2_pub, &mut resolver)
+        {
+            WResult::Ok(f) | WResult::OkWithNFEs(f, _) => f,
+            WResult::FatalErr(e) => panic!("failed to build forge for consumer_published: {e}"),
+        };
+        let pub_json = serde_json::to_value(&forge_pub).expect("serialize published forge");
+        assert_eq!(pub_json["manifest"]["schema_url"], CONSUMER);
+        assert_eq!(
+            pub_json["manifest"]["description"],
+            "Consumer registry that depends on the server V2 package."
+        );
+        assert_eq!(pub_json["manifest"]["stability"], "development");
+        assert_eq!(
+            pub_json["manifest"]["resolved_registry_uri"],
+            "resolved.yaml"
+        );
+        assert_eq!(
+            pub_json["manifest"]["dependencies"][0]["schema_url"],
+            SERVER
+        );
+
+        // 2. Definition consumer depending on a pre-resolved V2 publication manifest.
+        let mut resolver = weaver_resolver::WeaverResolver::new(config);
+        let consumer_repo = RegistryRepo::try_new(
+            None,
+            &VirtualDirectoryPath::LocalFolder {
+                path: "../weaver_resolver/data/registry-test-v2-dep/consumer_registry/registry"
+                    .to_owned(),
+            },
+            &mut vec![],
+        )
+        .expect("consumer_registry repo");
+        let resolved_consumer =
+            match resolver.load_and_resolve_schema(consumer_repo, DefaultSchemaVisitor) {
+                WResult::Ok(r) | WResult::OkWithNFEs(r, _) => r,
+                WResult::FatalErr(e) => panic!("failed to resolve consumer_registry: {e}"),
+            };
+        let v2_consumer = resolved_consumer
+            .into_v2()
+            .expect("expected v2 resolved schema");
+        let forge_consumer =
+            match ForgeResolvedRegistry::try_from_resolved_schema(v2_consumer, &mut resolver) {
+                WResult::Ok(f) | WResult::OkWithNFEs(f, _) => f,
+                WResult::FatalErr(e) => panic!("failed to build forge for consumer_registry: {e}"),
+            };
+        let consumer_json =
+            serde_json::to_value(&forge_consumer).expect("serialize consumer forge");
+        assert_eq!(consumer_json["manifest"]["schema_url"], CONSUMER);
+        assert_eq!(
+            consumer_json["manifest"]["description"],
+            "Consumer registry that depends on the server V2 package."
+        );
+        assert_eq!(
+            consumer_json["dependencies"][SERVER]["manifest"]["schema_url"],
+            SERVER
+        );
+        assert_eq!(
+            consumer_json["dependencies"][SERVER]["manifest"]["description"],
+            "Server semantic conventions."
+        );
+        assert_eq!(
+            consumer_json["dependencies"][SERVER]["manifest"]["stability"],
+            "development"
+        );
+        assert_eq!(
+            consumer_json["dependencies"][SERVER]["manifest"]["resolved_registry_uri"],
+            "resolved.yaml"
+        );
+    }
+
     /// `leaf` sits at the bottom of a diamond, under both `sub` and `branch`.
     #[test]
     fn a_registry_reached_by_two_paths_is_materialized_once() {

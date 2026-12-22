@@ -20,7 +20,7 @@ use weaver_resolved_schema::v2::ResolvedTelemetrySchema as V2Schema;
 use weaver_semconv::registry_repo::{is_semantic_convention_file, RegistryRepo};
 use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::semconv::{SemConvSpecWithProvenance, Versioned};
-use weaver_semconv::v2::manifest::Dependency;
+use weaver_semconv::v2::manifest::{Dependency, RegistryManifest};
 
 use crate::graph::conflict_strategy::{DependencyVersionConflictStrategy, UseLatestMajorVersion};
 use crate::{Error, WeaverResolvedSchema};
@@ -83,6 +83,8 @@ pub enum LoadedSemconvRegistry {
         /// The direct dependencies its manifest declares, empty when it has no
         /// manifest.
         direct_dependencies: Vec<SchemaUrl>,
+        /// The manifest that referenced this resolved schema, if any.
+        manifest: Option<RegistryManifest>,
     },
 }
 
@@ -467,6 +469,7 @@ fn load_semconv_repository_recursive(
                 WeaverResolvedSchema::V2(s) => LoadedSemconvRegistry::ResolvedV2 {
                     schema: s.clone(),
                     direct_dependencies: declared_dependencies,
+                    manifest: registry_repo.to_v2_manifest().ok(),
                 },
             };
             let _ = dependency_chain.pop();
@@ -481,6 +484,7 @@ fn load_semconv_repository_recursive(
                 &resolved_url,
                 vdir_loader,
                 declared_dependencies,
+                registry_repo.to_v2_manifest().ok(),
                 max_yaml_file_size,
             );
 
@@ -629,6 +633,7 @@ fn load_resolved_repository(
     path: &VirtualDirectoryPath,
     vdir_loader: &VirtualDirectoryLoader,
     direct_dependencies: Vec<SchemaUrl>,
+    manifest: Option<RegistryManifest>,
     max_yaml_file_size: Option<u64>,
 ) -> WResult<LoadedSemconvRegistry, Error> {
     let schema: V2Schema = match from_vdir(path, vdir_loader, max_yaml_file_size) {
@@ -877,6 +882,7 @@ fn load_resolved_repository(
     let loaded = LoadedSemconvRegistry::ResolvedV2 {
         schema,
         direct_dependencies,
+        manifest,
     };
     if warnings.is_empty() {
         WResult::Ok(loaded)
@@ -1405,6 +1411,7 @@ mod tests {
                 dependencies: Default::default(),
             },
             direct_dependencies: vec![],
+            manifest: None,
         };
         assert_eq!(resolved_v2.source_format(), Some(SourceFormat::V2));
 
@@ -1440,6 +1447,7 @@ mod tests {
                 &path,
                 &loader,
                 vec![],
+                None,
                 Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
             ) {
                 WResult::FatalErr(Error::InvalidRegistryAttributeRef { attribute_ref, .. }) => {
@@ -1491,6 +1499,7 @@ mod tests {
             &path,
             &loader,
             vec![],
+            None,
             Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
         ) {
             WResult::FatalErr(Error::InvalidRegistryAttributeRef {
@@ -1523,7 +1532,7 @@ mod tests {
             path: "data/inherited-ref-test/middle_published/resolved.yaml".to_owned(),
         };
         let WResult::OkWithNFEs(LoadedSemconvRegistry::ResolvedV2 { schema, .. }, warnings) =
-            load_resolved_repository(&path, &loader, vec![], None)
+            load_resolved_repository(&path, &loader, vec![], None, None)
         else {
             panic!("Expected the schema to load with warnings");
         };
@@ -1591,7 +1600,7 @@ mod tests {
         let resolved_vdir = VirtualDirectoryPath::LocalFolder {
             path: resolved_file.display().to_string(),
         };
-        match load_resolved_repository(&resolved_vdir, &loader, vec![], Some(16)) {
+        match load_resolved_repository(&resolved_vdir, &loader, vec![], None, Some(16)) {
             WResult::FatalErr(Error::FailToResolveDefinition(
                 weaver_semconv::Error::DeserializationError { ref error, .. },
             )) => {
@@ -1605,7 +1614,7 @@ mod tests {
             _ => panic!("Expected FatalErr(DeserializationError), got Ok"),
         }
         assert!(matches!(
-            load_resolved_repository(&resolved_vdir, &loader, vec![], None),
+            load_resolved_repository(&resolved_vdir, &loader, vec![], None, None),
             WResult::Ok(LoadedSemconvRegistry::ResolvedV2 { .. })
         ));
 

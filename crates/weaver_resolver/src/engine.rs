@@ -687,7 +687,11 @@ impl WeaverResolver {
             LoadedSemconvRegistry::ResolvedV2 {
                 schema,
                 direct_dependencies,
+                manifest,
             } => {
+                if let Some(manifest) = manifest {
+                    self.record_manifest(manifest.schema_url().clone(), manifest);
+                }
                 let arc = Arc::new(WeaverResolvedSchema::V2(schema));
                 if let Ok(url) = SchemaUrl::try_from(arc.schema_url_str()) {
                     self.record_direct_dependencies(&url, direct_dependencies);
