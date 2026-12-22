@@ -20,7 +20,6 @@ registry:
     - type: host
       provenance:
         source: 0
-    requirement_level: recommended
     brief: Count of requests, defined in middle.
     stability: stable
     provenance:
@@ -30,7 +29,6 @@ registry:
   - type: host
     identity:
     - 0
-    requirement_level: recommended
     brief: A host, defined independently in top_rebind.
     stability: stable
 refinements:
@@ -44,7 +42,6 @@ refinements:
     - type: host
       provenance:
         source: 0
-    requirement_level: recommended
     brief: Count of requests, defined in middle.
     stability: stable
     provenance:
@@ -55,7 +52,6 @@ refinements:
     type: host
     identity:
     - 0
-    requirement_level: recommended
     brief: A host, defined independently in top_rebind.
     stability: stable
 dependencies:

@@ -25,7 +25,6 @@ use crate::v1::{
         RegistryManifest as V1RegistryManifest,
     },
     semconv::{Imports as V1Imports, SemConvSpecV1},
-    signal_requirement_level::SignalRequirementLevel as V1SignalRequirementLevel,
     stability::Stability as V1Stability,
 };
 use crate::v2::deprecated::Deprecated as V2Deprecated;
@@ -47,7 +46,6 @@ use crate::v2::{
         RegistryManifest as V2RegistryManifest,
     },
     metric::{InstrumentSpec as V2InstrumentSpec, Metric, MetricRefinement},
-    signal_requirement_level::SignalRequirementLevel as V2SignalRequirementLevel,
     span::{
         LinkAttributeRef as V2LinkAttributeRef, Span, SpanAttributeOrGroupRef, SpanAttributeRef,
         SpanKindSpec as V2SpanKindSpec, SpanLink as V2SpanLink, SpanName as V2SpanName,
@@ -485,23 +483,6 @@ impl From<V2Stability> for V1Stability {
     }
 }
 
-/// Converts a V2 signal requirement level to V1.
-#[must_use]
-pub(crate) fn v2_signal_requirement_level_to_v1(
-    s: V2SignalRequirementLevel,
-) -> V1SignalRequirementLevel {
-    match s {
-        V2SignalRequirementLevel::Recommended => V1SignalRequirementLevel::Recommended,
-        V2SignalRequirementLevel::OptIn => V1SignalRequirementLevel::OptIn,
-    }
-}
-
-impl From<V2SignalRequirementLevel> for V1SignalRequirementLevel {
-    fn from(s: V2SignalRequirementLevel) -> Self {
-        v2_signal_requirement_level_to_v1(s)
-    }
-}
-
 /// Converts a V2 entity association to V1.
 #[must_use]
 pub(crate) fn v2_entity_association_to_v1(e: V2EntityAssociation) -> V1EntityAssociation {
@@ -599,6 +580,7 @@ impl From<V2RegistryManifest> for V1RegistryManifest {
 pub(crate) fn v2_metric_to_v1(metric: Metric) -> V1GroupSpec {
     let (attribute_refs, include_groups) = split_attributes_and_groups_to_v1(metric.attributes);
     V1GroupSpec {
+        requirement_level: None,
         id: format!("metric.{}", metric.name),
         r#type: V1GroupType::Metric,
         brief: metric.common.brief,
@@ -632,19 +614,6 @@ pub(crate) fn v2_metric_to_v1(metric: Metric) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: metric
-            .requirement_level
-            .map(v2_signal_requirement_level_to_v1),
-    }
-}
-
-/// Builds a v1 refinement group id as `<kind>.<id>`, keeping `id` as is when it already has the prefix.
-///
-/// Mixed registries still author prefixed refinement ids to keep v1 group ids stable.
-fn v1_group_id(kind: &str, id: &str) -> String {
-    match id.strip_prefix(kind) {
-        Some(rest) if rest.starts_with('.') => id.to_owned(),
-        _ => format!("{kind}.{id}"),
     }
 }
 
@@ -654,7 +623,8 @@ pub(crate) fn v2_metric_refinement_to_v1(r: MetricRefinement) -> V1GroupSpec {
     let (attribute_refs, include_groups, attribute_unrefs) =
         split_attribute_refinements_to_v1(r.attributes);
     V1GroupSpec {
-        id: v1_group_id("metric", &r.id),
+        requirement_level: None,
+        id: r.id.to_string(),
         r#type: V1GroupType::Metric,
         brief: r.brief.unwrap_or_default(),
         note: r.note,
@@ -688,7 +658,6 @@ pub(crate) fn v2_metric_refinement_to_v1(r: MetricRefinement) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: None,
     }
 }
 
@@ -697,6 +666,7 @@ pub(crate) fn v2_metric_refinement_to_v1(r: MetricRefinement) -> V1GroupSpec {
 pub(crate) fn v2_span_to_v1(span: Span) -> V1GroupSpec {
     let (attribute_refs, include_groups) = split_span_attributes_and_groups_to_v1(span.attributes);
     V1GroupSpec {
+        requirement_level: None,
         id: format!("span.{}", span.r#type),
         r#type: V1GroupType::Span,
         brief: span.common.brief,
@@ -730,9 +700,6 @@ pub(crate) fn v2_span_to_v1(span: Span) -> V1GroupSpec {
         is_v2: true,
         span_name: Some(v2_span_name_to_v1(span.name)),
         span_links: span.links.into_iter().map(v2_span_link_to_v1).collect(),
-        requirement_level: span
-            .requirement_level
-            .map(v2_signal_requirement_level_to_v1),
     }
 }
 
@@ -742,7 +709,8 @@ pub(crate) fn v2_span_refinement_to_v1(r: SpanRefinement) -> V1GroupSpec {
     let (attribute_refs, include_groups, attribute_unrefs) =
         split_span_attribute_refinements_to_v1(r.attributes);
     V1GroupSpec {
-        id: v1_group_id("span", &r.id),
+        requirement_level: None,
+        id: r.id.to_string(),
         r#type: V1GroupType::Span,
         brief: r.brief.unwrap_or_default(),
         note: r.note,
@@ -776,7 +744,6 @@ pub(crate) fn v2_span_refinement_to_v1(r: SpanRefinement) -> V1GroupSpec {
         is_v2: true,
         span_name: r.name.map(v2_span_name_to_v1),
         span_links: Vec::new(),
-        requirement_level: None,
     }
 }
 
@@ -785,6 +752,7 @@ pub(crate) fn v2_span_refinement_to_v1(r: SpanRefinement) -> V1GroupSpec {
 pub(crate) fn v2_event_to_v1(event: Event) -> V1GroupSpec {
     let (attribute_refs, include_groups) = split_attributes_and_groups_to_v1(event.attributes);
     V1GroupSpec {
+        requirement_level: None,
         id: format!("event.{}", event.name),
         r#type: V1GroupType::Event,
         brief: event.common.brief,
@@ -818,9 +786,6 @@ pub(crate) fn v2_event_to_v1(event: Event) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: event
-            .requirement_level
-            .map(v2_signal_requirement_level_to_v1),
     }
 }
 
@@ -830,7 +795,8 @@ pub(crate) fn v2_event_refinement_to_v1(r: EventRefinement) -> V1GroupSpec {
     let (attribute_refs, include_groups, attribute_unrefs) =
         split_attribute_refinements_to_v1(r.attributes);
     V1GroupSpec {
-        id: v1_group_id("event", &r.id),
+        requirement_level: None,
+        id: r.id.to_string(),
         r#type: V1GroupType::Event,
         brief: r.brief.unwrap_or_default(),
         note: r.note,
@@ -864,7 +830,6 @@ pub(crate) fn v2_event_refinement_to_v1(r: EventRefinement) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: None,
     }
 }
 
@@ -884,6 +849,7 @@ pub(crate) fn v2_entity_to_v1(entity: Entity) -> V1GroupSpec {
         .collect();
 
     V1GroupSpec {
+        requirement_level: None,
         id: format!("entity.{}", entity.r#type),
         r#type: V1GroupType::Entity,
         brief: entity.common.brief,
@@ -913,9 +879,6 @@ pub(crate) fn v2_entity_to_v1(entity: Entity) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: entity
-            .requirement_level
-            .map(v2_signal_requirement_level_to_v1),
     }
 }
 
@@ -938,7 +901,8 @@ pub(crate) fn v2_entity_refinement_to_v1(r: EntityRefinement) -> V1GroupSpec {
     }
 
     V1GroupSpec {
-        id: v1_group_id("entity", &r.id),
+        requirement_level: None,
+        id: r.id.to_string(),
         r#type: V1GroupType::Entity,
         brief: r.brief.unwrap_or_default(),
         note: r.note,
@@ -967,7 +931,6 @@ pub(crate) fn v2_entity_refinement_to_v1(r: EntityRefinement) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: None,
     }
 }
 
@@ -980,6 +943,7 @@ pub(crate) fn v2_attribute_group_to_v1(ag: AttributeGroup) -> V1GroupSpec {
                 split_attributes_and_groups_to_v1(internal.attributes);
 
             V1GroupSpec {
+                requirement_level: None,
                 id: format!("{}", internal.id),
                 r#type: V1GroupType::AttributeGroup,
                 brief: format!("{}", internal.id),
@@ -996,7 +960,6 @@ pub(crate) fn v2_attribute_group_to_v1(ag: AttributeGroup) -> V1GroupSpec {
                 metric_name: None,
                 instrument: None,
                 unit: None,
-                requirement_level: None,
                 name: None,
                 display_name: None,
                 body: None,
@@ -1012,6 +975,7 @@ pub(crate) fn v2_attribute_group_to_v1(ag: AttributeGroup) -> V1GroupSpec {
             let (attributes, include_groups) = split_attributes_and_groups_to_v1(public.attributes);
 
             V1GroupSpec {
+                requirement_level: None,
                 id: format!("{}", public.id),
                 r#type: V1GroupType::AttributeGroup,
                 brief: public.common.brief,
@@ -1028,7 +992,6 @@ pub(crate) fn v2_attribute_group_to_v1(ag: AttributeGroup) -> V1GroupSpec {
                 metric_name: None,
                 instrument: None,
                 unit: None,
-                requirement_level: None,
                 name: None,
                 display_name: None,
                 body: None,
@@ -1363,23 +1326,6 @@ impl TryFrom<V1Stability> for V2Stability {
 
     fn try_from(s: V1Stability) -> Result<Self, Self::Error> {
         v1_stability_to_v2(s)
-    }
-}
-
-/// Converts a V1 signal requirement level to V2.
-#[must_use]
-pub(crate) fn v1_signal_requirement_level_to_v2(
-    s: V1SignalRequirementLevel,
-) -> V2SignalRequirementLevel {
-    match s {
-        V1SignalRequirementLevel::Recommended => V2SignalRequirementLevel::Recommended,
-        V1SignalRequirementLevel::OptIn => V2SignalRequirementLevel::OptIn,
-    }
-}
-
-impl From<V1SignalRequirementLevel> for V2SignalRequirementLevel {
-    fn from(s: V1SignalRequirementLevel) -> Self {
-        v1_signal_requirement_level_to_v2(s)
     }
 }
 
@@ -1971,7 +1917,6 @@ note: Metric note
 stability: stable
 instrument: histogram
 unit: s
-requirement_level: opt_in
 annotations:
   custom: val
 attributes:
@@ -1990,20 +1935,6 @@ attributes:
         assert_eq!(v1_group.include_groups[0], "some_group");
         assert!(v1_group.annotations.is_some());
         assert!(v1_group.is_v2);
-    }
-
-    #[test]
-    fn test_v1_group_id_keeps_existing_prefix() {
-        assert_eq!(
-            v1_group_id("metric", "hw.cpu.errors"),
-            "metric.hw.cpu.errors"
-        );
-        assert_eq!(
-            v1_group_id("metric", "metric.hw.cpu.errors"),
-            "metric.hw.cpu.errors"
-        );
-        assert_eq!(v1_group_id("metric", "metrics.x"), "metric.metrics.x");
-        assert_eq!(v1_group_id("span", "metric.x"), "span.metric.x");
     }
 
     #[test]
@@ -2028,7 +1959,7 @@ attributes:
         };
 
         let v1_group = v2_metric_refinement_to_v1(refinement);
-        assert_eq!(v1_group.id, "metric.my_metric_refinement");
+        assert_eq!(v1_group.id, "my_metric_refinement");
         assert_eq!(v1_group.r#type, V1GroupType::Metric);
         assert_eq!(v1_group.extends, Some("metric.original_metric".to_owned()));
         assert_eq!(v1_group.brief, "Refined brief");
@@ -2039,6 +1970,7 @@ attributes:
     #[test]
     fn test_span_translation() {
         let span = Span {
+            requirement_level: None,
             r#type: SignalId::from("http.client"),
             kind: V2SpanKindSpec::Client,
             name: SpanName {
@@ -2065,7 +1997,6 @@ attributes:
             })],
             entity_associations: vec![],
             links: vec![],
-            requirement_level: None,
         };
 
         let v1_group = v2_span_to_v1(span);
@@ -2102,7 +2033,7 @@ attributes:
         };
 
         let v1_group = v2_span_refinement_to_v1(refinement);
-        assert_eq!(v1_group.id, "span.http.client.refined");
+        assert_eq!(v1_group.id, "http.client.refined");
         assert_eq!(v1_group.r#type, V1GroupType::Span);
         assert_eq!(v1_group.extends, Some("span.http.client".to_owned()));
         assert_eq!(
@@ -2144,6 +2075,7 @@ attributes:
     #[test]
     fn test_event_translation() {
         let event = Event {
+            requirement_level: None,
             name: SignalId::from("exception"),
             common: CommonFields {
                 brief: "An exception occurred".to_owned(),
@@ -2161,7 +2093,6 @@ attributes:
                 annotations: Default::default(),
             })],
             entity_associations: vec![],
-            requirement_level: None,
         };
 
         let v1_group = v2_event_to_v1(event);
@@ -2187,7 +2118,7 @@ attributes:
         };
 
         let v1_group = v2_event_refinement_to_v1(refinement);
-        assert_eq!(v1_group.id, "event.exception.refined");
+        assert_eq!(v1_group.id, "exception.refined");
         assert_eq!(v1_group.r#type, V1GroupType::Event);
         assert_eq!(v1_group.extends, Some("event.exception".to_owned()));
         assert!(v1_group.is_v2);
@@ -2271,7 +2202,7 @@ stability: stable
         };
 
         let v1_group = v2_entity_refinement_to_v1(refinement);
-        assert_eq!(v1_group.id, "entity.host.refined");
+        assert_eq!(v1_group.id, "host.refined");
         assert_eq!(v1_group.r#type, V1GroupType::Entity);
         assert_eq!(v1_group.extends, Some("entity.host".to_owned()));
         assert_eq!(v1_group.attributes.len(), 2);
@@ -2381,6 +2312,7 @@ stability: stable
                 },
             }],
             metrics: vec![Metric {
+                requirement_level: None,
                 name: SignalId::from("http.server.duration"),
                 instrument: V2InstrumentSpec::Histogram,
                 unit: "ms".to_owned(),
@@ -2393,7 +2325,6 @@ stability: stable
                 },
                 attributes: vec![],
                 entity_associations: vec![],
-                requirement_level: None,
             }],
             events: vec![],
             entities: vec![],
@@ -2495,33 +2426,6 @@ stability: stable
                 note: "converted from no-note legacy V1 deprecation".to_owned()
             })
         );
-    }
-
-    #[test]
-    fn test_signal_requirement_level_conversions() {
-        use crate::v1::signal_requirement_level::SignalRequirementLevel as V1SigReq;
-        use crate::v2::signal_requirement_level::SignalRequirementLevel as V2SigReq;
-
-        assert_eq!(
-            v2_signal_requirement_level_to_v1(V2SigReq::Recommended),
-            V1SigReq::Recommended
-        );
-        assert_eq!(
-            v2_signal_requirement_level_to_v1(V2SigReq::OptIn),
-            V1SigReq::OptIn
-        );
-
-        assert_eq!(
-            v1_signal_requirement_level_to_v2(V1SigReq::Recommended),
-            V2SigReq::Recommended
-        );
-        assert_eq!(
-            v1_signal_requirement_level_to_v2(V1SigReq::OptIn),
-            V2SigReq::OptIn
-        );
-
-        assert_eq!(V1SigReq::from(V2SigReq::Recommended), V1SigReq::Recommended);
-        assert_eq!(V2SigReq::from(V1SigReq::Recommended), V2SigReq::Recommended);
     }
 
     #[test]

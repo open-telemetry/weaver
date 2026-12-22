@@ -14,13 +14,11 @@ entities:
   # Not stable, so a stable signal must not be associated with it.
   - type: host
     brief: A host.
-    requirement_level: recommended
     stability: development
     identity:
       - ref: host.id
   - type: service
     brief: A service.
-    requirement_level: recommended
     stability: stable
     identity:
       - ref: service.name

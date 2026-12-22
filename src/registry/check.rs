@@ -300,11 +300,7 @@ mod tests {
                 .into_inner()
                 .iter()
                 .any(|msg| format!("{msg:?}").contains("invalid_metric_attr")));
-            assert_eq!(
-                diag_msgs.len(),
-                1 /* Unstable file version */
-                + 1 /* post-resolution metric error */
-            );
+            assert_eq!(diag_msgs.len(), 1 /* post-resolution metric error */);
         }
     }
 
@@ -345,8 +341,7 @@ mod tests {
             );
             assert_eq!(
                 diag_msgs.len(),
-                2 /* Unstable file version, one per registry */
-                + 1 /* the unstable entity association */
+                1 /* the unstable entity association */
             );
         }
     }
@@ -382,11 +377,7 @@ mod tests {
                 .iter()
                 .any(|msg| format!("{msg:?}")
                     .contains("cannot change required/recommended attributes")));
-            assert_eq!(
-                diag_msgs.len(),
-                1 /* Unstable file version */
-                + 1 /* baseline error checking */
-            );
+            assert_eq!(diag_msgs.len(), 1 /* baseline error checking */);
         }
     }
 
@@ -418,11 +409,7 @@ mod tests {
                 .into_inner()
                 .iter()
                 .any(|msg| format!("{msg:?}").contains("is unsupported with V2")));
-            assert_eq!(
-                diag_msgs.len(),
-                1 /* Unstable file version */
-                + 1 /* before_resolution warning */
-            );
+            assert_eq!(diag_msgs.len(), 1 /* before_resolution warning */);
         }
     }
 
@@ -449,7 +436,7 @@ mod tests {
         if let Err(diag_msgs) = cmd_result.command_result {
             let messages = format!("{diag_msgs:?}");
             assert!(
-                messages.contains("Entity refinement `entity.tiny.legacy.refined` cannot refine `entity.tiny.legacy`: `entity.tiny.legacy` does not declare any `identity` attributes and is not valid under the v2 schema"),
+                messages.contains("Entity refinement `tiny.legacy.refined` cannot refine `entity.tiny.legacy`: `entity.tiny.legacy` does not declare any `identity` attributes and is not valid under the v2 schema"),
                 "expected refinement without identity error, got: {messages}"
             );
         }

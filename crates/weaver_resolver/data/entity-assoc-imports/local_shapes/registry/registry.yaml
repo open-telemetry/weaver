@@ -17,13 +17,11 @@ attributes:
     examples: ["cart"]
 entities:
   - type: host
-    requirement_level: recommended
     stability: stable
     brief: A host.
     identity:
       - ref: host.id
   - type: service
-    requirement_level: recommended
     stability: stable
     brief: A service.
     identity:
@@ -37,7 +35,6 @@ entity_refinements:
 metrics:
   - name: shapes.request.count
     brief: A nested expression over local entities.
-    requirement_level: recommended
     instrument: counter
     unit: "{request}"
     stability: stable
@@ -51,14 +48,12 @@ metrics:
 events:
   - name: shapes.started
     brief: An event carries associations too.
-    requirement_level: recommended
     stability: stable
     entity_associations:
       - service
 spans:
   - type: shapes.request
     brief: A span carries associations too.
-    requirement_level: recommended
     stability: stable
     kind: client
     name:

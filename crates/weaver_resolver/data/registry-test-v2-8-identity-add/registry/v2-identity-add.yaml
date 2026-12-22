@@ -11,7 +11,6 @@ attributes:
 
 entities:
   - type: base.entity
-    requirement_level: recommended
     identity:
       - ref: test.attr
     brief: Base entity
@@ -19,7 +18,7 @@ entities:
 
 entity_refinements:
   # Valid: adds a brand new descriptive attribute.
-  - id: refined.entity
+  - id: entity.refined.entity
     ref: base.entity
     brief: Refined entity
     description:
@@ -27,7 +26,7 @@ entity_refinements:
         brief: Added descriptive attribute
   # Invalid: introduces a new identity attribute that base.entity does not
   # declare — refinements may only refine existing identity attributes.
-  - id: adding.entity
+  - id: entity.adding.entity
     ref: base.entity
     brief: Adding entity
     identity:

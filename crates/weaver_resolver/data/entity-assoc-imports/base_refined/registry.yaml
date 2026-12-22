@@ -12,7 +12,6 @@ attributes:
     examples: ["22621"]
 entities:
   - type: host
-    requirement_level: recommended
     stability: stable
     brief: A host, defined in base.
     identity:

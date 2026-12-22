@@ -14,7 +14,7 @@ registry:
   metrics:
   - name: middle.metric
     instrument: counter
-    unit: '1'
+    unit: 1
     attributes:
     - base: 0
       requirement_level: recommended

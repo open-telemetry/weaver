@@ -339,7 +339,6 @@ mod tests {
         let mut resolver = WeaverResolver::new(WeaverResolverConfig::default());
         let resolved = resolver
             .load_and_resolve_schema(registry_repo, DefaultSchemaVisitor)
-            .ignore(is_unstable_format_warning)
             .into_result_failing_non_fatal()
             .expect("A refinement must preserve identity inherited from a v1 attribute definition")
             .into_v1()
@@ -383,7 +382,6 @@ mod tests {
         let mut resolver = WeaverResolver::new(WeaverResolverConfig::default());
         let resolved = resolver
             .load_and_resolve_schema(registry_repo, DefaultSchemaVisitor)
-            .ignore(is_unstable_format_warning)
             .into_result_failing_non_fatal()
             .expect("A refinement must preserve identity from a dependency attribute")
             .into_v1()
@@ -418,13 +416,12 @@ mod tests {
         let mut resolver = WeaverResolver::new(WeaverResolverConfig::default());
         let error = resolver
             .load_and_resolve_schema(registry_repo, DefaultSchemaVisitor)
-            .ignore(is_unstable_format_warning)
             .into_result_failing_non_fatal()
             .expect_err("Promoting a descriptive attribute to identity must fail");
         let message = format!("{error:?}");
         assert!(
             message.contains("EntityRefinementChangedIdentity")
-                && message.contains("attribute_id: \"dep.id\""),
+                && message.contains("attribute_key: \"dep.id\""),
             "got: {message}"
         );
         Ok(())
@@ -443,7 +440,6 @@ mod tests {
         let mut resolver = WeaverResolver::new(WeaverResolverConfig::default());
         let error = resolver
             .load_and_resolve_schema(registry_repo, DefaultSchemaVisitor)
-            .ignore(is_unstable_format_warning)
             .into_result_failing_non_fatal()
             .expect_err("Removing an inherited identity attribute must fail");
         let message = format!("{error:?}");
@@ -481,12 +477,9 @@ mod tests {
                 ),
                 Err(e) => {
                     let msg = e.to_string();
-                    let group = match target {
-                        ResolutionTarget::V1 => "'metric.user.metric'",
-                        ResolutionTarget::V2 => "'user.metric'",
-                    };
                     assert!(
-                        msg.contains(group) && msg.contains("base.attr"),
+                        (msg.contains("'user.metric'") || msg.contains("'metric.user.metric'"))
+                            && msg.contains("base.attr"),
                         "Expected an unresolved attribute reference on target {target:?}, got: {msg}"
                     );
                 }
@@ -518,12 +511,9 @@ mod tests {
                 Ok(_) => panic!("expected `base.attr` to be unresolvable in `refiner.user.metric` on target {target:?}"),
                 Err(e) => {
                     let msg = e.to_string();
-                    let group = match target {
-                        ResolutionTarget::V1 => "'metric.refiner.user.metric'",
-                        ResolutionTarget::V2 => "'refiner.user.metric'",
-                    };
                     assert!(
-                        msg.contains(group) && msg.contains("base.attr"),
+                        (msg.contains("'refiner.user.metric'") || msg.contains("'metric.refiner.user.metric'"))
+                            && msg.contains("base.attr"),
                         "Expected an unresolved attribute reference on target {target:?}, got: {msg}"
                     );
                 }
@@ -551,14 +541,9 @@ mod tests {
                 }
                 WResult::FatalErr(e) => {
                     let msg = e.to_string();
-                    let refinement = match target {
-                        ResolutionTarget::V1 => "entity.demoted.host",
-                        ResolutionTarget::V2 => "demoted.host",
-                    };
                     assert!(
-                        msg.contains(&format!(
-                            "Entity refinement `{refinement}` changes the identity of"
-                        )) && msg.contains("referencing `host.id` under `Descriptive`"),
+                        msg.contains("Entity refinement `demoted.host` changes the identity of")
+                            && msg.contains("referencing `host.id` under `Descriptive`"),
                         "Expected identity demotion error on target {target:?}, got: {msg}"
                     );
                 }
@@ -628,8 +613,7 @@ mod tests {
                                 e,
                                 Error::V1DependencyUsesV1Path { .. }
                                     | Error::FailToResolveDefinition(
-                                        weaver_semconv::Error::UnstableFileFormat { .. }
-                                            | weaver_semconv::Error::MissingManifestFileFormat { .. },
+                                        weaver_semconv::Error::MissingManifestFileFormat { .. },
                                     )
                             )
                         })
@@ -755,6 +739,7 @@ mod tests {
                 matches!(
                     e,
                     Error::ExcludedFromDependencyResolution { id, used_in, .. }
+                        | Error::ReferencesExcludedDefinition { r#ref: id, signal_name: used_in, .. }
                         if id == expected_id && used_in == expected_used_in
                 )
             });
@@ -796,7 +781,6 @@ metrics:
     instrument: counter
     unit: "{request}"
     stability: stable
-    requirement_level: recommended
     attributes:
       - ref: parent.excluded
         requirement_level: required
@@ -824,11 +808,12 @@ metrics:
                     assert!(
                         errors.iter().any(|e| matches!(
                             e,
-                            Error::UnresolvedAttributeRef {
-                                group_id,
-                                attribute_ref,
+                            Error::UnresolvedSignalAttributeRef {
+                                signal_type,
+                                signal_name,
+                                attribute_key: attribute_ref,
                                 ..
-                            } if group_id == "consumer.requests" && attribute_ref == "parent.excluded"
+                            } if signal_type == "metric" && signal_name == "consumer.requests" && attribute_ref == "parent.excluded"
                         )),
                         "expected UnresolvedAttributeRef for parent.excluded, got {errors:#?}"
                     );
@@ -884,10 +869,11 @@ metric_refinements:
                         errors.iter().any(|e| matches!(
                             e,
                             Error::UnresolvedRefinementParent {
-                                refinement_id,
+                                signal_type,
+                                signal_name,
                                 r#ref,
                                 ..
-                            } if refinement_id == "consumer.requests" && r#ref == "parent.excluded.metric"
+                            } if signal_type == "metric" && signal_name == "consumer.requests" && r#ref == "parent.excluded.metric"
                         )),
                         "expected UnresolvedRefinementParent for parent.excluded.metric, got {errors:#?}"
                     );
@@ -950,7 +936,6 @@ metrics:
     instrument: counter
     unit: "{request}"
     stability: stable
-    requirement_level: recommended
     annotations:
       dependency_resolution:
         exclude: true
@@ -980,11 +965,11 @@ metrics:
                     assert!(
                         errors.iter().any(|e| matches!(
                             e,
-                            Error::UnresolvedAttributeRef {
-                                group_id,
-                                attribute_ref,
+                            Error::UnresolvedSignalAttributeRef {
+                                signal_name,
+                                attribute_key: attribute_ref,
                                 ..
-                            } if group_id == "consumer.also.excluded" && attribute_ref == "parent.excluded"
+                            } if signal_name == "consumer.also.excluded" && attribute_ref == "parent.excluded"
                         )),
                         "expected UnresolvedAttributeRef for parent.excluded, got {errors:#?}"
                     );
@@ -1253,7 +1238,6 @@ groups:
 file_format: definition/2
 metrics:
   - name: moved.metric
-    requirement_level: recommended
     instrument: counter
     unit: "1"
     stability: stable
@@ -1320,11 +1304,11 @@ attributes:
                     ..Default::default()
                 },
             );
-            let (expected_id, expected_used_in) = match target {
-                ResolutionTarget::V1 => ("metric.parent.base", "metric.child.refined"),
-                ResolutionTarget::V2 => ("parent.base", "child.refined"),
+            let expected_id = match target {
+                ResolutionTarget::V1 => "metric.parent.base",
+                ResolutionTarget::V2 => "parent.base",
             };
-            assert_exclusion_errors(res, &[(expected_id, expected_used_in)]);
+            assert_exclusion_errors(res, &[(expected_id, "child.refined")]);
         }
     }
 
@@ -1367,7 +1351,6 @@ attributes:
 file_format: definition/2
 {collection}:
   - {definition}
-    requirement_level: recommended
     stability: development
     brief: Example signal.
 {parent_note}
@@ -1447,7 +1430,6 @@ attribute_groups:
         brief: override b
 spans:
   - type: base.span
-    requirement_level: recommended
     kind: client
     name:
       note: base span
@@ -1456,7 +1438,7 @@ spans:
     attributes:
       - ref_group: parent.group
 span_refinements:
-  - id: refined
+  - id: span.refined
     ref: base.span
     brief: Refined span
     attributes:
@@ -1506,7 +1488,6 @@ span_refinements:
 file_format: definition/2
 spans:
   - type: base.span
-    requirement_level: recommended
     kind: client
     name:
       note: base span
@@ -1556,7 +1537,6 @@ attribute_groups:
       - ref: test.attr
 spans:
   - type: leaky.span
-    requirement_level: recommended
     kind: internal
     name:
       note: leaky
@@ -2047,15 +2027,6 @@ groups:
         Ok(())
     }
 
-    /// True for the "`definition/2` is not yet stable" warning. Every file in
-    /// these fixtures gives this warning, and these tests ignore it.
-    fn is_unstable_format_warning(e: &Error) -> bool {
-        matches!(
-            e,
-            Error::FailToResolveDefinition(weaver_semconv::Error::UnstableFileFormat { .. })
-        )
-    }
-
     fn load_entity_assoc_fixture_with_engine(
         name: &str,
         target: ResolutionTarget,
@@ -2099,7 +2070,6 @@ groups:
         };
         let nfes = nfes
             .into_iter()
-            .filter(|e| !is_unstable_format_warning(e))
             .filter(|e| !matches!(e, Error::V1DependencyUsesV1Path { .. }))
             .collect();
         (v2, nfes)
@@ -2210,8 +2180,18 @@ groups:
                 resolve_entity_assoc_fixture_with_engine(fixture, ResolutionTarget::V1);
             let (native_schema, native_nfes) =
                 resolve_entity_assoc_fixture_with_engine(fixture, ResolutionTarget::V2);
-            let legacy_schema_val = serde_json::to_value(&legacy_schema).unwrap();
-            let native_schema_val = serde_json::to_value(&native_schema).unwrap();
+            let mut legacy_schema_val = serde_json::to_value(&legacy_schema).unwrap();
+            let mut native_schema_val = serde_json::to_value(&native_schema).unwrap();
+            // The legacy engine orders refinements by v1 group id, so compare them in id order.
+            for val in [&mut legacy_schema_val, &mut native_schema_val] {
+                if let Some(refinements) = val["refinements"].as_object_mut() {
+                    for list in refinements.values_mut() {
+                        if let Some(items) = list.as_array_mut() {
+                            items.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+                        }
+                    }
+                }
+            }
             assert_eq!(
                 legacy_schema_val, native_schema_val,
                 "Schema mismatch between Legacy and Native for `{fixture}`"
@@ -2637,8 +2617,8 @@ groups:
         assert!(
             matches!(
                 native_errors.as_slice(),
-                [Error::UnresolvedEntityAssociation { entity_type, .. }]
-                    if entity_type == "host"
+                [Error::UnresolvedSignalEntityAssociation { signal_type, entity_type, .. }]
+                    if signal_type == "metric" && entity_type == "host"
             ),
             "`base_excluded` hides `host` across dependency boundary under native: {native_errors:?}"
         );
@@ -2932,7 +2912,8 @@ groups:
             assert!(
                 matches!(
                     errors.as_slice(),
-                    [Error::ExcludedFromDependencyResolution { id, used_in, .. }]
+                    [Error::ExcludedFromDependencyResolution { id, used_in, .. }
+                        | Error::ReferencesExcludedDefinition { r#ref: id, signal_name: used_in, .. }]
                         if id == "host" && used_in == expected_used_in
                 ),
                 "a public metric must not export a reference to a private entity: {errors:?}"
@@ -3116,7 +3097,7 @@ groups:
         let result = AttributeCatalog::upgrade_attribute_with_source(orig_aws, &lookup_ctx);
         match result {
             Err(Error::AttributeNotFoundInUpgradedSchema {
-                attribute_name,
+                attribute_key: attribute_name,
                 original_url,
                 upgraded_url,
             }) => {
@@ -3334,7 +3315,6 @@ groups:
             is_v2: false,
             span_name: None,
             span_links: Vec::new(),
-            requirement_level: Default::default(),
         };
 
         let schema_base_v1_1 = Arc::new(WeaverResolvedSchema::V1(ResolvedTelemetrySchema {
@@ -3369,16 +3349,18 @@ groups:
         let missing =
             v1::upgrade::upgrade_entity_origin("missing_entity", &url_base_v1_0, &lookup_ctx);
         match missing {
-            Err(Error::EntityNotFoundInUpgradedSchema {
-                entity_name,
+            Err(Error::SignalNotFoundInUpgradedSchema {
+                signal_type,
+                signal_name,
                 original_url,
                 upgraded_url,
             }) => {
-                assert_eq!(entity_name, "missing_entity");
+                assert_eq!(signal_type, "entity");
+                assert_eq!(signal_name, "missing_entity");
                 assert_eq!(original_url, url_base_v1_0.to_string());
                 assert_eq!(upgraded_url, url_base_v1_1.to_string());
             }
-            other => panic!("Expected EntityNotFoundInUpgradedSchema, got {other:?}"),
+            other => panic!("Expected SignalNotFoundInUpgradedSchema, got {other:?}"),
         }
 
         Ok(())
@@ -3479,7 +3461,6 @@ groups:
             .expect("Failed to load the registry");
         WeaverResolver::new(WeaverResolverConfig::default().with_target(target))
             .load_and_resolve_schema(registry_repo, DefaultSchemaVisitor)
-            .ignore(is_unstable_format_warning)
     }
 
     fn is_converted_warning(nfes: &[Error]) -> bool {

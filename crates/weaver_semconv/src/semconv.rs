@@ -118,7 +118,7 @@ enum FileFormat {
 
 impl FileFormat {
     /// Detects the file format of a semantic convention spec from its YAML representation
-    /// and produces warnings for deprecated or unstable formats.
+    /// and produces warnings for deprecated formats.
     /// Returns an error if the file format is invalid.
     fn detect(
         yaml_value: &Value,
@@ -148,10 +148,6 @@ impl FileFormat {
             file_format == Some("definition/1".to_owned()) || version == Some("1".to_owned());
 
         if is_v2 {
-            warnings.push(Error::UnstableFileFormat {
-                file_format: "definition/2".to_owned(),
-                provenance: provenance.to_owned(),
-            });
             Ok(FileFormat::V2)
         } else if is_v1 {
             Ok(FileFormat::V1)
@@ -449,6 +445,113 @@ mod tests {
     }
 
     #[test]
+    fn test_v1_group_requirement_level_is_ignored() {
+        let spec = r#"
+        groups:
+          - id: entity.test
+            type: entity
+            name: test
+            stability: development
+            requirement_level: opt_in
+            brief: Test entity
+            attributes:
+              - ref: test.id
+                role: identifying
+        "#;
+        let (_, warnings) = semconv_from_file(spec)
+            .into_result_with_non_fatal()
+            .unwrap();
+        assert!(warnings.iter().any(|w| matches!(
+            w,
+            Error::RemovedSignalRequirementLevelWarning { signal_type, signal_name, .. }
+                if signal_type == "entity" && signal_name == "entity.test"
+        )));
+    }
+
+    #[test]
+    fn test_v2_signal_requirement_level_is_ignored() {
+        let spec = r#"
+        file_format: definition/2
+        metrics:
+          - name: test.metric
+            instrument: counter
+            unit: 1
+            brief: Test metric
+            stability: development
+            requirement_level: opt_in
+        spans:
+          - type: test.span
+            kind: client
+            name:
+              note: Test
+            brief: Test span
+            stability: development
+            requirement_level: opt_in
+        events:
+          - name: test.event
+            brief: Test event
+            stability: development
+            requirement_level: opt_in
+        entities:
+          - type: test.entity
+            identity:
+              - ref: test.id
+            brief: Test entity
+            stability: development
+            requirement_level: opt_in
+        "#;
+        let (spec, warnings) = semconv_from_file(spec)
+            .into_result_with_non_fatal()
+            .unwrap();
+        let SemConvSpecWithProvenance {
+            spec: Versioned::V2(spec),
+            ..
+        } = spec
+        else {
+            panic!("Expected a v2 spec");
+        };
+        assert_eq!(spec.metrics().len(), 1);
+        assert_eq!(spec.metrics()[0].unit, "1");
+        assert_eq!(spec.spans().len(), 1);
+        assert_eq!(spec.events().len(), 1);
+        assert_eq!(spec.entities().len(), 1);
+        let mut ignored: Vec<_> = warnings
+            .iter()
+            .filter_map(|w| match w {
+                Error::RemovedSignalRequirementLevelWarning {
+                    signal_type,
+                    signal_name,
+                    ..
+                } => Some(format!("{signal_type}:{signal_name}")),
+                _ => None,
+            })
+            .collect();
+        ignored.sort_unstable();
+        assert_eq!(
+            ignored,
+            [
+                "entity:test.entity",
+                "event:test.event",
+                "metric:test.metric",
+                "span:test.span"
+            ]
+        );
+
+        let invalid = r#"
+        file_format: definition/2
+        metrics:
+          - name: test.metric
+            instrument: counter
+            unit: "1"
+            brief: Test metric
+            stability: development
+            requirement_level: opt_in
+            unknown_field: true
+        "#;
+        assert!(from_yaml_str(invalid, "test.yaml", &mut vec![]).is_err());
+    }
+
+    #[test]
     fn test_semconv_spec_from_file() {
         let path = PathBuf::from("data/database.yaml");
         let semconv_spec = SemConvSpecWithProvenance::from_file(SchemaUrl::new_unknown(), path)
@@ -599,6 +702,7 @@ mod tests {
             unit: "1"
             brief: Test metric
             stability: development
+            requirement_level: required
         "#;
         let temp_file = make_temp_file(valid_with_warnings);
         let (spec, nfes) = SemConvSpecWithProvenance::from_file_with_mapped_path(
@@ -612,11 +716,7 @@ mod tests {
         assert_eq!(spec.provenance.path, "data/sub/metrics.yaml");
         assert!(nfes.iter().any(|e| matches!(
             e,
-            Error::UnstableFileFormat { provenance, .. } if provenance == "data/sub/metrics.yaml"
-        )));
-        assert!(nfes.iter().any(|e| matches!(
-            e,
-            Error::MissingRequirementLevelWarning { path_or_url, .. }
+            Error::RemovedSignalRequirementLevelWarning { path_or_url, .. }
                 if path_or_url == "data/sub/metrics.yaml"
         )));
 
@@ -628,7 +728,6 @@ mod tests {
             unit: "1"
             brief: Test metric
             stability: development
-            requirement_level: recommended
             attributes:
               - ref: dup.attr
               - ref: dup.attr
@@ -680,7 +779,6 @@ mod tests {
           stability: "stable"
           brief: "description2"
           kind: "server"
-          requirement_level: recommended
           name:
            note: "{myspan}"
           attributes:

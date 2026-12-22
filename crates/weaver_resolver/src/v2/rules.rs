@@ -82,6 +82,7 @@ pub(crate) fn inherit_annotations(
 #[allow(clippy::too_many_arguments)]
 #[must_use]
 pub(crate) fn validate_attribute_unrefs(
+    signal_type: &str,
     refinement_id: &str,
     parent_ref: &str,
     unrefs: &[AttributeUnref],
@@ -93,6 +94,7 @@ pub(crate) fn validate_attribute_unrefs(
     provenance: Option<&Provenance>,
 ) -> Vec<Error> {
     refinement_rules::validate_attribute_unrefs(
+        signal_type,
         refinement_id,
         parent_ref,
         unrefs.iter().map(|u| u.unref.as_str()),
@@ -473,6 +475,7 @@ mod tests {
             unref: "inherited.opt".to_owned(),
         }];
         let errs = validate_attribute_unrefs(
+            "metric",
             "my.refinement",
             "my.base",
             &unrefs,
@@ -494,6 +497,7 @@ mod tests {
             },
         ];
         let errs = validate_attribute_unrefs(
+            "metric",
             "my.refinement",
             "my.base",
             &unrefs,
@@ -516,6 +520,7 @@ mod tests {
             unref: "local.ref".to_owned(),
         }];
         let errs = validate_attribute_unrefs(
+            "metric",
             "my.refinement",
             "my.base",
             &unrefs,
@@ -538,6 +543,7 @@ mod tests {
             unref: "inc.attr".to_owned(),
         }];
         let errs = validate_attribute_unrefs(
+            "metric",
             "my.refinement",
             "my.base",
             &unrefs,
@@ -560,6 +566,7 @@ mod tests {
             unref: "host.id".to_owned(),
         }];
         let errs = validate_attribute_unrefs(
+            "metric",
             "my.refinement",
             "my.base",
             &unrefs,
@@ -583,6 +590,7 @@ mod tests {
             unref: "inherited.req".to_owned(),
         }];
         let errs = validate_attribute_unrefs(
+            "metric",
             "my.refinement",
             "my.base",
             &unrefs,
@@ -605,6 +613,7 @@ mod tests {
             unref: "not.inherited".to_owned(),
         }];
         let errs = validate_attribute_unrefs(
+            "metric",
             "my.refinement",
             "my.base",
             &unrefs,
@@ -667,7 +676,9 @@ mod tests {
         assert_eq!(errs.len(), 1);
         match &errs[0] {
             Error::EntityRefinementChangedIdentity {
-                attribute_id, role, ..
+                attribute_key: attribute_id,
+                role,
+                ..
             } => {
                 assert_eq!(attribute_id, "new.id");
                 assert_eq!(*role, AttributeRole::Identifying);
@@ -687,7 +698,9 @@ mod tests {
         assert_eq!(errs.len(), 1);
         match &errs[0] {
             Error::EntityRefinementChangedIdentity {
-                attribute_id, role, ..
+                attribute_key: attribute_id,
+                role,
+                ..
             } => {
                 assert_eq!(attribute_id, "host.id");
                 assert_eq!(*role, AttributeRole::Descriptive);

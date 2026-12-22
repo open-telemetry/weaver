@@ -243,6 +243,7 @@ impl AccumulatedSamples {
                 });
 
                 Span {
+                    requirement_level: None,
                     r#type: SignalId::from(span.name.clone()),
                     kind: span.kind,
                     name: SpanName {
@@ -252,7 +253,6 @@ impl AccumulatedSamples {
                     attributes,
                     entity_associations: vec![],
                     links: vec![],
-                    requirement_level: None,
                     common: inferred_common_fields(),
                 }
             })
@@ -275,12 +275,12 @@ impl AccumulatedSamples {
                 });
 
                 Metric {
+                    requirement_level: None,
                     name: SignalId::from(metric.name.clone()),
                     instrument: metric.instrument,
                     unit: metric.unit.clone(),
                     attributes,
                     entity_associations: vec![],
-                    requirement_level: None,
                     common: inferred_common_fields(),
                 }
             })
@@ -314,13 +314,13 @@ impl AccumulatedSamples {
                 attribute_names.dedup();
 
                 Event {
+                    requirement_level: None,
                     name: SignalId::from(name),
                     attributes: attribute_names
                         .into_iter()
                         .map(|attribute_name| attribute_or_group_ref(&attribute_name))
                         .collect(),
                     entity_associations: vec![],
-                    requirement_level: None,
                     common: inferred_common_fields(),
                 }
             })
