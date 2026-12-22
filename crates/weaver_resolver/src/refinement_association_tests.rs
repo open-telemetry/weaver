@@ -839,3 +839,35 @@ metric_refinements:
         );
     }
 }
+
+#[test]
+fn test_v1_extends_fallback_does_not_redirect_across_signal_kinds() {
+    let yaml = r#"
+file_format: definition/2
+spans:
+  - type: base.span
+    brief: Base span.
+    stability: development
+    kind: internal
+    name:
+      note: Base span.
+events:
+  - name: base.event
+    brief: Base event.
+    stability: development
+event_refinements:
+  - id: mid
+    ref: base.event
+span_refinements:
+  - id: leaf
+    ref: mid
+"#;
+    let loaded = LoadedSemconvRegistry::create_from_string(yaml).expect("load");
+    let result = WeaverResolver::new(WeaverResolverConfig::default())
+        .resolve_loaded(loaded)
+        .into_result_failing_non_fatal();
+    assert!(
+        result.is_err(),
+        "a span refinement must not resolve against the event refinement `mid`"
+    );
+}
