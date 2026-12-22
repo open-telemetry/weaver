@@ -50,7 +50,7 @@ impl SignalKind {
         }
     }
 
-    /// Optional leading `<kind>.` prefix stripped when normalizing refinement IDs.
+    /// Leading `<kind>.` prefix carried by v1 group ids.
     #[must_use]
     pub const fn prefix(self) -> &'static str {
         match self {

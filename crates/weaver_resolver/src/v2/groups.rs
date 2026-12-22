@@ -110,10 +110,9 @@ impl ExpandKey {
 impl Display for ExpandKey {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Group(id) => write!(f, "{id}"),
-            Self::Span(id) => write!(f, "span.{id}"),
-            Self::Metric(id) => write!(f, "metric.{id}"),
-            Self::Event(id) => write!(f, "event.{id}"),
+            Self::Group(id) | Self::Span(id) | Self::Metric(id) | Self::Event(id) => {
+                write!(f, "{id}")
+            }
         }
     }
 }

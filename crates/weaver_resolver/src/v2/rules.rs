@@ -9,22 +9,14 @@ use weaver_semconv::v2::attribute::{
     AttributeRef, AttributeUnref, BasicRequirementLevelSpec, RequirementLevel,
 };
 use weaver_semconv::v2::deprecated::Deprecated;
-use weaver_semconv::v2::signal_id::SignalId;
 use weaver_semconv::v2::span::SpanName;
 use weaver_semconv::v2::stability::Stability;
 use weaver_semconv::v2::CommonFields;
 use weaver_semconv::YamlValue;
 
-use super::signals::SignalKind;
 use crate::error::{AttributeRole, Error};
 pub(crate) use crate::graph::merge::merge_annotations;
 use crate::graph::refinement_rules;
-
-/// Strips an optional leading `<kind>.` prefix from a refinement ID.
-#[must_use]
-pub(crate) fn normalize_refinement_id(kind: SignalKind, id: &str) -> SignalId {
-    kind.normalize_id(id)
-}
 
 /// Uses `refinement_brief` when non-empty; otherwise inherits `parent_brief`.
 #[must_use]
@@ -386,42 +378,6 @@ mod tests {
             Some(RequirementLevel::Basic(BasicRequirementLevelSpec::Required))
         );
         assert_eq!(merged.annotations.len(), 2);
-    }
-
-    #[test]
-    fn test_normalize_refinement_id() {
-        assert_eq!(
-            &*normalize_refinement_id(SignalKind::Metric, "metric.foo.bar"),
-            "foo.bar"
-        );
-        assert_eq!(
-            &*normalize_refinement_id(SignalKind::Span, "span.my_span"),
-            "my_span"
-        );
-        assert_eq!(
-            &*normalize_refinement_id(SignalKind::Event, "event.user.login"),
-            "user.login"
-        );
-        assert_eq!(
-            &*normalize_refinement_id(SignalKind::Entity, "entity.host.vm"),
-            "host.vm"
-        );
-
-        // Non-prefixed ids are preserved
-        assert_eq!(
-            &*normalize_refinement_id(SignalKind::Metric, "foo.bar"),
-            "foo.bar"
-        );
-        assert_eq!(
-            &*normalize_refinement_id(SignalKind::Entity, "host.vm"),
-            "host.vm"
-        );
-
-        // Different kind prefix is NOT stripped
-        assert_eq!(
-            &*normalize_refinement_id(SignalKind::Metric, "span.foo"),
-            "span.foo"
-        );
     }
 
     #[test]

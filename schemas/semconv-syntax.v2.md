@@ -319,7 +319,7 @@ Use `unref` to unreference an attribute inherited from a base signal:
 
 ```yaml
 span_refinements:
-  - id: span.db.hbase.client
+  - id: db.hbase.client
     ref: db.client
     attributes:
       - unref: db.query.text
@@ -531,8 +531,8 @@ fails — these are errors, not warnings, because a reference weaver cannot sett
 your consumers as a broken pointer.
 
 **What the name may be.** Either the `type` of an entity, or the `id` of an
-[entity refinement](#entity_refinements-definition) with its leading `entity.` removed. Given an entity
-`host` and a refinement `entity.host.windows`, both `host` and `host.windows` are references. Nothing
+[entity refinement](#entity_refinements-definition). Given an entity
+`host` and a refinement `host.windows`, both `host` and `host.windows` are references. Nothing
 else is: a metric, span, or attribute group that happens to share the name is not an entity and does not
 satisfy a reference. In a legacy (v1) registry, the entity type of a `type: resource` group is its
 `name` field, not its group id — a group `resource.host` with `name: host` is referenced as `host`.
