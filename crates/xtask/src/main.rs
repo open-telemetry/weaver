@@ -11,16 +11,13 @@
 #![allow(clippy::print_stderr)]
 
 mod downstream;
+mod git;
 mod history;
 mod schema_compat;
 mod validate;
 
 #[cfg(not(tarpaulin_include))]
 fn main() -> anyhow::Result<()> {
-    rustls::crypto::ring::default_provider()
-        .install_default()
-        .map_err(|_| anyhow::anyhow!("Failed to install the ring Rustls crypto provider"))?;
-
     let task = std::env::args().nth(1);
 
     match task {
@@ -48,7 +45,7 @@ Usage: Execute the command using `cargo xtask <task>`, e.g., `cargo xtask valida
 
 Tasks:
   - validate: Validate the entire structure of the weaver project.
-  - history: Run registry check on semconv models within back compatibility range.
+  - history: Run registry check (and `--v2` from v1.46.0) on semconv releases within back compatibility range.
              Optionally provide a start semver e.g. `history 1.29.0`.
   - schema-compat: Check JSON schema backwards and forwards compatibility against the latest release.
   - downstream-check: Run the weaver from this working tree against the CI checks of the downstream

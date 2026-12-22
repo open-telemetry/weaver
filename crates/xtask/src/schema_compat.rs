@@ -6,15 +6,12 @@
 //! A removed property path is a breaking change; an added path requires a minor version
 //! bump in both `PUBLICATION_MANIFEST_FILE_FORMAT` and `V2_RESOLVED_FILE_FORMAT`.
 
+use crate::git::{read_files_at_tag, remote_tags};
 use anyhow::{bail, Context};
 use assert_cmd::Command;
-use gix::clone::PrepareFetch;
-use gix::create::{self, Kind};
-use gix::{open, progress, Repository};
-use semver::Version;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
-use std::sync::atomic::AtomicBool;
+use std::path::Path;
 
 const WEAVER_REPO_URL: &str = "https://github.com/open-telemetry/weaver.git";
 const TEMP_REPO_DIR: &str = "schema-compat-temp-repo";
@@ -34,61 +31,6 @@ const CHECKS: &[(&str, &str, &str)] = &[
     //         "ResolvedRegistryV2",
     //     ),
 ];
-
-#[cfg(not(tarpaulin_include))]
-fn fetch_repo() -> anyhow::Result<Repository> {
-    let _ = fs::remove_dir_all(TEMP_REPO_DIR);
-    let _ = fs::create_dir(TEMP_REPO_DIR);
-    let mut fetch = PrepareFetch::new(
-        WEAVER_REPO_URL,
-        TEMP_REPO_DIR,
-        Kind::WithWorktree,
-        create::Options {
-            destination_must_be_empty: Some(true),
-            fs_capabilities: None,
-            object_hash: None,
-        },
-        open::Options::isolated(),
-    )?;
-    let (repo, _) = fetch.fetch_only(progress::Discard, &AtomicBool::new(false))?;
-    Ok(repo)
-}
-
-#[cfg(not(tarpaulin_include))]
-fn latest_release_tag(repo: &Repository) -> anyhow::Result<String> {
-    repo.references()?
-        .tags()?
-        .filter_map(|r| {
-            let r = r.ok()?;
-            let tag = r.name().shorten().to_string();
-            let ver = Version::parse(tag.trim_start_matches('v')).ok()?;
-            Some((ver, tag))
-        })
-        .max_by_key(|(ver, _)| ver.clone())
-        .map(|(_, tag)| tag)
-        .context("no release tags found in weaver repo")
-}
-
-#[cfg(not(tarpaulin_include))]
-fn read_file_at_tag(repo: &Repository, tag: &str, file_path: &str) -> anyhow::Result<String> {
-    let reference = repo
-        .find_reference(tag)
-        .with_context(|| format!("tag {tag} not found"))?;
-    let id = reference
-        .into_fully_peeled_id()
-        .context("failed to peel tag to commit")?;
-    let commit = id.object().context("failed to get object")?.into_commit();
-    let tree = commit.tree().context("failed to get tree")?;
-    let entry = tree
-        .lookup_entry_by_path(file_path)
-        .with_context(|| format!("failed to look up {file_path}"))?
-        .with_context(|| format!("{file_path} not found at tag {tag}"))?;
-    let blob = entry
-        .object()
-        .context("failed to get blob object")?
-        .into_blob();
-    String::from_utf8(blob.data.clone()).with_context(|| format!("{file_path} is not valid UTF-8"))
-}
 
 #[cfg(not(tarpaulin_include))]
 fn generate_current(json_schema_arg: &str) -> anyhow::Result<serde_json::Value> {
@@ -202,20 +144,28 @@ fn schema_version(schema: &serde_json::Value) -> Option<(u64, u64)> {
 
 #[cfg(not(tarpaulin_include))]
 pub fn run() -> anyhow::Result<()> {
-    println!("Fetching weaver repo tags...");
-    let repo = fetch_repo().context("failed to fetch weaver repo")?;
-    let tag = latest_release_tag(&repo).context("failed to determine latest release tag")?;
+    if CHECKS.is_empty() {
+        println!("No schemas to check.");
+        return Ok(());
+    }
+    let (_, tag) = remote_tags(WEAVER_REPO_URL)
+        .context("failed to list weaver tags")?
+        .pop()
+        .context("no release tags found in weaver repo")?;
     println!("Comparing schemas against {tag}");
+
+    let repo_paths: Vec<&str> = CHECKS.iter().map(|(_, path, _)| *path).collect();
+    let baselines = read_files_at_tag(WEAVER_REPO_URL, &tag, &repo_paths, Path::new(TEMP_REPO_DIR));
+    let _ = fs::remove_dir_all(TEMP_REPO_DIR);
+    let baselines = baselines.with_context(|| format!("failed to read schemas at {tag}"))?;
 
     // name → (baseline_format, current_format, removed, added)
     type FailureEntry = (String, String, Vec<String>, Vec<String>);
     let mut failures: BTreeMap<&str, FailureEntry> = BTreeMap::new();
 
-    for (cli_arg, repo_path, name) in CHECKS {
+    for ((cli_arg, repo_path, name), baseline_text) in CHECKS.iter().zip(baselines) {
         print!("  Checking {name} ... ");
 
-        let baseline_text = read_file_at_tag(&repo, &tag, repo_path)
-            .with_context(|| format!("failed to read {repo_path} at {tag}"))?;
         let baseline: serde_json::Value = serde_json::from_str(&baseline_text)
             .with_context(|| format!("{repo_path} at {tag} is not valid JSON"))?;
 
@@ -250,8 +200,6 @@ pub fn run() -> anyhow::Result<()> {
             failures.insert(name, (baseline_fmt, current_fmt, removed, added));
         }
     }
-
-    let _ = fs::remove_dir_all(TEMP_REPO_DIR);
 
     if failures.is_empty() {
         return Ok(());
