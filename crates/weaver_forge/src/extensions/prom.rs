@@ -97,19 +97,30 @@ pub(crate) fn get_name<'a>(
 }
 
 fn with_suffixes<'a>(name: &Cow<'a, str>, unit: &str, instrument: &str) -> Cow<'a, str> {
-    get_suffixes(unit, instrument)
-        .into_iter()
-        .fold(name.clone(), |acc, suffix| {
-            // Registry authors may already use Prometheus-style names
-            // (`http_requests_total`, `job_duration_seconds`). Appending a suffix
-            // the name already ends with would double it.
-            let suffix = format!("_{suffix}");
-            if acc.ends_with(&suffix) {
-                acc
-            } else {
-                format!("{acc}{suffix}").into()
-            }
-        })
+    let suffixes = get_suffixes(unit, instrument);
+
+    // The unit suffix goes before the type suffix (`<name><unit>_total`), and a
+    // suffix the name already ends with is never added twice. A name that
+    // already carries `_total` is final for counters: appending the unit would
+    // put it after `_total`, which is not where Prometheus looks for it.
+    let name_has_total = suffixes
+        .last()
+        .is_some_and(|s| *s == "total" && name.ends_with("_total"));
+    if name_has_total {
+        return name.clone();
+    }
+
+    suffixes.into_iter().fold(name.clone(), |acc, suffix| {
+        // Registry authors may already use Prometheus-style names
+        // (`http_requests_total`, `job_duration_seconds`). Appending a suffix
+        // the name already ends with would double it.
+        let suffix = format!("_{suffix}");
+        if acc.ends_with(&suffix) {
+            acc
+        } else {
+            format!("{acc}{suffix}").into()
+        }
+    })
 }
 
 pub(crate) fn get_suffixes(unit: &str, instrument: &str) -> Vec<Cow<'static, str>> {
@@ -550,6 +561,45 @@ mod tests {
                 "job_duration_seconds_sum",
             ]
         );
+    }
+
+    #[test]
+    fn test_counter_unit_and_total_suffix_order() {
+        // Prometheus: the unit suffix comes before the type-specific `_total`,
+        // and neither suffix is added twice.
+        // (name, unit, instrument, expected)
+        let cases = vec![
+            // unit missing, `_total` missing -> both added, unit first
+            ("network_bytes", "By", "counter", "network_bytes_total"),
+            // unit and `_total` already present -> unchanged
+            (
+                "network_bytes_total",
+                "By",
+                "counter",
+                "network_bytes_total",
+            ),
+            // unit present, `_total` missing -> only `_total` added
+            (
+                "network_bytes_bytes",
+                "By",
+                "counter",
+                "network_bytes_bytes_total",
+            ),
+            // no unit, `_total` present -> unchanged
+            ("http_requests_total", "", "counter", "http_requests_total"),
+        ];
+        for (name, unit, instrument, expected) in cases {
+            assert_eq!(
+                get_name(
+                    &Cow::Borrowed(name),
+                    unit,
+                    instrument,
+                    &TranslationStrategy::UnderscoreEscapingWithSuffixes
+                ),
+                expected,
+                "name={name}, unit={unit}, instrument={instrument}"
+            );
+        }
     }
 
     #[test]
