@@ -27,7 +27,7 @@
       ]
     },
     "registry_group": {
-      "description": "The signal definition matched to the sample or to the signal it belongs to, or `null` when there is none.",
+      "description": "The signal definition matched to the sample or to the signal it belongs to, or `null` when there is none. A refinement when a matcher names one.",
       "anyOf": [
         {
           "$ref": "#/$defs/MatchedSignalV2"
@@ -771,7 +771,7 @@
           }
         },
         "signal": {
-          "description": "The signal, by span type, metric name, event name or v1 group id.",
+          "description": "The signal, by span type, metric name, event name, v2 refinement id or\nv1 group id.",
           "type": [
             "string",
             "null"
