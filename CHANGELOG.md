@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- v2: accept newer minor versions of `definition/2`, `definition_manifest/2` and `manifest/2` (e.g. `definition/2.1`) instead of failing on `file_format`. Fixes [#2035](https://github.com/open-telemetry/weaver/issues/2035)
+
 - Live-check matcher `signal` takes a signal id, so it can name a v2 metric, event or span refinement: samples are then checked against the refinement's attributes and requirement levels instead of the base signal's. Fixes [#1921](https://github.com/open-telemetry/weaver/issues/1921) - ([#2025](https://github.com/open-telemetry/weaver/pull/2025) by @jerbly)
 - 💥 BREAKING CHANGE 💥 Live-check counts v2 metric, event and span refinements in `registry_coverage` by id, seen when a matcher names them, so coverage and `fail_below` for a registry with refinements are lower until matchers name them or `[live-check.coverage]` excludes them. ([#2025](https://github.com/open-telemetry/weaver/pull/2025) by @jerbly)
 - 💥 BREAKING CHANGE 💥 v2: native resolution uses refinement ids and `ref`s as written; a leading `metric.`, `span.`, `event.`, or `entity.` is no longer stripped. The legacy path, including v1 output, is unchanged. Related to [#2008](https://github.com/open-telemetry/weaver/issues/2008) - ([#2011](https://github.com/open-telemetry/weaver/pull/2011) by @lmolkova)

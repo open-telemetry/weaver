@@ -1417,6 +1417,29 @@ mod tests {
     }
 
     #[test]
+    fn test_load_resolved_repository_accepts_newer_minor() {
+        let schema = r#"{"file_format":"resolved/2.1","schema_url":"https://example.com/v2","attribute_catalog":[],
+            "registry":{"attributes":[],"attribute_groups":[],"spans":[],"metrics":[],"events":[],"entities":[]},
+            "refinements":{"spans":[],"metrics":[],"events":[],"entities":[]}}"#;
+        let temp_dir = tempfile::tempdir().unwrap();
+        let file_path = temp_dir.path().join("schema.json");
+        std::fs::write(&file_path, schema).unwrap();
+        let path = VirtualDirectoryPath::LocalFolder {
+            path: file_path.to_str().unwrap().to_owned(),
+        };
+        let result = load_resolved_repository(
+            &path,
+            &VirtualDirectoryLoader::new(),
+            vec![],
+            Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
+        );
+        assert!(
+            !matches!(result, WResult::FatalErr(_)),
+            "resolved/2.1 should load"
+        );
+    }
+
+    #[test]
     fn test_load_resolved_repository_oob_link_attribute_ref_is_fatal() {
         let span = r#"{"type":"s","kind":"internal","name":{"note":"s"},"brief":"s","stability":"stable",
             "links":[{"ref":"s","attributes":[{"base":999,"requirement_level":"required"}]}]"#;
