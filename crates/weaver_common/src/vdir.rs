@@ -1067,21 +1067,9 @@ enum CheckoutError {
     #[error("repository has no worktree")]
     NoWorktree,
     #[error(transparent)]
-    DecodeSha(#[from] gix::hash::decode::Error),
-    #[error(transparent)]
-    FindObject(#[from] gix::object::find::existing::Error),
-    #[error(transparent)]
-    PeelToTree(#[from] gix::object::peel::to_kind::Error),
-    #[error(transparent)]
-    IndexFromTree(#[from] gix::repository::index_from_tree::Error),
-    #[error(transparent)]
-    CheckoutOptions(#[from] gix::config::checkout_options::Error),
+    Git(#[from] gix::Error),
     #[error(transparent)]
     OpenObjectStore(#[from] io::Error),
-    #[error(transparent)]
-    Checkout(#[from] gix::worktree::state::checkout::Error),
-    #[error(transparent)]
-    WriteIndex(#[from] gix::index::file::write::Error),
 }
 impl VirtualDirectoryLoader {
     /// Clones a Git repository from the specified URL into a temporary directory.
