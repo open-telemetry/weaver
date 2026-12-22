@@ -2,6 +2,7 @@
 
 //! The new way we want to define events going forward.
 
+use crate::v2::Ignored;
 use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
@@ -13,7 +14,6 @@ use crate::{
         attribute::{AttributeOrGroupRef, RefinementAttributeOrGroupRef},
         entity_association::EntityAssociation,
         signal_id::SignalId,
-        signal_requirement_level::SignalRequirementLevel,
         stability::Stability,
         CommonFields,
     },
@@ -37,9 +37,10 @@ pub struct Event {
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub entity_associations: Vec<EntityAssociation>,
-    /// The requirement level of the event. Defaults to 'recommended' when omitted.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub requirement_level: Option<SignalRequirementLevel>,
+    /// Deprecated: ignored. Signal-level `requirement_level` is no longer supported.
+    #[serde(default, skip_serializing)]
+    #[schemars(with = "Option<String>", extend("deprecated" = true))]
+    pub requirement_level: Option<Ignored>,
     /// Common fields (like brief, note, annotations).
     #[serde(flatten)]
     pub common: CommonFields,

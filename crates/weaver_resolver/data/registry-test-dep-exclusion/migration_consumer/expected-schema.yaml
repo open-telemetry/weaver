@@ -17,14 +17,12 @@ registry:
     attributes:
     - base: 0
       requirement_level: required
-    requirement_level: recommended
     brief: Redefined span (same type as the deprecated parent item).
     stability: stable
   metrics:
   - name: greenfield.requests
     instrument: counter
     unit: "{request}"
-    requirement_level: recommended
     brief: Brand-new metric that doesn't reference any parent items.
     stability: stable
   - name: moved.metric
@@ -33,7 +31,6 @@ registry:
     attributes:
     - base: 0
       requirement_level: required
-    requirement_level: recommended
     brief: Redefined metric (same name as the deprecated parent item).
     stability: stable
   events: []
@@ -48,7 +45,6 @@ refinements:
     attributes:
     - base: 0
       requirement_level: required
-    requirement_level: recommended
     brief: Redefined span (same type as the deprecated parent item).
     stability: stable
   metrics:
@@ -56,7 +52,6 @@ refinements:
     name: greenfield.requests
     instrument: counter
     unit: "{request}"
-    requirement_level: recommended
     brief: Brand-new metric that doesn't reference any parent items.
     stability: stable
   - id: moved.metric
@@ -66,7 +61,6 @@ refinements:
     attributes:
     - base: 0
       requirement_level: required
-    requirement_level: recommended
     brief: Redefined metric (same name as the deprecated parent item).
     stability: stable
   events: []

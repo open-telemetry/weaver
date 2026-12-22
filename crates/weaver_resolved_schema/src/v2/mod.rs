@@ -342,23 +342,23 @@ mod tests {
     fn v2_detect_metric_removed() {
         let mut baseline = empty_v2_schema();
         baseline.registry.metrics.push(Metric {
+            requirement_level: None,
             name: "http".to_owned().into(),
             instrument: weaver_semconv::v2::metric::InstrumentSpec::UpDownCounter,
             unit: "s".to_owned(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: CommonFields::default(),
             provenance: Default::default(),
         });
         let mut latest = empty_v2_schema();
         latest.registry.metrics.push(Metric {
+            requirement_level: None,
             name: "http.renamed".to_owned().into(),
             instrument: weaver_semconv::v2::metric::InstrumentSpec::UpDownCounter,
             unit: "s".to_owned(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: CommonFields::default(),
             provenance: Default::default(),
         });
@@ -381,15 +381,16 @@ mod tests {
     fn v2_detect_entity_uncategorized_deprecation() {
         let mut baseline = empty_v2_schema();
         baseline.registry.entities.push(Entity {
+            requirement_level: None,
             common: CommonFields::default(),
             r#type: "test.entity".to_owned().into(),
             identity: vec![],
             description: vec![],
-            requirement_level: None,
             provenance: Default::default(),
         });
         let mut latest = empty_v2_schema();
         latest.registry.entities.push(Entity {
+            requirement_level: None,
             common: CommonFields {
                 deprecated: Some(Deprecated::Uncategorized {
                     note: "note".to_owned(),
@@ -399,7 +400,6 @@ mod tests {
             r#type: "test.entity".to_owned().into(),
             identity: vec![],
             description: vec![],
-            requirement_level: None,
             provenance: Default::default(),
         });
         let diff = latest.diff(&baseline);
@@ -419,19 +419,19 @@ mod tests {
     fn v2_detect_event_obsoleted() {
         let mut baseline = empty_v2_schema();
         baseline.registry.events.push(Event {
+            requirement_level: None,
             common: CommonFields::default(),
             name: "test.event".to_owned().into(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             provenance: Default::default(),
         });
         let mut latest = empty_v2_schema();
         latest.registry.events.push(Event {
+            requirement_level: None,
             name: "test.event".to_owned().into(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: CommonFields {
                 deprecated: Some(Deprecated::Obsoleted {
                     note: "note".to_owned(),
@@ -457,6 +457,7 @@ mod tests {
     fn v2_detect_span_and_attribute_group_diff() {
         let mut baseline = empty_v2_schema();
         baseline.registry.spans.push(span::Span {
+            requirement_level: None,
             links: vec![],
             r#type: "http.client".to_owned().into(),
             kind: weaver_semconv::v2::span::SpanKindSpec::Client,
@@ -466,7 +467,6 @@ mod tests {
             },
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: CommonFields::default(),
             provenance: Default::default(),
         });
@@ -482,6 +482,7 @@ mod tests {
 
         let mut latest = empty_v2_schema();
         latest.registry.spans.push(span::Span {
+            requirement_level: None,
             links: vec![],
             r#type: "http.client".to_owned().into(),
             kind: weaver_semconv::v2::span::SpanKindSpec::Client,
@@ -491,7 +492,6 @@ mod tests {
             },
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: CommonFields {
                 deprecated: Some(Deprecated::Renamed {
                     renamed_to: "http.client.v2".to_owned(),
@@ -538,10 +538,10 @@ mod tests {
             note: "same note".to_owned(),
         });
         baseline.registry.events.push(Event {
+            requirement_level: None,
             name: "same.event".to_owned().into(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: CommonFields {
                 deprecated: dep.clone(),
                 ..Default::default()
@@ -550,10 +550,10 @@ mod tests {
         });
         let mut latest = empty_v2_schema();
         latest.registry.events.push(Event {
+            requirement_level: None,
             name: "same.event".to_owned().into(),
             attributes: vec![],
             entity_associations: vec![],
-            requirement_level: None,
             common: CommonFields {
                 deprecated: dep,
                 ..Default::default()
@@ -690,6 +690,7 @@ mod tests {
                 ],
                 spans: vec![
                     span::Span {
+                        requirement_level: None,
                         links: vec![],
                         r#type: "http.server.request".to_owned().into(),
                         kind: SpanKindSpec::Server,
@@ -705,7 +706,6 @@ mod tests {
                             sampling_relevant: Some(false),
                         }],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "Server request span".to_owned(),
                             note: None,
@@ -716,6 +716,7 @@ mod tests {
                         provenance: Default::default(),
                     },
                     span::Span {
+                        requirement_level: None,
                         links: vec![],
                         r#type: "internal.processing".to_owned().into(),
                         kind: SpanKindSpec::Internal,
@@ -725,7 +726,6 @@ mod tests {
                         },
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "Internal background compute".to_owned(),
                             note: Some("Worker processing".to_owned()),
@@ -740,12 +740,12 @@ mod tests {
                 ],
                 metrics: vec![
                     Metric {
+                        requirement_level: None,
                         name: "http.server.duration".to_owned().into(),
                         instrument: InstrumentSpec::Histogram,
                         unit: "ms".to_owned(),
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "Server request duration".to_owned(),
                             note: None,
@@ -756,12 +756,12 @@ mod tests {
                         provenance: Default::default(),
                     },
                     Metric {
+                        requirement_level: None,
                         name: "system.memory.usage".to_owned().into(),
                         instrument: InstrumentSpec::Gauge,
                         unit: "By".to_owned(),
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "Memory usage".to_owned(),
                             note: Some("RAM usage in bytes".to_owned()),
@@ -772,12 +772,12 @@ mod tests {
                         provenance: Default::default(),
                     },
                     Metric {
+                        requirement_level: None,
                         name: "rpc.client.requests".to_owned().into(),
                         instrument: InstrumentSpec::Counter,
                         unit: "{requests}".to_owned(),
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "RPC requests".to_owned(),
                             note: None,
@@ -792,10 +792,10 @@ mod tests {
                 ],
                 events: vec![
                     Event {
+                        requirement_level: None,
                         name: "process.crash".to_owned().into(),
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "Process crashed".to_owned(),
                             note: Some("Crash stacktrace included".to_owned()),
@@ -806,10 +806,10 @@ mod tests {
                         provenance: Default::default(),
                     },
                     Event {
+                        requirement_level: None,
                         name: "user.auth_fail".to_owned().into(),
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "User auth failed".to_owned(),
                             note: None,
@@ -824,10 +824,10 @@ mod tests {
                 ],
                 entities: vec![
                     Entity {
+                        requirement_level: None,
                         r#type: "k8s.pod".to_owned().into(),
                         identity: vec![AttributeRef(3), AttributeRef(2)],
                         description: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "Kubernetes pod".to_owned(),
                             note: None,
@@ -838,10 +838,10 @@ mod tests {
                         provenance: Default::default(),
                     },
                     Entity {
+                        requirement_level: None,
                         r#type: "host".to_owned().into(),
                         identity: vec![AttributeRef(2)],
                         description: vec![],
-                        requirement_level: None,
                         common: CommonFields {
                             brief: "Host machine".to_owned(),
                             note: Some("Physical or VM host".to_owned()),
@@ -871,6 +871,7 @@ mod tests {
                 spans: vec![span::SpanRefinement {
                     id: "http.server.request".to_owned().into(),
                     span: span::Span {
+                        requirement_level: None,
                         links: vec![],
                         r#type: "http.server.request".to_owned().into(),
                         kind: SpanKindSpec::Server,
@@ -880,7 +881,6 @@ mod tests {
                         },
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },

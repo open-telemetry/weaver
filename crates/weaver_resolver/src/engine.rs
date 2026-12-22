@@ -1181,17 +1181,7 @@ mod tests {
                 );
             }
             WResult::OkWithNFEs(resolved, nfes) => {
-                for nfe in &nfes {
-                    assert!(
-                        matches!(
-                            nfe,
-                            Error::FailToResolveDefinition(
-                                weaver_semconv::Error::UnstableFileFormat { .. }
-                            )
-                        ),
-                        "Unexpected NFE: {nfe:?}"
-                    );
-                }
+                assert!(nfes.is_empty(), "Unexpected NFEs: {nfes:?}");
                 assert_eq!(
                     resolved.schema_url_str(),
                     "https://group-import-consumer.example.com/schemas/1.0.0"
@@ -1235,17 +1225,7 @@ mod tests {
                     &*v2.registry.metrics[0].name,
                     "http.server.request.duration"
                 );
-                for nfe in &nfes {
-                    assert!(
-                        matches!(
-                            nfe,
-                            Error::FailToResolveDefinition(
-                                weaver_semconv::Error::UnstableFileFormat { .. }
-                            )
-                        ),
-                        "Unexpected NFE: {nfe:?}"
-                    );
-                }
+                assert!(nfes.is_empty(), "Unexpected NFEs: {nfes:?}");
             }
             WResult::FatalErr(e) => panic!("Native resolution failed: {e}"),
         }

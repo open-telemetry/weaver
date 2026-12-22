@@ -519,8 +519,9 @@ impl ForgeResolvedRegistry {
                         requirement_level: ar.requirement_level.clone(),
                     });
                     if attr.is_none() {
-                        errors.push(Error::AttributeNotFound {
-                            group_id: format!("metric.{}", metric.name),
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "metric".to_owned(),
+                            signal_name: metric.name.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -533,7 +534,6 @@ impl ForgeResolvedRegistry {
                 unit: metric.unit,
                 attributes,
                 entity_associations: resolve_associations(&metric.entity_associations),
-                requirement_level: metric.requirement_level,
                 common: metric.common,
                 provenance: resolve_provenance(&metric.provenance),
             });
@@ -558,8 +558,9 @@ impl ForgeResolvedRegistry {
                         requirement_level: ar.requirement_level.clone(),
                     });
                     if attr.is_none() {
-                        errors.push(Error::AttributeNotFound {
-                            group_id: format!("metric.{}", metric.metric.name),
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "metric".to_owned(),
+                            signal_name: metric.id.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -574,7 +575,6 @@ impl ForgeResolvedRegistry {
                     unit: metric.metric.unit,
                     attributes,
                     entity_associations: resolve_associations(&metric.metric.entity_associations),
-                    requirement_level: metric.metric.requirement_level,
                     common: metric.metric.common,
                     provenance: resolve_provenance(&metric.metric.provenance),
                 },
@@ -600,8 +600,9 @@ impl ForgeResolvedRegistry {
                         sampling_relevant: ar.sampling_relevant,
                     });
                     if attr.is_none() {
-                        errors.push(Error::AttributeNotFound {
-                            group_id: format!("span.{}", span.r#type),
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "span".to_owned(),
+                            signal_name: span.r#type.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -614,7 +615,6 @@ impl ForgeResolvedRegistry {
                 name: span.name,
                 attributes,
                 entity_associations: resolve_associations(&span.entity_associations),
-                requirement_level: span.requirement_level,
                 common: span.common,
                 provenance: resolve_provenance(&span.provenance),
             });
@@ -639,8 +639,9 @@ impl ForgeResolvedRegistry {
                         sampling_relevant: ar.sampling_relevant,
                     });
                     if attr.is_none() {
-                        errors.push(Error::AttributeNotFound {
-                            group_id: format!("span.{}", span.id),
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "span".to_owned(),
+                            signal_name: span.id.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -655,7 +656,6 @@ impl ForgeResolvedRegistry {
                     name: span.span.name,
                     attributes,
                     entity_associations: resolve_associations(&span.span.entity_associations),
-                    requirement_level: span.span.requirement_level,
                     common: span.span.common,
                     provenance: resolve_provenance(&span.span.provenance),
                 },
@@ -680,8 +680,9 @@ impl ForgeResolvedRegistry {
                         requirement_level: ar.requirement_level.clone(),
                     });
                     if attr.is_none() {
-                        errors.push(Error::AttributeNotFound {
-                            group_id: format!("event.{}", event.name),
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "event".to_owned(),
+                            signal_name: event.name.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -692,7 +693,6 @@ impl ForgeResolvedRegistry {
                 name: event.name,
                 attributes,
                 entity_associations: resolve_associations(&event.entity_associations),
-                requirement_level: event.requirement_level,
                 common: event.common,
                 provenance: resolve_provenance(&event.provenance),
             });
@@ -717,8 +717,9 @@ impl ForgeResolvedRegistry {
                         requirement_level: ar.requirement_level.clone(),
                     });
                     if attr.is_none() {
-                        errors.push(Error::AttributeNotFound {
-                            group_id: format!("event.{}", event.id),
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "event".to_owned(),
+                            signal_name: event.id.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -731,7 +732,6 @@ impl ForgeResolvedRegistry {
                     name: event.event.name,
                     attributes,
                     entity_associations: resolve_associations(&event.event.entity_associations),
-                    requirement_level: event.event.requirement_level,
                     common: event.event.common,
                     provenance: resolve_provenance(&event.event.provenance),
                 },
@@ -739,31 +739,34 @@ impl ForgeResolvedRegistry {
         }
         event_refinements.sort_by(|l, r| l.id.cmp(&r.id));
 
-        let convert_identity_attrs =
-            |attrs: &[AttributeRef], group_id: &str, errors: &mut Vec<Error>| -> Vec<Attribute> {
-                attrs
-                    .iter()
-                    .filter_map(|ar| {
-                        let attr = attribute_lookup(ar).map(|a| Attribute {
-                            key: a.key.clone(),
-                            r#type: a.r#type.clone(),
-                            examples: a.examples.clone(),
-                            common: a.common.clone(),
-                            provenance: resolve_provenance(&a.provenance),
+        let convert_identity_attrs = |attrs: &[AttributeRef],
+                                      signal_name: &str,
+                                      errors: &mut Vec<Error>|
+         -> Vec<Attribute> {
+            attrs
+                .iter()
+                .filter_map(|ar| {
+                    let attr = attribute_lookup(ar).map(|a| Attribute {
+                        key: a.key.clone(),
+                        r#type: a.r#type.clone(),
+                        examples: a.examples.clone(),
+                        common: a.common.clone(),
+                        provenance: resolve_provenance(&a.provenance),
+                    });
+                    if attr.is_none() {
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "entity".to_owned(),
+                            signal_name: signal_name.to_owned(),
+                            attr_ref: ar.0,
                         });
-                        if attr.is_none() {
-                            errors.push(Error::AttributeNotFound {
-                                group_id: group_id.to_owned(),
-                                attr_ref: ar.0,
-                            });
-                        }
-                        attr
-                    })
-                    .collect()
-            };
+                    }
+                    attr
+                })
+                .collect()
+        };
 
         let convert_entity_attrs = |attrs: &[EntityAttributeRef],
-                                    group_id: &str,
+                                    signal_name: &str,
                                     errors: &mut Vec<Error>|
          -> Vec<EntityAttribute> {
             attrs
@@ -780,8 +783,9 @@ impl ForgeResolvedRegistry {
                         requirement_level: ar.requirement_level.clone(),
                     });
                     if attr.is_none() {
-                        errors.push(Error::AttributeNotFound {
-                            group_id: group_id.to_owned(),
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "entity".to_owned(),
+                            signal_name: signal_name.to_owned(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -792,14 +796,13 @@ impl ForgeResolvedRegistry {
 
         let mut entities = Vec::new();
         for e in schema.registry.entities {
-            let group_id = format!("entity.{}", e.r#type);
-            let identity = convert_identity_attrs(&e.identity, &group_id, &mut errors);
-            let description = convert_entity_attrs(&e.description, &group_id, &mut errors);
+            let signal_name = e.r#type.to_string();
+            let identity = convert_identity_attrs(&e.identity, &signal_name, &mut errors);
+            let description = convert_entity_attrs(&e.description, &signal_name, &mut errors);
             entities.push(Entity {
                 r#type: e.r#type,
                 identity,
                 description,
-                requirement_level: e.requirement_level,
                 common: e.common,
                 provenance: resolve_provenance(&e.provenance),
             });
@@ -808,16 +811,16 @@ impl ForgeResolvedRegistry {
 
         let mut entity_refinements = Vec::new();
         for e in schema.refinements.entities {
-            let group_id = format!("entity.{}", e.id);
-            let identity = convert_identity_attrs(&e.entity.identity, &group_id, &mut errors);
-            let description = convert_entity_attrs(&e.entity.description, &group_id, &mut errors);
+            let signal_name = e.id.to_string();
+            let identity = convert_identity_attrs(&e.entity.identity, &signal_name, &mut errors);
+            let description =
+                convert_entity_attrs(&e.entity.description, &signal_name, &mut errors);
             entity_refinements.push(EntityRefinement {
                 id: e.id,
                 entity: Entity {
                     r#type: e.entity.r#type,
                     identity,
                     description,
-                    requirement_level: e.entity.requirement_level,
                     common: e.entity.common,
                     provenance: resolve_provenance(&e.entity.provenance),
                 },
@@ -842,8 +845,9 @@ impl ForgeResolvedRegistry {
                         requirement_level: ar.requirement_level.clone(),
                     });
                     if attr.is_none() {
-                        errors.push(Error::AttributeNotFound {
-                            group_id: format!("attribute_group.{}", ag.id),
+                        errors.push(Error::SignalAttributeNotFound {
+                            signal_type: "attribute_group".to_owned(),
+                            signal_name: ag.id.to_string(),
                             attr_ref: ar.base.0,
                         });
                     }
@@ -907,7 +911,6 @@ pub(crate) mod tests {
             },
             metric::InstrumentSpec,
             signal_id::SignalId,
-            signal_requirement_level::SignalRequirementLevel,
             span::{SpanKindSpec, SpanName},
             stability::Stability,
             CommonFields,
@@ -1035,6 +1038,7 @@ pub(crate) mod tests {
             registry: v2::registry::Registry {
                 attributes: vec![AttributeRef(0), AttributeRef(1)],
                 spans: vec![span::Span {
+                    requirement_level: None,
                     links: vec![],
                     r#type: SignalId::from("my-span".to_owned()),
                     kind: SpanKindSpec::Internal,
@@ -1052,7 +1056,6 @@ pub(crate) mod tests {
                     entity_associations: vec![entity::EntityAssociation::Ref(
                         entity::EntityRef::local("my-entity".to_owned().into()),
                     )],
-                    requirement_level: Some(SignalRequirementLevel::OptIn),
                     common: CommonFields::default(),
                     provenance: provenance::Provenance {
                         source: Some(provenance::DependencyRef(0)),
@@ -1060,6 +1063,7 @@ pub(crate) mod tests {
                     },
                 }],
                 metrics: vec![metric::Metric {
+                    requirement_level: None,
                     name: SignalId::from("my-metric".to_owned()),
                     instrument: InstrumentSpec::Counter,
                     unit: "1".to_owned(),
@@ -1072,11 +1076,11 @@ pub(crate) mod tests {
                     entity_associations: vec![entity::EntityAssociation::Ref(
                         entity::EntityRef::local("my-entity".to_owned().into()),
                     )],
-                    requirement_level: Some(SignalRequirementLevel::OptIn),
                     common: CommonFields::default(),
                     provenance: Default::default(),
                 }],
                 events: vec![event::Event {
+                    requirement_level: None,
                     name: SignalId::from("my-event".to_owned()),
                     attributes: vec![event::EventAttributeRef {
                         base: AttributeRef(0),
@@ -1087,11 +1091,11 @@ pub(crate) mod tests {
                     entity_associations: vec![entity::EntityAssociation::Ref(
                         entity::EntityRef::local("my-entity".to_owned().into()),
                     )],
-                    requirement_level: Some(SignalRequirementLevel::Recommended),
                     common: CommonFields::default(),
                     provenance: Default::default(),
                 }],
                 entities: vec![entity::Entity {
+                    requirement_level: None,
                     r#type: SignalId::from("my-entity".to_owned()),
                     identity: vec![AttributeRef(0)],
                     description: vec![EntityAttributeRef {
@@ -1100,7 +1104,6 @@ pub(crate) mod tests {
                             BasicRequirementLevelSpec::Recommended,
                         ),
                     }],
-                    requirement_level: Some(SignalRequirementLevel::Recommended),
                     common: CommonFields::default(),
                     provenance: Default::default(),
                 }],
@@ -1120,6 +1123,7 @@ pub(crate) mod tests {
                 spans: vec![span::SpanRefinement {
                     id: SignalId::from("my-refined-span".to_owned()),
                     span: span::Span {
+                        requirement_level: None,
                         r#type: SignalId::from("my-span".to_owned()),
                         kind: SpanKindSpec::Client,
                         name: SpanName {
@@ -1135,7 +1139,6 @@ pub(crate) mod tests {
                         }],
                         entity_associations: vec![],
                         links: vec![],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },
@@ -1143,6 +1146,7 @@ pub(crate) mod tests {
                 metrics: vec![metric::MetricRefinement {
                     id: SignalId::from("my-refined-metric".to_owned()),
                     metric: metric::Metric {
+                        requirement_level: None,
                         name: SignalId::from("my-metric".to_owned()),
                         instrument: InstrumentSpec::Histogram,
                         unit: "ms".to_owned(),
@@ -1153,7 +1157,6 @@ pub(crate) mod tests {
                             ),
                         }],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },
@@ -1161,6 +1164,7 @@ pub(crate) mod tests {
                 events: vec![event::EventRefinement {
                     id: SignalId::from("my-refined-event".to_owned()),
                     event: event::Event {
+                        requirement_level: None,
                         name: SignalId::from("my-event".to_owned()),
                         attributes: vec![event::EventAttributeRef {
                             base: AttributeRef(0),
@@ -1169,7 +1173,6 @@ pub(crate) mod tests {
                             ),
                         }],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },
@@ -1177,6 +1180,7 @@ pub(crate) mod tests {
                 entities: vec![entity::EntityRefinement {
                     id: SignalId::from("my-refined-entity".to_owned()),
                     entity: entity::Entity {
+                        requirement_level: None,
                         r#type: SignalId::from("my-entity".to_owned()),
                         identity: vec![AttributeRef(0)],
                         description: vec![EntityAttributeRef {
@@ -1185,7 +1189,6 @@ pub(crate) mod tests {
                                 BasicRequirementLevelSpec::Recommended,
                             ),
                         }],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },
@@ -1305,10 +1308,6 @@ pub(crate) mod tests {
         assert_eq!(entity.identity[0].key, "test.attr");
         assert_eq!(entity.description.len(), 1);
         assert_eq!(entity.description[0].base.key, "test.desc.attr");
-        assert_eq!(
-            entity.requirement_level,
-            Some(SignalRequirementLevel::Recommended)
-        );
 
         assert_eq!(forge_refinements_len(&forge_registry), (1, 1, 1, 1));
 
@@ -1410,6 +1409,7 @@ pub(crate) mod tests {
                 attributes: vec![AttributeRef(0), AttributeRef(1), AttributeRef(2)],
                 spans: vec![
                     span::Span {
+                        requirement_level: None,
                         links: vec![],
                         r#type: SignalId::from("z-span".to_owned()),
                         kind: SpanKindSpec::Internal,
@@ -1419,11 +1419,11 @@ pub(crate) mod tests {
                         },
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },
                     span::Span {
+                        requirement_level: None,
                         links: vec![],
                         r#type: SignalId::from("a-span".to_owned()),
                         kind: SpanKindSpec::Internal,
@@ -1433,65 +1433,64 @@ pub(crate) mod tests {
                         },
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },
                 ],
                 metrics: vec![
                     metric::Metric {
+                        requirement_level: None,
                         name: SignalId::from("z-metric".to_owned()),
                         instrument: InstrumentSpec::Counter,
                         unit: "1".to_owned(),
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },
                     metric::Metric {
+                        requirement_level: None,
                         name: SignalId::from("a-metric".to_owned()),
                         instrument: InstrumentSpec::Counter,
                         unit: "1".to_owned(),
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },
                 ],
                 events: vec![
                     event::Event {
+                        requirement_level: None,
                         name: SignalId::from("z-event".to_owned()),
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },
                     event::Event {
+                        requirement_level: None,
                         name: SignalId::from("a-event".to_owned()),
                         attributes: vec![],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },
                 ],
                 entities: vec![
                     entity::Entity {
+                        requirement_level: None,
                         r#type: SignalId::from("z-entity".to_owned()),
                         identity: vec![],
                         description: vec![],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },
                     entity::Entity {
+                        requirement_level: None,
                         r#type: SignalId::from("a-entity".to_owned()),
                         identity: vec![],
                         description: vec![],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },
@@ -1503,6 +1502,7 @@ pub(crate) mod tests {
                     span::SpanRefinement {
                         id: SignalId::from("z-span-ref".to_owned()),
                         span: span::Span {
+                            requirement_level: None,
                             links: vec![],
                             r#type: SignalId::from("z-span".to_owned()),
                             kind: SpanKindSpec::Internal,
@@ -1512,7 +1512,6 @@ pub(crate) mod tests {
                             },
                             attributes: vec![],
                             entity_associations: vec![],
-                            requirement_level: None,
                             common: CommonFields::default(),
                             provenance: Default::default(),
                         },
@@ -1520,6 +1519,7 @@ pub(crate) mod tests {
                     span::SpanRefinement {
                         id: SignalId::from("a-span-ref".to_owned()),
                         span: span::Span {
+                            requirement_level: None,
                             links: vec![],
                             r#type: SignalId::from("a-span".to_owned()),
                             kind: SpanKindSpec::Internal,
@@ -1529,7 +1529,6 @@ pub(crate) mod tests {
                             },
                             attributes: vec![],
                             entity_associations: vec![],
-                            requirement_level: None,
                             common: CommonFields::default(),
                             provenance: Default::default(),
                         },
@@ -1539,12 +1538,12 @@ pub(crate) mod tests {
                     metric::MetricRefinement {
                         id: SignalId::from("z-metric-ref".to_owned()),
                         metric: metric::Metric {
+                            requirement_level: None,
                             name: SignalId::from("z-metric".to_owned()),
                             instrument: InstrumentSpec::Counter,
                             unit: "1".to_owned(),
                             attributes: vec![],
                             entity_associations: vec![],
-                            requirement_level: None,
                             common: CommonFields::default(),
                             provenance: Default::default(),
                         },
@@ -1552,12 +1551,12 @@ pub(crate) mod tests {
                     metric::MetricRefinement {
                         id: SignalId::from("a-metric-ref".to_owned()),
                         metric: metric::Metric {
+                            requirement_level: None,
                             name: SignalId::from("a-metric".to_owned()),
                             instrument: InstrumentSpec::Counter,
                             unit: "1".to_owned(),
                             attributes: vec![],
                             entity_associations: vec![],
-                            requirement_level: None,
                             common: CommonFields::default(),
                             provenance: Default::default(),
                         },
@@ -1567,10 +1566,10 @@ pub(crate) mod tests {
                     event::EventRefinement {
                         id: SignalId::from("z-event-ref".to_owned()),
                         event: event::Event {
+                            requirement_level: None,
                             name: SignalId::from("z-event".to_owned()),
                             attributes: vec![],
                             entity_associations: vec![],
-                            requirement_level: None,
                             common: CommonFields::default(),
                             provenance: Default::default(),
                         },
@@ -1578,10 +1577,10 @@ pub(crate) mod tests {
                     event::EventRefinement {
                         id: SignalId::from("a-event-ref".to_owned()),
                         event: event::Event {
+                            requirement_level: None,
                             name: SignalId::from("a-event".to_owned()),
                             attributes: vec![],
                             entity_associations: vec![],
-                            requirement_level: None,
                             common: CommonFields::default(),
                             provenance: Default::default(),
                         },
@@ -1591,10 +1590,10 @@ pub(crate) mod tests {
                     entity::EntityRefinement {
                         id: SignalId::from("z-entity-ref".to_owned()),
                         entity: entity::Entity {
+                            requirement_level: None,
                             r#type: SignalId::from("z-entity".to_owned()),
                             identity: vec![],
                             description: vec![],
-                            requirement_level: None,
                             common: CommonFields::default(),
                             provenance: Default::default(),
                         },
@@ -1602,10 +1601,10 @@ pub(crate) mod tests {
                     entity::EntityRefinement {
                         id: SignalId::from("a-entity-ref".to_owned()),
                         entity: entity::Entity {
+                            requirement_level: None,
                             r#type: SignalId::from("a-entity".to_owned()),
                             identity: vec![],
                             description: vec![],
-                            requirement_level: None,
                             common: CommonFields::default(),
                             provenance: Default::default(),
                         },
@@ -1814,6 +1813,7 @@ pub(crate) mod tests {
             registry: v2::registry::Registry {
                 attributes: vec![],
                 spans: vec![span::Span {
+                    requirement_level: None,
                     links: vec![],
                     r#type: SignalId::from("my-span".to_owned()),
                     kind: SpanKindSpec::Internal,
@@ -1829,11 +1829,11 @@ pub(crate) mod tests {
                         sampling_relevant: None,
                     }],
                     entity_associations: vec![],
-                    requirement_level: None,
                     common: CommonFields::default(),
                     provenance: Default::default(),
                 }],
                 metrics: vec![metric::Metric {
+                    requirement_level: None,
                     name: SignalId::from("my-metric".to_owned()),
                     instrument: InstrumentSpec::Counter,
                     unit: "1".to_owned(),
@@ -1844,11 +1844,11 @@ pub(crate) mod tests {
                         ),
                     }],
                     entity_associations: vec![],
-                    requirement_level: None,
                     common: CommonFields::default(),
                     provenance: Default::default(),
                 }],
                 events: vec![event::Event {
+                    requirement_level: None,
                     name: SignalId::from("my-event".to_owned()),
                     attributes: vec![event::EventAttributeRef {
                         base: AttributeRef(12),
@@ -1857,11 +1857,11 @@ pub(crate) mod tests {
                         ),
                     }],
                     entity_associations: vec![],
-                    requirement_level: None,
                     common: CommonFields::default(),
                     provenance: Default::default(),
                 }],
                 entities: vec![entity::Entity {
+                    requirement_level: None,
                     r#type: SignalId::from("my-entity".to_owned()),
                     identity: vec![AttributeRef(13)],
                     description: vec![EntityAttributeRef {
@@ -1870,7 +1870,6 @@ pub(crate) mod tests {
                             BasicRequirementLevelSpec::Recommended,
                         ),
                     }],
-                    requirement_level: None,
                     common: CommonFields::default(),
                     provenance: Default::default(),
                 }],
@@ -1890,6 +1889,7 @@ pub(crate) mod tests {
                 spans: vec![span::SpanRefinement {
                     id: SignalId::from("refined-span".to_owned()),
                     span: span::Span {
+                        requirement_level: None,
                         links: vec![],
                         r#type: SignalId::from("my-span".to_owned()),
                         kind: SpanKindSpec::Internal,
@@ -1905,7 +1905,6 @@ pub(crate) mod tests {
                             sampling_relevant: None,
                         }],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },
@@ -1913,6 +1912,7 @@ pub(crate) mod tests {
                 metrics: vec![metric::MetricRefinement {
                     id: SignalId::from("refined-metric".to_owned()),
                     metric: metric::Metric {
+                        requirement_level: None,
                         name: SignalId::from("my-metric".to_owned()),
                         instrument: InstrumentSpec::Counter,
                         unit: "1".to_owned(),
@@ -1923,7 +1923,6 @@ pub(crate) mod tests {
                             ),
                         }],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },
@@ -1931,6 +1930,7 @@ pub(crate) mod tests {
                 events: vec![event::EventRefinement {
                     id: SignalId::from("refined-event".to_owned()),
                     event: event::Event {
+                        requirement_level: None,
                         name: SignalId::from("my-event".to_owned()),
                         attributes: vec![event::EventAttributeRef {
                             base: AttributeRef(18),
@@ -1939,7 +1939,6 @@ pub(crate) mod tests {
                             ),
                         }],
                         entity_associations: vec![],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },
@@ -1947,6 +1946,7 @@ pub(crate) mod tests {
                 entities: vec![entity::EntityRefinement {
                     id: SignalId::from("refined-entity".to_owned()),
                     entity: entity::Entity {
+                        requirement_level: None,
                         r#type: SignalId::from("my-entity".to_owned()),
                         identity: vec![AttributeRef(19)],
                         description: vec![EntityAttributeRef {
@@ -1955,7 +1955,6 @@ pub(crate) mod tests {
                                 BasicRequirementLevelSpec::Recommended,
                             ),
                         }],
-                        requirement_level: None,
                         common: CommonFields::default(),
                         provenance: Default::default(),
                     },
@@ -1972,31 +1971,36 @@ pub(crate) mod tests {
             assert_eq!(errors.len(), 11);
 
             let mut expected_errors = vec![
-                ("span.my-span", 10),
-                ("metric.my-metric", 11),
-                ("event.my-event", 12),
-                ("entity.my-entity", 13),
-                ("entity.my-entity", 14),
-                ("attribute_group.my-group", 15),
-                ("span.refined-span", 16),
-                ("metric.my-metric", 17),
-                ("event.refined-event", 18),
-                ("entity.refined-entity", 19),
-                ("entity.refined-entity", 20),
+                ("span", "my-span", 10),
+                ("metric", "my-metric", 11),
+                ("event", "my-event", 12),
+                ("entity", "my-entity", 13),
+                ("entity", "my-entity", 14),
+                ("attribute_group", "my-group", 15),
+                ("span", "refined-span", 16),
+                ("metric", "refined-metric", 17),
+                ("event", "refined-event", 18),
+                ("entity", "refined-entity", 19),
+                ("entity", "refined-entity", 20),
             ];
 
             for err in &errors {
-                if let Error::AttributeNotFound { group_id, attr_ref } = err {
+                if let Error::SignalAttributeNotFound {
+                    signal_type,
+                    signal_name,
+                    attr_ref,
+                } = err
+                {
                     if let Some(pos) = expected_errors
                         .iter()
-                        .position(|(gid, r)| gid == group_id && r == attr_ref)
+                        .position(|(t, n, r)| t == signal_type && n == signal_name && r == attr_ref)
                     {
                         let _ = expected_errors.remove(pos);
                     } else {
                         panic!("Unexpected error: {err:?}");
                     }
                 } else {
-                    panic!("Expected AttributeNotFound, got {err:?}");
+                    panic!("Expected SignalAttributeNotFound, got {err:?}");
                 }
             }
 
@@ -2406,6 +2410,7 @@ pub(crate) mod tests {
             registry: v2::registry::Registry {
                 attributes: vec![],
                 spans: vec![span::Span {
+                    requirement_level: None,
                     r#type: SignalId::from("dep-b-span".to_owned()),
                     kind: SpanKindSpec::Internal,
                     name: SpanName {
@@ -2421,7 +2426,6 @@ pub(crate) mod tests {
                     }],
                     entity_associations: vec![],
                     links: vec![],
-                    requirement_level: None,
                     common: CommonFields::default(),
                     provenance: Default::default(),
                 }],
@@ -2719,7 +2723,6 @@ pub(crate) mod tests {
             r#type: entity_type.to_owned().into(),
             identity: vec![],
             description: vec![],
-            requirement_level: None,
             common: CommonFields::default(),
             provenance: Provenance::default(),
         }
@@ -2907,10 +2910,10 @@ pub(crate) mod tests {
             .try_into()
             .expect("a valid schema url");
         let host = entity::Entity {
+            requirement_level: None,
             r#type: "host".to_owned().into(),
             identity: vec![],
             description: vec![],
-            requirement_level: None,
             common: CommonFields::default(),
             provenance: Default::default(),
         };
@@ -2949,6 +2952,7 @@ pub(crate) mod tests {
             registry: v2::registry::Registry {
                 attributes: vec![],
                 spans: vec![span::Span {
+                    requirement_level: None,
                     links: vec![],
                     r#type: "my-span".to_owned().into(),
                     kind: SpanKindSpec::Internal,
@@ -2964,7 +2968,6 @@ pub(crate) mod tests {
                             path: String::new(),
                         },
                     })],
-                    requirement_level: None,
                     common: CommonFields::default(),
                     provenance: Default::default(),
                 }],
@@ -3093,10 +3096,10 @@ pub(crate) mod tests {
         let c_url: SchemaUrl = "https://example.com/c/1.0.0".try_into().unwrap();
 
         let host_entity = entity::Entity {
+            requirement_level: None,
             r#type: "host".to_owned().into(),
             identity: vec![],
             description: vec![],
-            requirement_level: None,
             common: CommonFields::default(),
             provenance: provenance::Provenance {
                 source: Some(provenance::DependencyRef(0)),
@@ -3136,6 +3139,7 @@ pub(crate) mod tests {
             registry: v2::registry::Registry {
                 attributes: vec![],
                 spans: vec![span::Span {
+                    requirement_level: None,
                     links: vec![],
                     r#type: "root-span".to_owned().into(),
                     kind: SpanKindSpec::Internal,
@@ -3151,7 +3155,6 @@ pub(crate) mod tests {
                             path: String::new(),
                         },
                     })],
-                    requirement_level: None,
                     common: CommonFields::default(),
                     provenance: Default::default(),
                 }],
@@ -3282,10 +3285,10 @@ pub(crate) mod tests {
         let c_120 = url("https://example.com/c/1.2.0");
 
         let c_120_entity = entity::Entity {
+            requirement_level: None,
             r#type: "host".to_owned().into(),
             identity: vec![],
             description: vec![],
-            requirement_level: None,
             common: CommonFields {
                 brief: "host from c 1.2.0".to_owned(),
                 ..Default::default()

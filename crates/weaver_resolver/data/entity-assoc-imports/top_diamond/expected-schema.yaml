@@ -30,7 +30,6 @@ registry:
       requirement_level: recommended
     entity_associations:
     - type: host
-    requirement_level: recommended
     brief: Count of requests, defined in middle.
     stability: stable
     provenance:
@@ -43,7 +42,6 @@ registry:
     description:
     - base: 1
       requirement_level: recommended
-    requirement_level: recommended
     brief: A host, defined in base.
     stability: stable
     provenance:
@@ -60,7 +58,6 @@ refinements:
       requirement_level: recommended
     entity_associations:
     - type: host
-    requirement_level: recommended
     brief: Count of requests, defined in middle.
     stability: stable
     provenance:
@@ -74,7 +71,6 @@ refinements:
     description:
     - base: 1
       requirement_level: recommended
-    requirement_level: recommended
     brief: A host, defined in base.
     stability: stable
     provenance:

@@ -29,7 +29,6 @@ attribute_groups:
       - ref_group: shared
 spans:
   - type: span_base
-    requirement_level: recommended
     kind: client
     name: {note: Base name}
     brief: Base span
@@ -41,7 +40,6 @@ spans:
         note: Keep this note
 metrics:
   - name: metric_base
-    requirement_level: recommended
     instrument: counter
     unit: '1'
     brief: Base metric
@@ -50,14 +48,12 @@ metrics:
       - ref_group: shared
 events:
   - name: event_base
-    requirement_level: recommended
     brief: Base event
     stability: stable
     attributes:
       - ref_group: shared
 entities:
   - type: entity_base
-    requirement_level: recommended
     brief: Base entity
     stability: stable
     identity:
@@ -334,7 +330,8 @@ fn attrs(schema: &SchemaWrapper, id: &str) -> Vec<AttrInfo> {
 fn unref_error(error: &Error) -> (&str, &str, &str) {
     match error {
         Error::InvalidAttributeUnref {
-            refinement_id,
+            signal_type: _,
+            signal_name: refinement_id,
             attribute_key,
             reason,
             provenance,
@@ -375,7 +372,7 @@ fn unref_same_registry_all_signals_preserves_base_and_retained_attributes() {
                             .refinements
                             .spans
                             .iter()
-                            .find(|r| &*r.id == "refined")
+                            .find(|r| is_refined(&r.id))
                             .unwrap();
                         assert!(!serde_json::to_string(r).unwrap().contains("unref"));
                     }
@@ -384,7 +381,7 @@ fn unref_same_registry_all_signals_preserves_base_and_retained_attributes() {
                             .refinements
                             .metrics
                             .iter()
-                            .find(|r| &*r.id == "refined")
+                            .find(|r| is_refined(&r.id))
                             .unwrap();
                         assert!(!serde_json::to_string(r).unwrap().contains("unref"));
                     }
@@ -393,7 +390,7 @@ fn unref_same_registry_all_signals_preserves_base_and_retained_attributes() {
                             .refinements
                             .events
                             .iter()
-                            .find(|r| &*r.id == "refined")
+                            .find(|r| is_refined(&r.id))
                             .unwrap();
                         assert!(!serde_json::to_string(r).unwrap().contains("unref"));
                     }
@@ -402,7 +399,7 @@ fn unref_same_registry_all_signals_preserves_base_and_retained_attributes() {
                             .refinements
                             .entities
                             .iter()
-                            .find(|r| &*r.id == "refined")
+                            .find(|r| is_refined(&r.id))
                             .unwrap();
                         assert!(!serde_json::to_string(r).unwrap().contains("unref"));
                     }
@@ -550,7 +547,7 @@ fn unref_is_absent_from_resolved_v2_attributes() {
             .refinements
             .spans
             .iter()
-            .find(|r| &*r.id == "refined")
+            .find(|r| is_refined(&r.id))
             .unwrap();
         assert_eq!(span.span.attributes.len(), 1);
         assert_eq!(
@@ -562,21 +559,21 @@ fn unref_is_absent_from_resolved_v2_attributes() {
             .refinements
             .events
             .iter()
-            .find(|r| &*r.id == "refined")
+            .find(|r| is_refined(&r.id))
             .unwrap()
             .event;
         let metric = &v2
             .refinements
             .metrics
             .iter()
-            .find(|r| &*r.id == "refined")
+            .find(|r| is_refined(&r.id))
             .unwrap()
             .metric;
         let entity = &v2
             .refinements
             .entities
             .iter()
-            .find(|r| &*r.id == "refined")
+            .find(|r| is_refined(&r.id))
             .unwrap()
             .entity;
         for refs in [
@@ -674,4 +671,12 @@ fn unref_parent_in_another_registry_v1_and_v2() {
             assert!(unref_error(&error).2.contains("must preserve identity"));
         }
     });
+}
+
+/// Native v2 keeps refinement ids as written; the legacy path drops the `<signal>.` prefix.
+fn is_refined(id: &str) -> bool {
+    matches!(
+        id,
+        "refined" | "span.refined" | "metric.refined" | "event.refined" | "entity.refined"
+    )
 }

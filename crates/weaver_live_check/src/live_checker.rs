@@ -669,7 +669,6 @@ mod tests {
     };
     use weaver_resolved_schema::v1::attribute::Attribute;
     use weaver_semconv::v1::entity_association::EntityAssociation;
-    use weaver_semconv::v1::signal_requirement_level::SignalRequirementLevel as V1SignalRequirementLevel;
     use weaver_semconv::v1::stability::Stability as V1Stability;
     use weaver_semconv::v1::{
         attribute::{
@@ -687,7 +686,6 @@ mod tests {
     };
     use weaver_semconv::v2::metric::InstrumentSpec as V2InstrumentSpec;
     use weaver_semconv::v2::signal_id::SignalId;
-    use weaver_semconv::v2::signal_requirement_level::SignalRequirementLevel;
     use weaver_semconv::v2::span::SpanKindSpec as V2SpanKindSpec;
     use weaver_semconv::v2::stability::Stability;
     use weaver_semconv::v2::{span::SpanName, CommonFields};
@@ -1313,7 +1311,6 @@ mod tests {
                     metric_name: None,
                     instrument: None,
                     unit: None,
-                    requirement_level: None,
                     name: None,
                     lineage: None,
                     display_name: None,
@@ -1376,7 +1373,6 @@ mod tests {
                             name: "system.uptime".to_owned().into(),
                             instrument: V2InstrumentSpec::Gauge,
                             unit: "s".to_owned(),
-                            requirement_level: Some(SignalRequirementLevel::OptIn),
                             attributes: vec![],
                             entity_associations: vec![],
                             common: CommonFields {
@@ -1392,7 +1388,6 @@ mod tests {
                             name: "system.memory.usage".to_owned().into(),
                             instrument: V2InstrumentSpec::UpDownCounter,
                             unit: "By".to_owned(),
-                            requirement_level: Some(SignalRequirementLevel::OptIn),
                             attributes: vec![MetricAttribute {
                                 base: memory_state_attr.clone(),
                                 requirement_level: V2RequirementLevel::Recommended {
@@ -1487,7 +1482,6 @@ mod tests {
                         metric_name: None,
                         instrument: None,
                         unit: None,
-                        requirement_level: None,
                         name: None,
                         lineage: None,
                         display_name: Some("System Memory Attributes".to_owned()),
@@ -1511,7 +1505,6 @@ mod tests {
                         metric_name: Some("system.uptime".to_owned()),
                         instrument: Some(InstrumentSpec::Gauge),
                         unit: Some("s".to_owned()),
-                        requirement_level: Some(V1SignalRequirementLevel::Recommended),
                         name: None,
                         lineage: None,
                         display_name: None,
@@ -1555,7 +1548,6 @@ mod tests {
                         metric_name: Some("system.memory.usage".to_owned()),
                         instrument: Some(InstrumentSpec::UpDownCounter),
                         unit: Some("By".to_owned()),
-                        requirement_level: Some(V1SignalRequirementLevel::Recommended),
                         name: None,
                         lineage: None,
                         display_name: None,
@@ -1595,7 +1587,6 @@ mod tests {
                     attribute_groups: vec![],
                     metrics: vec![],
                     spans: vec![V2Span {
-                        requirement_level: None,
                         r#type: "custom.comprehensive.internal".to_owned().into(),
                         kind: V2SpanKindSpec::Internal,
                         name: SpanName {
@@ -1672,7 +1663,6 @@ mod tests {
                     metric_name: None,
                     instrument: None,
                     unit: None,
-                    requirement_level: None,
                     name: None,
                     lineage: None,
                     display_name: None,
@@ -2157,7 +2147,6 @@ mod tests {
                     spans: vec![],
                     events: vec![
                         V2Event {
-                            requirement_level: None,
                             name: "session.start".to_owned().into(),
                             attributes: vec![
                                 EventAttribute {
@@ -2197,7 +2186,6 @@ mod tests {
                             provenance: Default::default(),
                         },
                         V2Event {
-                            requirement_level: None,
                             name: "example.event".to_owned().into(),
                             attributes: vec![],
                             entity_associations: vec![],
@@ -2301,7 +2289,6 @@ mod tests {
                         metric_name: None,
                         instrument: None,
                         unit: None,
-                        requirement_level: None,
                         name: Some("session.start".to_owned()),
                         lineage: None,
                         display_name: Some("Session Start Event".to_owned()),
@@ -2331,7 +2318,6 @@ mod tests {
                         metric_name: None,
                         instrument: None,
                         unit: None,
-                        requirement_level: None,
                         name: Some("example.event".to_owned()),
                         lineage: None,
                         display_name: Some("Example Event".to_owned()),
@@ -2799,7 +2785,6 @@ mod tests {
                     metrics: vec![],
                     spans: vec![],
                     events: vec![V2Event {
-                        requirement_level: None,
                         name: "deployment.started".to_owned().into(),
                         attributes: vec![],
                         entity_associations: vec![V2EntityAssociation::Ref(EntityRef::local(
@@ -2815,7 +2800,6 @@ mod tests {
                         provenance: Default::default(),
                     }],
                     entities: vec![V2Entity {
-                        requirement_level: None,
                         r#type: SignalId::from("deployment".to_owned()),
                         identity: vec![deployment_name_attr],
                         description: vec![
@@ -2964,7 +2948,6 @@ mod tests {
                         metric_name: None,
                         instrument: None,
                         unit: None,
-                        requirement_level: None,
                         name: Some("deployment".to_owned()),
                         lineage: None,
                         display_name: None,
@@ -2988,7 +2971,6 @@ mod tests {
                         metric_name: None,
                         instrument: None,
                         unit: None,
-                        requirement_level: None,
                         name: Some("deployment.started".to_owned()),
                         lineage: None,
                         display_name: None,
@@ -3434,7 +3416,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: Some(type_name.to_owned()),
             lineage: None,
             display_name: None,
@@ -3461,7 +3442,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: Some(name.to_owned()),
             lineage: None,
             display_name: None,
@@ -3714,7 +3694,6 @@ mod tests {
     /// Builds a v2 entity with a single required identity attribute.
     fn v2_entity(entity_type: &str, attr_key: &str) -> V2Entity {
         V2Entity {
-            requirement_level: None,
             r#type: SignalId::from(entity_type.to_owned()),
             identity: vec![V2Attribute {
                 key: attr_key.to_owned(),
@@ -3741,7 +3720,6 @@ mod tests {
     /// Builds a v2 event with the given entity associations.
     fn v2_assoc_event(name: &str, associations: Vec<V2EntityAssociation>) -> V2Event {
         V2Event {
-            requirement_level: None,
             name: name.to_owned().into(),
             attributes: vec![],
             entity_associations: associations,
@@ -4391,7 +4369,6 @@ mod tests {
                         name: "system.uptime".to_owned().into(),
                         instrument: V2InstrumentSpec::Gauge,
                         unit: "s".to_owned(),
-                        requirement_level: None,
                         attributes: vec![],
                         entity_associations: vec![V2EntityAssociation::Ref(EntityRef::local(
                             "host".to_owned().into(),
@@ -4408,7 +4385,6 @@ mod tests {
                     spans: vec![],
                     events: vec![],
                     entities: vec![V2Entity {
-                        requirement_level: None,
                         r#type: SignalId::from("host".to_owned()),
                         identity: vec![host_name_attr],
                         description: vec![],
@@ -4472,7 +4448,6 @@ mod tests {
                         metric_name: None,
                         instrument: None,
                         unit: None,
-                        requirement_level: None,
                         name: Some("host".to_owned()),
                         lineage: None,
                         display_name: None,
@@ -4495,7 +4470,6 @@ mod tests {
                         metric_name: Some("system.uptime".to_owned()),
                         instrument: Some(InstrumentSpec::Gauge),
                         unit: Some("s".to_owned()),
-                        requirement_level: None,
                         name: None,
                         lineage: None,
                         display_name: None,
