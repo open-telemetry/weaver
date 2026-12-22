@@ -470,43 +470,50 @@ span_refinements:
         direct_dependencies: vec![],
     };
 
-    // V1 still allows refinement chains; V2 rejects refining a refinement.
-    let mut consumer_loaded_v1 = create_registry_with_url(&consumer_url, consumer_yaml);
-    let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut consumer_loaded_v1 else {
-        unreachable!()
-    };
-    dependencies.push(Arc::new(dependency.clone()));
+    // Native v2 matches refinement ids as written, so `ref` must name step1's id exactly.
+    let consumer_yaml_v2 = consumer_yaml.replace("id: span.", "id: ");
 
-    let v2 = resolve_v2(consumer_loaded_v1, ResolutionTarget::V1);
+    // V1 still allows refinement chains, with prefixed or unprefixed refinement ids; V2 rejects
+    // refining a refinement.
+    for yaml in [consumer_yaml, consumer_yaml_v2.as_str()] {
+        let mut consumer_loaded_v1 = create_registry_with_url(&consumer_url, yaml);
+        let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut consumer_loaded_v1 else {
+            unreachable!()
+        };
+        dependencies.push(Arc::new(dependency.clone()));
 
-    for id in ["consumer.span.step1", "consumer.span.step2"] {
-        let span_ref = v2
-            .refinements
-            .spans
-            .iter()
-            .find(|s| &*s.id == id)
-            .unwrap_or_else(|| {
-                panic!("refinement {id} not found in {:#?}", v2.refinements.spans);
-            });
-        assert_eq!(
-            span_ref.span.entity_associations.len(),
-            1,
-            "Failed for {id}"
-        );
-        match &span_ref.span.entity_associations[0] {
-            EntityAssociation::Ref(EntityRef { r#type, provenance }) => {
-                assert_eq!(&**r#type, "common.entity");
-                assert_eq!(
-                    provenance.source,
-                    Some(DependencyRef(0)),
-                    "Chain refinement {id} must retain DependencyRef(0)"
-                );
+        let v2 = resolve_v2(consumer_loaded_v1, ResolutionTarget::V1);
+
+        for id in ["consumer.span.step1", "consumer.span.step2"] {
+            let span_ref = v2
+                .refinements
+                .spans
+                .iter()
+                .find(|s| &*s.id == id)
+                .unwrap_or_else(|| {
+                    panic!("refinement {id} not found in {:#?}", v2.refinements.spans);
+                });
+            assert_eq!(&*span_ref.span.r#type, "dep.span", "Failed for {id}");
+            assert_eq!(
+                span_ref.span.entity_associations.len(),
+                1,
+                "Failed for {id}"
+            );
+            match &span_ref.span.entity_associations[0] {
+                EntityAssociation::Ref(EntityRef { r#type, provenance }) => {
+                    assert_eq!(&**r#type, "common.entity");
+                    assert_eq!(
+                        provenance.source,
+                        Some(DependencyRef(0)),
+                        "Chain refinement {id} must retain DependencyRef(0)"
+                    );
+                }
+                other => panic!("Expected EntityAssociation::Ref, got {other:?}"),
             }
-            other => panic!("Expected EntityAssociation::Ref, got {other:?}"),
         }
     }
 
-    let mut consumer_loaded_v2 = create_registry_with_url(&consumer_url, consumer_yaml);
+    let mut consumer_loaded_v2 = create_registry_with_url(&consumer_url, &consumer_yaml_v2);
     let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut consumer_loaded_v2 else {
         unreachable!()
     };
@@ -801,4 +808,66 @@ span_refinements:
             _ => panic!("expected FatalErr on target {target:?}, got success"),
         }
     }
+}
+
+#[test]
+fn test_v1_extends_fallback_does_not_redirect_to_base_signals() {
+    // `ref` must name a base signal exactly; `metric.test.metric` is not `test.metric`.
+    let yaml = r#"
+file_format: definition/2
+metrics:
+  - name: test.metric
+    brief: Base metric.
+    stability: development
+    instrument: counter
+    unit: "1"
+metric_refinements:
+  - id: refined
+    ref: metric.test.metric
+"#;
+    for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
+        let loaded = LoadedSemconvRegistry::create_from_string(yaml).expect("load");
+        let result = WeaverResolver::new(WeaverResolverConfig {
+            target,
+            ..Default::default()
+        })
+        .resolve_loaded(loaded)
+        .into_result_failing_non_fatal();
+        assert!(
+            result.is_err(),
+            "`ref: metric.test.metric` must not resolve to `test.metric` on target {target:?}"
+        );
+    }
+}
+
+#[test]
+fn test_v1_extends_fallback_does_not_redirect_across_signal_kinds() {
+    let yaml = r#"
+file_format: definition/2
+spans:
+  - type: base.span
+    brief: Base span.
+    stability: development
+    kind: internal
+    name:
+      note: Base span.
+events:
+  - name: base.event
+    brief: Base event.
+    stability: development
+event_refinements:
+  - id: mid
+    ref: base.event
+span_refinements:
+  - id: leaf
+    ref: mid
+"#;
+    let loaded = LoadedSemconvRegistry::create_from_string(yaml).expect("load");
+    let result = WeaverResolver::new(WeaverResolverConfig::default())
+        .resolve_loaded(loaded)
+        .into_result_failing_non_fatal();
+    assert!(
+        result.is_err(),
+        "a span refinement must not resolve against the event refinement `mid`"
+    );
 }

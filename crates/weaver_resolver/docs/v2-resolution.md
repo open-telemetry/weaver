@@ -105,7 +105,7 @@ flowchart LR
 
 8. **`emit` (`v2::emit`)**:
    - Infallibly assembles and emits the final `weaver_resolved_schema::v2::ResolvedTelemetrySchema` from the validated catalog, signals, refinements, imports, and linearized `dependencies`.
-   - Populates and sorts signals, public attribute groups, and refinement lookup tables (sorted by normalized `id`).
+   - Populates and sorts signals, public attribute groups, and refinement lookup tables (sorted by `id`).
 
 ---
 

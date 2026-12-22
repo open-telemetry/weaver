@@ -2180,8 +2180,18 @@ groups:
                 resolve_entity_assoc_fixture_with_engine(fixture, ResolutionTarget::V1);
             let (native_schema, native_nfes) =
                 resolve_entity_assoc_fixture_with_engine(fixture, ResolutionTarget::V2);
-            let legacy_schema_val = serde_json::to_value(&legacy_schema).unwrap();
-            let native_schema_val = serde_json::to_value(&native_schema).unwrap();
+            let mut legacy_schema_val = serde_json::to_value(&legacy_schema).unwrap();
+            let mut native_schema_val = serde_json::to_value(&native_schema).unwrap();
+            // The legacy engine orders refinements by v1 group id, so compare them in id order.
+            for val in [&mut legacy_schema_val, &mut native_schema_val] {
+                if let Some(refinements) = val["refinements"].as_object_mut() {
+                    for list in refinements.values_mut() {
+                        if let Some(items) = list.as_array_mut() {
+                            items.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+                        }
+                    }
+                }
+            }
             assert_eq!(
                 legacy_schema_val, native_schema_val,
                 "Schema mismatch between Legacy and Native for `{fixture}`"
