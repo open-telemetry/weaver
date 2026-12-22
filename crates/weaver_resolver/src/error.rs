@@ -448,7 +448,7 @@ pub enum Error {
         provenances: Vec<Provenance>,
     },
 
-    /// A refinement targets a signal of a different type.
+    /// A refinement targets a signal of a different type or another refinement.
     #[error("The {signal_type} refinement `{signal_name}` cannot refine `{ref}`, which is a {ref_signal_type}.")]
     InvalidRefinement {
         /// The kind of signal the refinement refines (`metric`, `span`, `event`, or `entity`).

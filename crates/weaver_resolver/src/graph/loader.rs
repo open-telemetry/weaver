@@ -13,7 +13,7 @@ use std::fmt::{self, Display};
 use std::sync::Arc;
 use walkdir::{DirEntry, WalkDir};
 use weaver_common::result::WResult;
-use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
+use weaver_common::vdir::{explain_missing_path, VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema as V1Schema;
 use weaver_resolved_schema::v2::provenance::DependencyRef;
 use weaver_resolved_schema::v2::ResolvedTelemetrySchema as V2Schema;
@@ -112,7 +112,6 @@ impl LoadedSemconvRegistry {
             })?;
         let spec_with_provenance =
             SemConvSpecWithProvenance::from_file(SchemaUrl::new_unknown(), temp_file.path())
-                .ignore(|e| matches!(e, weaver_semconv::Error::UnstableFileFormat { .. }))
                 .into_result_failing_non_fatal()
                 .map_err(|e| Error::InvalidUrl {
                     url: "test string".to_owned(),
@@ -988,6 +987,14 @@ fn from_vdir<T: DeserializeOwned>(
     })
 }
 
+/// Names the absolute path a missing relative registry path resolved to.
+fn registry_not_found(path: &std::path::Path, cause: &std::io::Error) -> Error {
+    Error::FailToResolveDefinition(weaver_semconv::Error::RegistryNotFound {
+        path_or_url: path.display().to_string(),
+        error: explain_missing_path(path, cause),
+    })
+}
+
 /// Loads raw semantic convention specification files in parallel from `registry_repo`.
 fn load_definition_repository(
     registry_repo: RegistryRepo,
@@ -1004,6 +1011,13 @@ fn load_definition_repository(
             .is_some_and(|s| s.starts_with('.'))
     }
     let local_path = registry_repo.path().to_path_buf();
+
+    // Checked before the walk, which reports a missing path only as written.
+    if let Err(e) = std::fs::metadata(&local_path) {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            return WResult::FatalErr(registry_not_found(&local_path, &e));
+        }
+    }
 
     let result = WalkDir::new(local_path)
         .follow_links(follow_symlinks)
@@ -1077,6 +1091,7 @@ fn check_version_compatibility(prev: &Dependency, dep: &Dependency) -> Result<()
 mod tests {
 
     use super::*;
+    use std::env::current_dir;
     use weaver_common::{
         diagnostic::DiagnosticMessages,
         result::WResult,
@@ -1517,6 +1532,93 @@ mod tests {
         assert!(dep.importable_attribute_groups().is_empty());
     }
 
+    /// Returns the error reported when loading the unreadable registry at `path`.
+    fn load_error(path: &str) -> Error {
+        let registry_path = VirtualDirectoryPath::LocalFolder {
+            path: path.to_owned(),
+        };
+        let registry_repo = RegistryRepo::try_new(None, &registry_path, &mut vec![])
+            .expect("a registry repo does not need its local path to exist");
+        let result = load_semconv_repository(registry_repo, false, &VirtualDirectoryLoader::new());
+        let WResult::FatalErr(error) = result else {
+            panic!("an unreadable local registry must fail to load");
+        };
+        error
+    }
+
+    /// Returns the `path_or_url` and `error` reported when loading the registry at `path`.
+    fn not_found_error(path: &str) -> (String, String) {
+        let Error::FailToResolveDefinition(weaver_semconv::Error::RegistryNotFound {
+            path_or_url,
+            error,
+        }) = load_error(path)
+        else {
+            panic!("a missing local registry must be reported as not found");
+        };
+        (path_or_url, error)
+    }
+
+    /// Joins `relative`, written with `/`, to the working directory one segment at a time,
+    /// so the separators match the platform's.
+    fn in_working_dir(relative: &str) -> String {
+        relative
+            .split('/')
+            .fold(current_dir().unwrap(), |dir, segment| dir.join(segment))
+            .display()
+            .to_string()
+    }
+
+    #[test]
+    fn test_missing_relative_path_names_resolved_path() {
+        let resolved = in_working_dir("does/not/exist");
+        for path in ["./does/not/exist", "does/not/exist"] {
+            let (path_or_url, error) = not_found_error(path);
+            assert_eq!(path_or_url, path);
+            assert!(
+                error.ends_with(&format!(
+                    ". The relative path was expanded to `{resolved}`."
+                )),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_missing_dependency_path_names_resolved_path() {
+        // `main` exists; the `registry_path` of its dependency does not.
+        let (path_or_url, error) = not_found_error("data/dependency-not-found/main");
+        assert_eq!(path_or_url, "data/dependency-not-found/non-existent");
+        let resolved = in_working_dir(&path_or_url);
+        assert!(error.contains(&resolved), "{error}");
+    }
+
+    #[test]
+    fn test_missing_absolute_path_names_no_working_directory() {
+        // Absolute and missing on every platform.
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing").display().to_string();
+        let (path_or_url, error) = not_found_error(&missing);
+        assert_eq!(path_or_url, missing);
+        assert!(!error.contains("relative path"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_path_through_a_file_is_not_reported_as_not_found() {
+        // A path that runs through a regular file fails with ENOTDIR, not ENOENT.
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let error = load_error(&file.join("registry").display().to_string());
+        assert!(
+            matches!(
+                error,
+                Error::FailToResolveDefinition(weaver_semconv::Error::SemConvSpecError { .. })
+            ),
+            "{error}"
+        );
+    }
+
     #[test]
     fn test_resolved_repository_warns_on_removed_signal_requirement_level() {
         let loader = VirtualDirectoryLoader::new();
@@ -1904,12 +2006,12 @@ mod tests {
                 ),
             )
             .expect("write manifest");
-            // Each dependency defines an attribute and an entity omitting `requirement_level`
-            // plus an identity attribute setting `requirement_level: required`, producing warnings.
+            // Each dependency sets `requirement_level` on an entity and on its identity attribute,
+            // producing two warnings.
             std::fs::write(
                 reg_dir.join("model.yaml"),
                 format!(
-                    "file_format: \"definition/2\"\nattributes:\n  - key: {name}.id\n    type: string\n    brief: id\n    stability: stable\nentities:\n  - type: {name}.entity\n    brief: entity\n    stability: stable\n    identity:\n      - ref: {name}.id\n        requirement_level: required\n"
+                    "file_format: \"definition/2\"\nattributes:\n  - key: {name}.id\n    type: string\n    brief: id\n    stability: stable\nentities:\n  - type: {name}.entity\n    brief: entity\n    stability: stable\n    requirement_level: required\n    identity:\n      - ref: {name}.id\n        requirement_level: required\n"
                 ),
             )
             .expect("write model");
@@ -1920,6 +2022,12 @@ mod tests {
             .map(|(n, p)| (n.as_str(), p.as_path()))
             .collect();
         let root_path = write_test_registry(dir.path(), "root", &dep_refs);
+        // Root's own warning must survive the dependency warning cap.
+        std::fs::write(
+            root_path.join("root_warning.yaml"),
+            "file_format: \"definition/2\"\nentities:\n  - type: root.entity\n    brief: entity\n    stability: stable\n    requirement_level: required\n    identity:\n      - ref: root.attr\n",
+        )
+        .expect("write root warning model");
 
         let load_with_limit = |limit: Option<usize>| {
             let repo = RegistryRepo::try_new(

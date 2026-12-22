@@ -1008,7 +1008,7 @@
           "$ref": "#/$defs/MatcherSampleType"
         },
         "signal": {
-          "description": "The registry signal the sample is checked against. When unset, the\nsample is checked against the signal its name resolves to.",
+          "description": "The id of the registry signal or refinement the sample is checked\nagainst: a metric or event name, a span type, or a refinement id. When\nunset, the sample is checked against the signal its name resolves to.",
           "type": [
             "string",
             "null"

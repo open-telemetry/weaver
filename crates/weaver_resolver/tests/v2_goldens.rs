@@ -46,8 +46,7 @@ pub struct TestSettings {
 fn is_allowed_warning(test_dir: &str, err: &Error) -> bool {
     match err {
         Error::FailToResolveDefinition(semconv_err) => match semconv_err {
-            SemconvError::UnstableFileFormat { .. }
-            | SemconvError::LegacyRegistryManifest { .. }
+            SemconvError::LegacyRegistryManifest { .. }
             | SemconvError::DeprecatedVersionField { .. }
             | SemconvError::MissingManifestFileFormat { .. } => true,
             SemconvError::InvalidGroupUsesPrefix { .. } => test_dir.contains("prefix"),
@@ -60,8 +59,7 @@ fn is_allowed_warning(test_dir: &str, err: &Error) -> bool {
 /// Checks if a semconv non-fatal warning from `RegistryRepo::try_new` is allowed.
 fn is_allowed_semconv_warning(test_dir: &str, err: &SemconvError) -> bool {
     match err {
-        SemconvError::UnstableFileFormat { .. }
-        | SemconvError::LegacyRegistryManifest { .. }
+        SemconvError::LegacyRegistryManifest { .. }
         | SemconvError::DeprecatedVersionField { .. }
         | SemconvError::MissingManifestFileFormat { .. } => true,
         SemconvError::InvalidGroupUsesPrefix { .. } => test_dir.contains("prefix"),
@@ -432,7 +430,7 @@ fn test_v2_goldens_native_engine() {
                     .unwrap_or_else(|e| panic!("Failed to read {}: {e}", expected_file.display()));
 
                 if case.test_dir == "data/registry-test-v2-6-identity-demote" {
-                    // V2 resolution reports unprefixed V2 identifiers rather than V1 `entity.` group IDs.
+                    // V2 resolution reports refinement ids as written and the unprefixed parent id.
                     assert!(
                         matches!(
                             &observed_err,
@@ -442,7 +440,7 @@ fn test_v2_goldens_native_engine() {
                                 attribute_key: attribute_id,
                                 role: AttributeRole::Descriptive,
                                 ..
-                            } if refinement_id == "demoting.entity" && r#ref == "base.entity" && attribute_id == "test.attr"
+                            } if refinement_id == "entity.demoting.entity" && r#ref == "base.entity" && attribute_id == "test.attr"
                         ),
                         "Unexpected error for {}: {observed_err:?}",
                         case.test_dir,
@@ -457,7 +455,7 @@ fn test_v2_goldens_native_engine() {
                                 attribute_key: attribute_id,
                                 role: AttributeRole::Identifying,
                                 ..
-                            } if refinement_id == "promoting.entity" && r#ref == "base.entity" && attribute_id == "test.attr2"
+                            } if refinement_id == "entity.promoting.entity" && r#ref == "base.entity" && attribute_id == "test.attr2"
                         ),
                         "Unexpected error for {}: {observed_err:?}",
                         case.test_dir,
@@ -472,7 +470,7 @@ fn test_v2_goldens_native_engine() {
                                 attribute_key: attribute_id,
                                 role: AttributeRole::Identifying,
                                 ..
-                            } if refinement_id == "adding.entity" && r#ref == "base.entity" && attribute_id == "test.attr2"
+                            } if refinement_id == "entity.adding.entity" && r#ref == "base.entity" && attribute_id == "test.attr2"
                         ),
                         "Unexpected error for {}: {observed_err:?}",
                         case.test_dir,

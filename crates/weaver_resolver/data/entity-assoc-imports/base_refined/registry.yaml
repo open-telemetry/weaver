@@ -17,7 +17,7 @@ entities:
     identity:
       - ref: host.id
 entity_refinements:
-  - id: entity.host.windows
+  - id: host.windows
     ref: host
     brief: A host running Windows.
     description:

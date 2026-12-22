@@ -86,8 +86,8 @@ flowchart LR
    - Applies attribute-reference overrides, calculates requirement levels, and validates base span name templates (`SpanNameAttributeNotOnSpan`) and base entity identities (`EntityMissingIdentity`).
 
 5. **`refinements` (`v2::refinements`)**:
-   - Resolves signal and entity refinements against base signals or other refinements of the same kind (chained refinements), located locally or in dependencies.
-   - Enforces same-kind parent constraints (`InvalidRefinement`) and validates refinement parent existence (`UnresolvedRefinementParent`).
+   - Resolves signal and entity refinements against base signals of the same kind, located locally or in dependencies.
+   - Enforces same-kind base-signal parent constraints (`InvalidRefinement`, rejecting cross-kind targets and refinements of refinements) and validates refinement parent existence (`UnresolvedRefinementParent`).
    - Applies inheritance rules, `unref` removals, span name template validation, and entity identity invariance (`EntityRefinementWithoutIdentity`, `EntityRefinementChangedIdentity`).
 
 6. **`imports` (`v2::imports`)**:
@@ -105,7 +105,7 @@ flowchart LR
 
 8. **`emit` (`v2::emit`)**:
    - Infallibly assembles and emits the final `weaver_resolved_schema::v2::ResolvedTelemetrySchema` from the validated catalog, signals, refinements, imports, and linearized `dependencies`.
-   - Populates and sorts signals, public attribute groups, and refinement lookup tables (sorted by normalized `id`).
+   - Populates and sorts signals, public attribute groups, and refinement lookup tables (sorted by `id`).
 
 ---
 
@@ -116,7 +116,7 @@ The V2 resolver implements precise visibility and resolution rules:
 | Rule | Scope | Description & Error Diagnostics |
 |---|---|---|
 | **Attribute `ref` Lookup** | Local & Dependencies | Look up attribute key in local definitions first. If not found locally, look up in dependencies. Same-registry compatible versions are resolved via dependency version conflict resolution (`UseLatestMajorVersion`), while cross-major conflicts of the same registry fail during dependency loading with `IncompatibleDependencyVersions`. When two distinct registries define the same attribute key, lookup fails with `AmbiguousReference`. Local definitions shadow dependency definitions. |
-| **Refinement Parent Lookup** | Local & Dependencies | Look up the parent signal or parent refinement by ID. The parent must be of the **same signal kind** (metric, span, event, entity); chained refinements (`ref:` targeting another refinement, locally or in a dependency) are supported. If the parent ID matches an item of a different kind, resolution fails with `InvalidRefinement`. If no parent is found in the local registry or dependencies, resolution fails with `UnresolvedRefinementParent`. |
+| **Refinement Parent Lookup** | Local & Dependencies | Look up the parent base signal by ID. The parent must be a base signal of the **same signal kind** (metric, span, event, entity); refining another refinement (locally or in a dependency) is not allowed. If the parent ID matches an item of a different kind or another refinement, resolution fails with `InvalidRefinement`. If no parent is found in the local registry or dependencies, resolution fails with `UnresolvedRefinementParent`. |
 | **`ref_group` Expansion** | Local & Dependency Attribute Groups | `ref_group` references an `attribute_group` by its `id`, searching local definitions first and falling back to non-excluded public attribute groups in dependencies (including packaged V2 dependencies, with dependency version conflict resolution and checked upgrades). Group inclusions form a DAG bounded at depth 64 (`MAX_REF_GROUP_DEPTH`); cycles or excessive depth fail with `AttributeGroupCycle`. Overlapping attribute keys across `ref_group` inclusions (including diamond or repeated `ref_group` entries) fail with `DuplicateSignalAttribute`. Referencing a span, metric, or event via `ref_group` fails with `SignalRefGroup`; referencing an entity fails with `UnresolvedRefGroup`. |
 | **Dependency Exclusion (`exclude: true`)** | Cross-Registry vs Local | When an item is marked `dependency_resolution.exclude: true`, it is completely invisible across dependency boundaries. Dependents attempting to reference it fail as if the item does not exist (`UnresolvedSignalAttributeRef`, `UnresolvedRefinementParent`, `UnresolvedSignalEntityAssociation`, `UnmatchedImport`), preventing internal private API details from leaking. Wildcard imports silently skip excluded items. Within the defining registry, referencing an excluded item from a non-excluded item fails with `ReferencesExcludedDefinition` / `ReferencesExcludedAttribute`. |
 | **Internal Groups (`visibility: internal`)** | Defining Registry Only | Attribute groups marked `visibility: internal` may be included locally by signals or other groups within the registry. Internal groups are never emitted into the resolved schema's public `attribute_groups` and cannot be imported by dependent registries. |

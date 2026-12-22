@@ -52,7 +52,7 @@ metrics:
       - ref_group: test.group
 
 metric_refinements:
-  - id: metric.refined.metric
+  - id: refined.metric
     ref: base.metric
     brief: Refined metric
     annotations:
@@ -73,7 +73,7 @@ spans:
     stability: stable
 
 span_refinements:
-  - id: span.refined.span
+  - id: refined.span
     ref: base.span
     brief: Refined span
 
@@ -83,7 +83,7 @@ events:
     stability: stable
 
 event_refinements:
-  - id: event.refined.event
+  - id: refined.event
     ref: base.event
     brief: Refined event
 
@@ -97,7 +97,7 @@ entities:
     stability: stable
 
 entity_refinements:
-  - id: entity.refined.entity
+  - id: refined.entity
     ref: base.entity
     brief: Refined entity
     identity:
