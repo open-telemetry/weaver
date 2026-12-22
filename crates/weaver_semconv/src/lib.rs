@@ -19,6 +19,7 @@ pub mod attribute_role;
 pub use attribute_role::AttributeRole;
 pub mod convert;
 pub mod deprecated;
+pub mod forward_compat;
 pub mod json_schema;
 pub mod provenance;
 pub mod registry_repo;
@@ -535,7 +536,7 @@ pub enum Error {
     },
 
     /// This indicates the file format (version) is not recognized.
-    #[error("Invalid file format: `{field_key}: {field_value}`. Expected 'file_format: definition/1' or 'file_format: definition/2'.")]
+    #[error("Invalid file format: `{field_key}: {field_value}`. Expected 'file_format: definition/1' or 'file_format: definition/2.<minor>'.")]
     #[diagnostic(severity(Error))]
     InvalidFileFormat {
         /// The file_format or version field key.
@@ -543,6 +544,19 @@ pub enum Error {
 
         /// The version specified.
         field_value: String,
+    },
+
+    /// A file written for a newer definition minor version had an unknown property, variant,
+    /// or recognized annotation shape that this weaver build ignored or replaced with a fallback.
+    #[error("Ignored unknown content in `{path}` ({file_format}): {detail}")]
+    #[diagnostic(severity(Warning))]
+    IgnoredNewerFormatContent {
+        /// Path of the file.
+        path: String,
+        /// The `file_format` declared by the file.
+        file_format: String,
+        /// The dropped property, dropped value, fallback replacement, or ignored annotation.
+        detail: String,
     },
 
     /// This indicates that deprecated property is invalid

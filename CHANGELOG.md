@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- v2: forward-compatible loading for newer `definition/2.<minor>` and `definition_manifest/2.<minor>` files, dropping unknown properties and applying open-enum fallbacks with a warning. See [versioning](/schemas/semconv-syntax.v2.md#versioning).
+  - 💥 BREAKING CHANGE 💥 Unknown properties in definition manifests now fail; `name` is deprecated and ignored with a warning.
 - v2: accept any `2.x` minor version of `definition`, `definition_manifest` and `manifest` file formats (e.g. `definition/2.1`) - ([#2036](https://github.com/open-telemetry/weaver/pull/2036) by @lmolkova)
 
 - Live-check matcher `signal` takes a signal id, so it can name a v2 metric, event or span refinement: samples are then checked against the refinement's attributes and requirement levels instead of the base signal's. Fixes [#1921](https://github.com/open-telemetry/weaver/issues/1921) - ([#2025](https://github.com/open-telemetry/weaver/pull/2025) by @jerbly)

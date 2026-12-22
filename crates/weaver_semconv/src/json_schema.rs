@@ -48,6 +48,11 @@ impl JsonSchemaValidator {
         }
     }
 
+    /// Returns the JSON schema.
+    pub(crate) fn schema(&self) -> &Value {
+        &self.json_schema
+    }
+
     /// Validates `json` against the schema, reading source spans from the file at `provenance`.
     pub fn validate_yaml(&self, json: &Value, provenance: &str) -> Result<(), Error> {
         self.validate_yaml_with_limit(json, provenance, Some(DEFAULT_MAX_YAML_FILE_BYTES))

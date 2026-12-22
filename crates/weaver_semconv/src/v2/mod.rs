@@ -41,16 +41,7 @@ pub mod stability;
 ///
 /// Minor versions only add optional content, so any minor of major version 2 is accepted.
 pub(crate) fn is_v2_file_format(file_format: &str, kind: &str) -> bool {
-    let Some(version) = file_format
-        .strip_prefix(kind)
-        .and_then(|rest| rest.strip_prefix("/2"))
-    else {
-        return false;
-    };
-    version.is_empty()
-        || version
-            .strip_prefix('.')
-            .is_some_and(|minor| !minor.is_empty() && minor.bytes().all(|b| b.is_ascii_digit()))
+    crate::forward_compat::parse_v2_minor(file_format, kind).is_some()
 }
 
 /// A field that is no longer supported: any value is accepted and dropped.
@@ -289,9 +280,9 @@ impl SemConvSpecV2 {
             let _ = props.insert(
                 "file_format".to_owned(),
                 json!({
-                    "description": "The file format version.",
+                    "description": "The file format version: `definition/2.<minor>`. `definition/2` is a shortcut for the latest minor version this weaver release supports.",
                     "type": "string",
-                    "const": "definition/2"
+                    "pattern": r"^definition/2(\.\d+)?$"
                 }),
             );
         }
@@ -717,8 +708,8 @@ mod tests {
             .and_then(|p| p.get("file_format"))
             .expect("Expected 'file_format' in schema properties");
         assert_eq!(
-            file_format.get("const").and_then(|v| v.as_str()),
-            Some("definition/2")
+            file_format.get("pattern").and_then(|v| v.as_str()),
+            Some(r"^definition/2(\.\d+)?$")
         );
     }
 

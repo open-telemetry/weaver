@@ -1,4 +1,3 @@
-name: registry_b
 description: Registry B
 schema_url: https://example.com/b/0.1.0
 dependencies:

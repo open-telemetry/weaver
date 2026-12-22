@@ -7356,6 +7356,7 @@ dependencies = [
  "serde-saphyr",
  "serde_json",
  "toml",
+ "weaver_semconv",
 ]
 
 [[package]]

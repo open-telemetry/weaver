@@ -3,13 +3,16 @@
 //! Semantic convention specification loading and version detection.
 
 use crate::convert::v2_to_v1_spec;
+use crate::forward_compat::{
+    annotate_schema, check_recognized_annotations, is_strict_mode_enabled, parse_v2_minor,
+    prune_unknown, DEFINITION_MINOR_VERSION,
+};
 use crate::json_schema::JsonSchemaValidator;
 use crate::provenance::Provenance;
 use crate::schema_url::SchemaUrl;
 use crate::v1::group::GroupSpec;
 use crate::v1::semconv::Imports as V1Imports;
 pub use crate::v1::semconv::{SemConvSpecV1, SemConvSpecV1WithProvenance};
-use crate::v2::is_v2_file_format;
 use crate::v2::{
     attribute::AttributeDef,
     attribute_group::AttributeGroup,
@@ -33,6 +36,7 @@ use weaver_common::result::WResult;
 
 static VALIDATOR_V1: OnceLock<JsonSchemaValidator> = OnceLock::new();
 static VALIDATOR_V2: OnceLock<JsonSchemaValidator> = OnceLock::new();
+static PRUNING_SCHEMA_V2: OnceLock<Value> = OnceLock::new();
 
 /// A versioned semantic convention file.
 #[derive(Serialize, Debug, Clone, JsonSchema)]
@@ -111,8 +115,11 @@ fn provenance_path_to_name(path: &str) -> String {
 enum FileFormat {
     /// Explicit `file_format: definition/1` (or legacy `version: 1`).
     V1,
-    /// Explicit `file_format: definition/2` or `definition/2.<minor>` (or legacy `version: 2`).
-    V2,
+    /// Explicit `file_format: definition/2[.<minor>]` (or legacy `version: 2`).
+    V2 {
+        /// The declared minor version (`0` when omitted).
+        minor: u32,
+    },
     /// No `file_format` or `version` field — treated as V1.
     Unversioned,
 }
@@ -143,15 +150,15 @@ impl FileFormat {
             .and_then(|v| v.as_str())
             .map(|s| s.to_owned());
 
-        let is_v2 = file_format
+        let v2_minor = file_format
             .as_deref()
-            .is_some_and(|f| is_v2_file_format(f, "definition"))
-            || version == Some("2".to_owned());
+            .and_then(|f| parse_v2_minor(f, "definition"))
+            .or_else(|| (version.as_deref() == Some("2")).then_some(0));
         let is_v1 =
             file_format == Some("definition/1".to_owned()) || version == Some("1".to_owned());
 
-        if is_v2 {
-            Ok(FileFormat::V2)
+        if let Some(minor) = v2_minor {
+            Ok(FileFormat::V2 { minor })
         } else if is_v1 {
             Ok(FileFormat::V1)
         } else if file_format.is_none() && version.is_none() {
@@ -178,7 +185,7 @@ impl FileFormat {
             FileFormat::V1 | FileFormat::Unversioned => {
                 VALIDATOR_V1.get_or_init(JsonSchemaValidator::new_for::<SemConvSpecV1>)
             }
-            FileFormat::V2 => {
+            FileFormat::V2 { .. } => {
                 VALIDATOR_V2.get_or_init(JsonSchemaValidator::new_for::<SemConvSpecV2>)
             }
         }
@@ -208,7 +215,7 @@ fn better_error(
     raw_yaml: &str,
     provenance: &str,
     validator: &JsonSchemaValidator,
-    e: serde_saphyr::Error,
+    e: impl ToString,
 ) -> Error {
     let fallback = Error::DeserializationError {
         path_or_url: provenance.to_owned(),
@@ -301,6 +308,15 @@ fn from_yaml_str(
     provenance: &str,
     warnings: &mut Vec<Error>,
 ) -> Result<Versioned, Error> {
+    from_yaml_str_with_strict(raw_yaml, provenance, is_strict_mode_enabled(), warnings)
+}
+
+fn from_yaml_str_with_strict(
+    raw_yaml: &str,
+    provenance: &str,
+    strict: bool,
+    warnings: &mut Vec<Error>,
+) -> Result<Versioned, Error> {
     let normalized_provenance = provenance.replace('\\', "/");
     let provenance = normalized_provenance.as_str();
     let yaml_value: Value = serde_saphyr::from_str_with_options(
@@ -317,10 +333,49 @@ fn from_yaml_str(
     let opts = serde_saphyr::options! { strict_booleans: true };
 
     match format {
-        FileFormat::V2 => serde_saphyr::from_str_with_options::<RawSemConvSpecV2>(raw_yaml, opts)
-            .map(SemConvSpecV2::from)
-            .map(Versioned::V2)
-            .map_err(|e| better_error(&cleaned, raw_yaml, provenance, validator, e)),
+        FileFormat::V2 { minor } => {
+            let annotation_issues = check_recognized_annotations(&cleaned);
+            if !annotation_issues.is_empty() {
+                if !strict && minor > DEFINITION_MINOR_VERSION {
+                    for detail in annotation_issues {
+                        warnings.push(Error::IgnoredNewerFormatContent {
+                            path: provenance.to_owned(),
+                            file_format: format!("definition/2.{minor}"),
+                            detail,
+                        });
+                    }
+                } else {
+                    return Err(Error::DeserializationError {
+                        path_or_url: provenance.to_owned(),
+                        error: format!(
+                            "Invalid recognized annotation(s): {}",
+                            annotation_issues.join(", ")
+                        ),
+                    });
+                }
+            }
+            match serde_saphyr::from_str_with_options::<RawSemConvSpecV2>(raw_yaml, opts) {
+                Ok(raw) => Ok(Versioned::V2(raw.into())),
+                Err(_) if !strict && minor > DEFINITION_MINOR_VERSION => {
+                    // Written for a newer minor: drop what this build doesn't know and retry.
+                    let mut pruned = cleaned;
+                    let schema = PRUNING_SCHEMA_V2
+                        .get_or_init(|| annotate_schema(validator.schema().clone()));
+                    let ignored = prune_unknown(&mut pruned, schema);
+                    let raw = serde_json::from_value::<RawSemConvSpecV2>(pruned.clone())
+                        .map_err(|e| better_error(&pruned, raw_yaml, provenance, validator, e))?;
+                    for detail in ignored {
+                        warnings.push(Error::IgnoredNewerFormatContent {
+                            path: provenance.to_owned(),
+                            file_format: format!("definition/2.{minor}"),
+                            detail,
+                        });
+                    }
+                    Ok(Versioned::V2(raw.into()))
+                }
+                Err(e) => Err(better_error(&cleaned, raw_yaml, provenance, validator, e)),
+            }
+        }
         FileFormat::V1 | FileFormat::Unversioned => {
             serde_saphyr::from_str_with_options::<RawSemConvSpecV1>(raw_yaml, opts)
                 .map(SemConvSpecV1::from)
@@ -847,7 +902,7 @@ mod tests {
             _ => panic!("Expected fatal error"),
         };
         assert!(
-            error_message.contains("Invalid file format: `file_format: definition/24`. Expected 'file_format: definition/1' or 'file_format: definition/2'"),
+            error_message.contains("Invalid file format: `file_format: definition/24`. Expected 'file_format: definition/1' or 'file_format: definition/2.<minor>'"),
             "Actual error message: {error_message}"
         );
     }
@@ -1015,6 +1070,141 @@ i: [*h, *h, *h, *h, *h, *h, *h, *h, *h]
         assert!(
             matches!(result, Err(Error::DeserializationError { .. })),
             "Expected DeserializationError for deeply nested YAML, got {result:?}"
+        );
+    }
+
+    const SPEC_WITH_FUTURE_CONTENT: &str = r#"
+attributes:
+  - key: a
+    type: string
+    brief: b
+    stability: stable
+    future_field: x
+  - key: c
+    type: future_type
+    brief: b
+    stability: stable
+"#;
+
+    #[test]
+    fn test_known_minor_with_unknown_content_fails() {
+        for file_format in ["definition/2", "definition/2.0"] {
+            let spec = format!("file_format: {file_format}{SPEC_WITH_FUTURE_CONTENT}");
+            assert!(
+                semconv_from_file(&spec).is_fatal(),
+                "{file_format} must be strict"
+            );
+        }
+    }
+
+    #[test]
+    fn test_newer_minor_ignores_unknown_content() {
+        let spec = format!("file_format: definition/2.1{SPEC_WITH_FUTURE_CONTENT}");
+        let (spec, nfes) = semconv_from_file(&spec)
+            .into_result_with_non_fatal()
+            .expect("newer minor loads");
+        let Versioned::V2(v2) = spec.spec else {
+            panic!("expected v2 spec");
+        };
+        assert_eq!(v2.attributes().len(), 2);
+        let details: Vec<(&str, &str)> = nfes
+            .iter()
+            .map(|e| match e {
+                Error::IgnoredNewerFormatContent {
+                    file_format,
+                    detail,
+                    ..
+                } => (file_format.as_str(), detail.as_str()),
+                other => panic!("unexpected warning: {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            details,
+            vec![
+                ("definition/2.1", "attributes[0].future_field"),
+                (
+                    "definition/2.1",
+                    "attributes[1].type: \"future_type\" -> \"any\""
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_recognized_annotations_strict_on_known_minor_lenient_on_newer() {
+        let body = "\nattributes:\n  - key: a\n    type: string\n    brief: b\n    stability: stable\n    annotations:\n      dependency_resolution:\n        exclude: \"yes\"\n        future_opt: true\n";
+        let known = format!("file_format: definition/2.0{body}");
+        assert!(semconv_from_file(&known).is_fatal());
+
+        let newer = format!("file_format: definition/2.1{body}");
+        let (spec, nfes) = semconv_from_file(&newer)
+            .into_result_with_non_fatal()
+            .expect("newer minor loads with unrecognized annotation shape");
+        let Versioned::V2(v2) = spec.spec else {
+            panic!("expected v2 spec");
+        };
+        assert!(v2.attributes()[0]
+            .common
+            .annotations
+            .contains_key("dependency_resolution"));
+        let details: Vec<&str> = nfes
+            .iter()
+            .map(|e| match e {
+                Error::IgnoredNewerFormatContent { detail, .. } => detail.as_str(),
+                other => panic!("unexpected warning: {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            details,
+            vec![
+                "attributes[0].annotations.dependency_resolution.exclude: expected boolean",
+                "attributes[0].annotations.dependency_resolution.future_opt: unknown annotation property",
+            ]
+        );
+    }
+
+    #[test]
+    fn test_newer_minor_without_unknown_content_has_no_warning() {
+        let spec = "file_format: definition/2.7\nattributes:\n  - key: a\n    type: string\n    brief: b\n    stability: stable\n";
+        let (_, nfes) = semconv_from_file(spec)
+            .into_result_with_non_fatal()
+            .expect("newer minor loads");
+        assert!(nfes.is_empty(), "{nfes:?}");
+    }
+
+    #[test]
+    fn test_newer_minor_still_fails_on_closed_enum_and_invalid_content() {
+        for body in [
+            "metrics:\n  - name: m\n    instrument: future_instrument\n    unit: '1'\n    brief: b\n    stability: stable\n",
+            "attributes:\n  - key: a\n    type: string\n    stability: stable\n",
+        ] {
+            let spec = format!("file_format: definition/2.1\n{body}");
+            assert!(semconv_from_file(&spec).is_fatal(), "{body}");
+        }
+    }
+
+    #[test]
+    fn test_unsupported_major_fails() {
+        let spec = format!("file_format: definition/3.0{SPEC_WITH_FUTURE_CONTENT}");
+        assert!(matches!(
+            semconv_from_file(&spec),
+            WResult::FatalErr(Error::InvalidFileFormat { .. })
+        ));
+    }
+
+    #[test]
+    fn test_strict_mode_validates_newer_minor_strictly() {
+        let with_unknown = format!("file_format: definition/2.1{SPEC_WITH_FUTURE_CONTENT}");
+        let mut warnings = vec![];
+        assert!(
+            from_yaml_str_with_strict(&with_unknown, "test.yaml", true, &mut warnings).is_err(),
+            "strict mode must reject unknown fields/variants on a newer minor"
+        );
+
+        let known_only = "file_format: definition/2.1\nattributes:\n  - key: a\n    type: string\n    brief: b\n    stability: stable\n";
+        assert!(
+            from_yaml_str_with_strict(known_only, "test.yaml", true, &mut warnings).is_ok(),
+            "strict mode accepts a newer minor with only known content"
         );
     }
 }

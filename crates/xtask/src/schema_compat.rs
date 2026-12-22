@@ -15,39 +15,60 @@ use std::path::Path;
 
 const WEAVER_REPO_URL: &str = "https://github.com/open-telemetry/weaver.git";
 const TEMP_REPO_DIR: &str = "schema-compat-temp-repo";
+const FORWARD_COMPAT_PATH: &str = "crates/weaver_semconv/src/forward_compat.rs";
 
-/// (weaver json-schema CLI arg, path in repo, display name, how to bump the version)
-const CHECKS: &[(&str, &str, &str, &str)] = &[
-    (
-        "publication-manifest-v2",
-        "schemas/publication-manifest.v2.json",
-        "PublicationManifestV2",
-        "PUBLICATION_MANIFEST_FILE_FORMAT (weaver_semconv)",
-    ),
-    (
-        "definition-manifest-v2",
-        "schemas/definition-manifest.v2.json",
-        "DefinitionManifestV2",
-        "DEFINITION_MANIFEST_FILE_FORMAT (weaver_semconv)",
-    ),
-    (
-        "semconv-definition-v2",
-        "schemas/semconv.schema.v2.json",
-        "SemconvDefinitionV2",
-        "none: `definition/2` has no minor version",
-    ),
-    (
-        "resolved-registry-v2",
-        "schemas/semconv.resolved.v2.json",
-        "ResolvedRegistryV2",
-        "V2_RESOLVED_FILE_FORMAT (weaver_resolved_schema)",
-    ),
-    (
-        "materialized-registry-v2",
-        "schemas/semconv.materialized.v2.json",
-        "MaterializedRegistryV2",
-        "none: the materialized registry has no `file_format`",
-    ),
+#[derive(Clone, Copy)]
+enum VersionSource {
+    /// Read from `properties.file_format.const` in the schema.
+    SchemaConst,
+    /// Read from `weaver_semconv::forward_compat::DEFINITION_MINOR_VERSION`.
+    DefinitionMinor(&'static str),
+}
+
+struct SchemaCheck {
+    cli_arg: &'static str,
+    repo_path: &'static str,
+    name: &'static str,
+    bump: &'static str,
+    version_source: VersionSource,
+}
+
+const CHECKS: &[SchemaCheck] = &[
+    SchemaCheck {
+        cli_arg: "publication-manifest-v2",
+        repo_path: "schemas/publication-manifest.v2.json",
+        name: "PublicationManifestV2",
+        bump: "PUBLICATION_MANIFEST_FILE_FORMAT (weaver_semconv)",
+        version_source: VersionSource::SchemaConst,
+    },
+    SchemaCheck {
+        cli_arg: "definition-manifest-v2",
+        repo_path: "schemas/definition-manifest.v2.json",
+        name: "DefinitionManifestV2",
+        bump: "DEFINITION_MINOR_VERSION / DEFINITION_MANIFEST_FILE_FORMAT (weaver_semconv)",
+        version_source: VersionSource::DefinitionMinor("definition_manifest"),
+    },
+    SchemaCheck {
+        cli_arg: "semconv-definition-v2",
+        repo_path: "schemas/semconv.schema.v2.json",
+        name: "SemconvDefinitionV2",
+        bump: "DEFINITION_MINOR_VERSION (weaver_semconv)",
+        version_source: VersionSource::DefinitionMinor("definition"),
+    },
+    SchemaCheck {
+        cli_arg: "resolved-registry-v2",
+        repo_path: "schemas/semconv.resolved.v2.json",
+        name: "ResolvedRegistryV2",
+        bump: "V2_RESOLVED_FILE_FORMAT (weaver_resolved_schema)",
+        version_source: VersionSource::SchemaConst,
+    },
+    SchemaCheck {
+        cli_arg: "materialized-registry-v2",
+        repo_path: "schemas/semconv.materialized.v2.json",
+        name: "MaterializedRegistryV2",
+        bump: "none: the materialized registry has no `file_format`",
+        version_source: VersionSource::SchemaConst,
+    },
 ];
 
 #[cfg(not(tarpaulin_include))]
@@ -138,25 +159,17 @@ fn schema_paths(schema: &serde_json::Value) -> BTreeSet<String> {
 }
 
 /// Read the raw `file_format` const string from a schema, e.g. `"manifest/2.0"`.
-fn file_format_const(schema: &serde_json::Value) -> String {
+fn file_format_const(schema: &serde_json::Value) -> Option<&str> {
     schema
-        .get("properties")
-        .and_then(|p| p.get("file_format"))
-        .and_then(|f| f.get("const"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("unknown")
-        .to_owned()
+        .get("properties")?
+        .get("file_format")?
+        .get("const")?
+        .as_str()
 }
 
 /// Parse `(major, minor)` from a `file_format` const like `"manifest/2.1"` or `"definition/2"`.
 fn schema_version(schema: &serde_json::Value) -> Option<(u64, u64)> {
-    let ver_str = schema
-        .get("properties")?
-        .get("file_format")?
-        .get("const")?
-        .as_str()?
-        .split('/')
-        .nth(1)?;
+    let ver_str = file_format_const(schema)?.split('/').nth(1)?;
     let mut parts = ver_str.split('.');
     let major: u64 = parts.next()?.parse().ok()?;
     let minor: u64 = match parts.next() {
@@ -164,6 +177,51 @@ fn schema_version(schema: &serde_json::Value) -> Option<(u64, u64)> {
         None => 0,
     };
     Some((major, minor))
+}
+
+/// Parse `pub const DEFINITION_MINOR_VERSION: u32 = <N>;` from `forward_compat.rs`.
+fn parse_definition_minor_const(source: &str) -> Option<u64> {
+    source.lines().find_map(|line| {
+        let rest = line
+            .trim()
+            .strip_prefix("pub const DEFINITION_MINOR_VERSION:")?;
+        let (_, value) = rest.split_once('=')?;
+        value.split(';').next()?.trim().parse().ok()
+    })
+}
+
+fn resolve_current_version(
+    schema: &serde_json::Value,
+    source: VersionSource,
+) -> (String, (u64, u64)) {
+    match source {
+        VersionSource::SchemaConst => (
+            file_format_const(schema).unwrap_or("unknown").to_owned(),
+            schema_version(schema).unwrap_or((0, 0)),
+        ),
+        VersionSource::DefinitionMinor(kind) => {
+            let minor = u64::from(weaver_semconv::forward_compat::DEFINITION_MINOR_VERSION);
+            (format!("{kind}/2.{minor}"), (2, minor))
+        }
+    }
+}
+
+fn resolve_baseline_version(
+    schema: &serde_json::Value,
+    source: VersionSource,
+    baseline_def_minor: Option<u64>,
+    fallback_ver: (u64, u64),
+) -> (String, (u64, u64)) {
+    if let (Some(fmt), Some(ver)) = (file_format_const(schema), schema_version(schema)) {
+        return (fmt.to_owned(), ver);
+    }
+    if let (VersionSource::DefinitionMinor(kind), Some(minor)) = (source, baseline_def_minor) {
+        return (format!("{kind}/2.{minor}"), (2, minor));
+    }
+    (
+        file_format_const(schema).unwrap_or("unknown").to_owned(),
+        fallback_ver,
+    )
 }
 
 #[cfg(not(tarpaulin_include))]
@@ -174,30 +232,38 @@ pub fn run() -> anyhow::Result<()> {
         .context("no release tags found in weaver repo")?;
     println!("Comparing schemas against {tag}");
 
-    let repo_paths: Vec<&str> = CHECKS.iter().map(|(_, path, _, _)| *path).collect();
-    let baselines = read_files_at_tag(WEAVER_REPO_URL, &tag, &repo_paths, Path::new(TEMP_REPO_DIR));
+    let mut repo_paths: Vec<&str> = CHECKS.iter().map(|c| c.repo_path).collect();
+    repo_paths.push(FORWARD_COMPAT_PATH);
+    let fetched = read_files_at_tag(WEAVER_REPO_URL, &tag, &repo_paths, Path::new(TEMP_REPO_DIR));
     let _ = fs::remove_dir_all(TEMP_REPO_DIR);
-    let baselines = baselines.with_context(|| format!("failed to read schemas at {tag}"))?;
+    let fetched = fetched.with_context(|| format!("failed to read schemas at {tag}"))?;
+    let baseline_def_minor = fetched
+        .last()
+        .and_then(|opt| opt.as_deref())
+        .and_then(parse_definition_minor_const);
 
     // name → (baseline_format, current_format, bump hint, removed, added)
     type FailureEntry<'a> = (String, String, &'a str, Vec<String>, Vec<String>);
     let mut failures: BTreeMap<&str, FailureEntry<'_>> = BTreeMap::new();
 
-    for ((cli_arg, repo_path, name, bump), baseline_text) in CHECKS.iter().zip(baselines) {
-        print!("  Checking {name} ... ");
+    for (check, baseline_text) in CHECKS.iter().zip(fetched) {
+        print!("  Checking {} ... ", check.name);
 
+        let baseline_text =
+            baseline_text.with_context(|| format!("{} not found at {tag}", check.repo_path))?;
         let baseline: serde_json::Value = serde_json::from_str(&baseline_text)
-            .with_context(|| format!("{repo_path} at {tag} is not valid JSON"))?;
+            .with_context(|| format!("{} at {tag} is not valid JSON", check.repo_path))?;
 
-        let current = generate_current(cli_arg)
-            .with_context(|| format!("failed to generate current schema for {name}"))?;
+        let current = generate_current(check.cli_arg)
+            .with_context(|| format!("failed to generate current schema for {}", check.name))?;
 
-        let baseline_fmt = file_format_const(&baseline);
-        let current_fmt = file_format_const(&current);
-        let current_ver = schema_version(&current).unwrap_or((0, 0));
-        // If the baseline predates version tagging in the schema, assume same version
-        // as current (conservative: treat all diffs as requiring a version bump).
-        let baseline_ver = schema_version(&baseline).unwrap_or(current_ver);
+        let (current_fmt, current_ver) = resolve_current_version(&current, check.version_source);
+        let (baseline_fmt, baseline_ver) = resolve_baseline_version(
+            &baseline,
+            check.version_source,
+            baseline_def_minor,
+            current_ver,
+        );
 
         let baseline_paths = schema_paths(&baseline);
         let current_paths = schema_paths(&current);
@@ -217,7 +283,10 @@ pub fn run() -> anyhow::Result<()> {
             println!("OK");
         } else {
             println!("DIFF");
-            failures.insert(name, (baseline_fmt, current_fmt, bump, removed, added));
+            failures.insert(
+                check.name,
+                (baseline_fmt, current_fmt, check.bump, removed, added),
+            );
         }
     }
 
@@ -280,6 +349,65 @@ mod tests {
         let current_ver = schema_version(&make_schema("manifest/2.0")).unwrap_or((0, 0));
         let baseline_ver = schema_version(&json!({})).unwrap_or(current_ver);
         assert_eq!(baseline_ver, current_ver);
+    }
+
+    #[test]
+    fn test_parse_definition_minor_const() {
+        assert_eq!(
+            parse_definition_minor_const("pub const DEFINITION_MINOR_VERSION: u32 = 0;\n"),
+            Some(0)
+        );
+        assert_eq!(
+            parse_definition_minor_const(
+                "// comment\npub const DEFINITION_MINOR_VERSION: u32 = 12; // trailing\n"
+            ),
+            Some(12)
+        );
+        assert_eq!(parse_definition_minor_const("const OTHER: u32 = 1;"), None);
+    }
+
+    #[test]
+    fn test_resolve_definition_version() {
+        let pattern_schema = json!({
+            "properties": {
+                "file_format": { "type": "string", "pattern": "^definition/2(\\.\\d+)?$" }
+            }
+        });
+        let minor = u64::from(weaver_semconv::forward_compat::DEFINITION_MINOR_VERSION);
+        assert_eq!(
+            resolve_current_version(
+                &pattern_schema,
+                VersionSource::DefinitionMinor("definition")
+            ),
+            (format!("definition/2.{minor}"), (2, minor))
+        );
+        assert_eq!(
+            resolve_baseline_version(
+                &make_schema("definition/2"),
+                VersionSource::DefinitionMinor("definition"),
+                None,
+                (2, 1),
+            ),
+            ("definition/2".to_owned(), (2, 0))
+        );
+        assert_eq!(
+            resolve_baseline_version(
+                &pattern_schema,
+                VersionSource::DefinitionMinor("definition"),
+                Some(2),
+                (2, 3),
+            ),
+            ("definition/2.2".to_owned(), (2, 2))
+        );
+        assert_eq!(
+            resolve_baseline_version(
+                &pattern_schema,
+                VersionSource::DefinitionMinor("definition"),
+                None,
+                (2, 3),
+            ),
+            ("unknown".to_owned(), (2, 3))
+        );
     }
 
     #[test]

@@ -1,5 +1,4 @@
 file_format: definition_manifest/2.0
-name: legacy_resource
 description: >
   A v1 registry with a legacy `type: resource` group. Such a group carries its
   entity type in the id and leaves `name` unset. A metric in the same registry

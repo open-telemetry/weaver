@@ -56,6 +56,29 @@ A semantic convention file starts with `file_format: definition/2` and may conta
 - `span_refinements`: Contains definitions of span refinements.
 - `imports`: Allows importing attributes or signal definitions from a different semantic convention registry (dependencies on registries are declared in `manifest.yaml`).
 
+### Versioning
+
+`file_format` is `definition/2.<minor>`; `definition/2` is a shortcut for the latest minor version the current Weaver release supports. The definition manifest uses `definition_manifest/2.<minor>`.
+
+A minor version only adds optional properties or new variants of open enums. Weaver loads files written for a newer minor than it supports: it drops unknown properties, applies the fallback of open enums to unknown variants, and emits a warning for each ignored property or fallback. Files written for a supported minor are strict, so unknown properties fail.
+
+Open enums and their fallbacks:
+
+| Enum | Unknown variant |
+| --- | --- |
+| attribute `type` | becomes `any` |
+| `requirement_level` | becomes `opt_in` |
+| `stability` | becomes `development` |
+| `deprecated.reason` | becomes `uncategorized`, keeping `note` |
+| attribute group `visibility` | becomes `internal` |
+| `examples` | dropped |
+| span name template, or one of its parts | the template is dropped |
+| `entity_associations` entry | the signal's `entity_associations` are dropped |
+
+Unknown top-level sections, such as a new kind of signal, are dropped like any other unknown property.
+
+New `instrument`, span `kind`, enum member `value` types, and new forms of attribute references in signals and refinements require a new major version.
+
 ### `attributes` definition
 
 The attributes section contains a list of attribute definitions.

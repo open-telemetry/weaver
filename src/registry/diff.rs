@@ -149,6 +149,7 @@ mod tests {
             debug: 0,
             quiet: false,
             future: false,
+            strict: false,
             allow_git_credentials: false,
             config: None,
             vdir_max_size: None,
