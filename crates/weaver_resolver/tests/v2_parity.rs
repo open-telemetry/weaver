@@ -828,8 +828,18 @@ fn assert_v2_schema_eq(native: &V2Schema, legacy: &V2Schema) {
         "attribute_catalog mismatch"
     );
     assert_eq!(native.registry, legacy.registry, "registry mismatch");
+    // The legacy engine orders refinements by v1 group id, so compare them in id order.
+    let sorted = |r: &weaver_resolved_schema::v2::refinements::Refinements| {
+        let mut r = r.clone();
+        r.spans.sort_by(|a, b| a.id.cmp(&b.id));
+        r.metrics.sort_by(|a, b| a.id.cmp(&b.id));
+        r.events.sort_by(|a, b| a.id.cmp(&b.id));
+        r.entities.sort_by(|a, b| a.id.cmp(&b.id));
+        r
+    };
     assert_eq!(
-        native.refinements, legacy.refinements,
+        sorted(&native.refinements),
+        sorted(&legacy.refinements),
         "refinements mismatch"
     );
 }
@@ -1547,7 +1557,7 @@ spans:
     attributes:
       - ref_group: parent.group
 span_refinements:
-  - id: span.refined
+  - id: refined
     ref: base.span
     brief: Refined span
     attributes:
@@ -3457,6 +3467,62 @@ span_refinements:
 }
 
 #[test]
+fn test_v2_refinement_ids_and_refs_are_used_as_written() {
+    let yaml = |r#ref: &str| {
+        format!(
+            r#"file_format: definition/2
+metrics:
+  - name: test.metric
+    instrument: counter
+    unit: "1"
+    brief: Base metric
+    stability: stable
+metric_refinements:
+  - id: metric.test.metric.refined
+    ref: {ref}
+"#
+        )
+    };
+
+    let schema = match resolve_from_yaml(&yaml("test.metric"), ResolutionTarget::V2) {
+        WResult::Ok(r) | WResult::OkWithNFEs(r, _) => into_v2(&r),
+        WResult::FatalErr(e) => panic!("Resolution failed: {e}"),
+    };
+    assert!(
+        schema
+            .refinements
+            .metrics
+            .iter()
+            .any(|r| &*r.id == "metric.test.metric.refined"),
+        "refinement id must keep its prefix"
+    );
+
+    // The legacy path strips the prefix when converting v1 group ids back to v2.
+    let legacy = match resolve_from_yaml(&yaml("test.metric"), ResolutionTarget::V1) {
+        WResult::Ok(r) | WResult::OkWithNFEs(r, _) => into_v2(&r),
+        WResult::FatalErr(e) => panic!("Legacy resolution failed: {e}"),
+    };
+    assert!(
+        legacy
+            .refinements
+            .metrics
+            .iter()
+            .any(|r| &*r.id == "test.metric.refined"),
+        "legacy output drops the prefix"
+    );
+
+    match resolve_from_yaml(&yaml("metric.test.metric"), ResolutionTarget::V2) {
+        WResult::FatalErr(e) => assert!(
+            e.to_string().contains("refers to `metric.test.metric`"),
+            "Expected unresolved parent, got: {e}"
+        ),
+        WResult::Ok(_) | WResult::OkWithNFEs(..) => {
+            panic!("`ref: metric.test.metric` must not resolve to `test.metric`")
+        }
+    }
+}
+
+#[test]
 fn test_v2_refinement_id_collision_is_fatal() {
     let dir = tempfile::tempdir().expect("tempdir");
     let reg_dir = dir.path().join("registry");
@@ -3470,7 +3536,7 @@ metrics:
     brief: Base metric
     stability: stable
 metric_refinements:
-  - id: metric.test.metric
+  - id: test.metric
     ref: test.metric
 "#;
     std::fs::write(reg_dir.join("schema.yaml"), yaml).expect("write schema");
@@ -3489,7 +3555,7 @@ metric_refinements:
             panic!("Expected FatalErr(DuplicateSignal), got FatalErr({other})")
         }
         WResult::Ok(_) | WResult::OkWithNFEs(..) => {
-            panic!("Expected FatalErr for normalized refinement id collision")
+            panic!("Expected FatalErr for refinement id collision")
         }
     }
 }
@@ -3691,21 +3757,21 @@ events:
     entity_associations:
       - host
 metric_refinements:
-  - id: metric.inherits
+  - id: inherits
     ref: base.metric
-  - id: metric.clears
+  - id: clears
     ref: base.metric
     entity_associations: []
 span_refinements:
-  - id: span.inherits
+  - id: inherits
     ref: base.span
-  - id: span.clears
+  - id: clears
     ref: base.span
     entity_associations: []
 event_refinements:
-  - id: event.inherits
+  - id: inherits
     ref: base.event
-  - id: event.clears
+  - id: clears
     ref: base.event
     entity_associations: []
 "#;
@@ -5929,12 +5995,12 @@ metric_refinements:
     )
     .expect("write schema");
     let resolved = resolve_fixture(dir.path().to_str().unwrap(), ResolutionTarget::V2)
-        .expect("distinct normalized refinement ids should resolve");
+        .expect("distinct refinement ids should resolve");
     let ids: Vec<&str> = resolved
         .refinements
         .metrics
         .iter()
         .map(|m| m.id.as_ref())
         .collect();
-    assert_eq!(ids, vec!["base.metric", "foo", "metric.foo"]);
+    assert_eq!(ids, vec!["base.metric", "metric.foo", "metric.metric.foo"]);
 }

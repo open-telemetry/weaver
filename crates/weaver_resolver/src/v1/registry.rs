@@ -964,12 +964,55 @@ fn inherit_v2_refinement_fields(
     BTreeMap::new()
 }
 
+/// Points a v2 refinement's `extends: <kind>.<ref>` at the local v2 refinement `<ref>` of the same
+/// kind when no group `<kind>.<ref>` exists.
+///
+/// The v2 to v1 conversion always prefixes `extends`, but keeps refinement ids as written, so a
+/// refinement of an unprefixed refinement would otherwise not resolve. Only refinements are
+/// targets: base signals already carry the prefix, so `ref` must name them exactly.
+fn redirect_v2_extends_to_unprefixed_refinements(ureg: &mut UnresolvedRegistry) {
+    let local_ids: HashSet<&str> = ureg.groups.iter().map(|g| g.group.id.as_str()).collect();
+    let v2_refinement_ids: HashSet<(&str, &GroupType)> = ureg
+        .groups
+        .iter()
+        .filter(|g| g.is_v2 && g.group.extends.is_some())
+        .map(|g| (g.group.id.as_str(), &g.group.r#type))
+        .collect();
+    let exists = |id: &str| {
+        local_ids.contains(id)
+            || ureg
+                .dependencies
+                .iter()
+                .any(|d| d.lookup_group_summary(id).is_some())
+    };
+    let mut redirects = Vec::new();
+    for (i, g) in ureg.groups.iter().enumerate() {
+        let kind = group_type_name(&g.group.r#type);
+        let Some((extends, unprefixed)) = g
+            .group
+            .extends
+            .as_deref()
+            .filter(|_| g.is_v2)
+            .and_then(|e| Some((e, e.strip_prefix(kind)?.strip_prefix('.')?)))
+        else {
+            continue;
+        };
+        if !exists(extends) && v2_refinement_ids.contains(&(unprefixed, &g.group.r#type)) {
+            redirects.push((i, unprefixed.to_owned()));
+        }
+    }
+    for (i, unprefixed) in redirects {
+        ureg.groups[i].group.extends = Some(unprefixed);
+    }
+}
+
 /// Iteratively resolves `extends` and `include_groups` inheritance across all groups in `ureg`.
 fn resolve_extends_references<C: SchemaCacheLookup>(
     ureg: &mut UnresolvedRegistry,
     cache_lookup: &C,
 ) -> Result<(), Error> {
     let mut fatal_errors: Vec<Error> = vec![];
+    redirect_v2_extends_to_unprefixed_refinements(ureg);
     let defined_roles = AttributeRoles::new(&ureg.groups, &ureg.dependencies);
     loop {
         let mut errors = vec![];

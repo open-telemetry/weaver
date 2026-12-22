@@ -430,7 +430,7 @@ fn test_v2_goldens_native_engine() {
                     .unwrap_or_else(|e| panic!("Failed to read {}: {e}", expected_file.display()));
 
                 if case.test_dir == "data/registry-test-v2-6-identity-demote" {
-                    // V2 resolution reports unprefixed V2 identifiers rather than V1 `entity.` group IDs.
+                    // V2 resolution reports refinement ids as written and the unprefixed parent id.
                     assert!(
                         matches!(
                             &observed_err,
@@ -440,7 +440,7 @@ fn test_v2_goldens_native_engine() {
                                 attribute_key: attribute_id,
                                 role: AttributeRole::Descriptive,
                                 ..
-                            } if refinement_id == "demoting.entity" && r#ref == "base.entity" && attribute_id == "test.attr"
+                            } if refinement_id == "entity.demoting.entity" && r#ref == "base.entity" && attribute_id == "test.attr"
                         ),
                         "Unexpected error for {}: {observed_err:?}",
                         case.test_dir,
@@ -455,7 +455,7 @@ fn test_v2_goldens_native_engine() {
                                 attribute_key: attribute_id,
                                 role: AttributeRole::Identifying,
                                 ..
-                            } if refinement_id == "promoting.entity" && r#ref == "base.entity" && attribute_id == "test.attr2"
+                            } if refinement_id == "entity.promoting.entity" && r#ref == "base.entity" && attribute_id == "test.attr2"
                         ),
                         "Unexpected error for {}: {observed_err:?}",
                         case.test_dir,
@@ -470,7 +470,7 @@ fn test_v2_goldens_native_engine() {
                                 attribute_key: attribute_id,
                                 role: AttributeRole::Identifying,
                                 ..
-                            } if refinement_id == "adding.entity" && r#ref == "base.entity" && attribute_id == "test.attr2"
+                            } if refinement_id == "entity.adding.entity" && r#ref == "base.entity" && attribute_id == "test.attr2"
                         ),
                         "Unexpected error for {}: {observed_err:?}",
                         case.test_dir,

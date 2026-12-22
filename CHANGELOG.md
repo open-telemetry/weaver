@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- 💥 BREAKING CHANGE 💥 v2: native resolution uses refinement ids and `ref`s as written; a leading `metric.`, `span.`, `event.`, or `entity.` is no longer stripped. The legacy path, including v1 output, is unchanged. Related to [#2008](https://github.com/open-telemetry/weaver/issues/2008) - ([#2011](https://github.com/open-telemetry/weaver/pull/2011) by @lmolkova)
 - Add `--format` (`json`, `yaml`, `jsonl`) to `weaver registry generate` to emit the resolved v1 or v2 registry without templates, matching `weaver registry resolve --format` output. Prints to stdout by default, or writes `<dir>/resolved_registry.<ext>` when a single output directory argument is given, and conflicts with `--templates`, `--config`, `--param`, and `--params`. Fixes [#1788](https://github.com/open-telemetry/weaver/issues/1788)
 
 # [0.30.0] - 2026-12-18

@@ -16,7 +16,6 @@ use weaver_semconv::v2::span::{Span, SpanRefinement};
 use weaver_semconv::v2::Imports;
 use weaver_semconv::Error as SemconvError;
 
-use super::rules::normalize_refinement_id;
 use super::signals::{SignalKind, ATTRIBUTE_GROUP};
 use crate::error::Error;
 
@@ -102,25 +101,25 @@ impl Index {
         &self.entities
     }
 
-    /// Returns the indexed metric refinements keyed by normalized refinement ID.
+    /// Returns the indexed metric refinements keyed by refinement ID.
     #[must_use]
     pub fn metric_refinements(&self) -> &BTreeMap<SignalId, Indexed<MetricRefinement>> {
         &self.metric_refinements
     }
 
-    /// Returns the indexed span refinements keyed by normalized refinement ID.
+    /// Returns the indexed span refinements keyed by refinement ID.
     #[must_use]
     pub fn span_refinements(&self) -> &BTreeMap<SignalId, Indexed<SpanRefinement>> {
         &self.span_refinements
     }
 
-    /// Returns the indexed event refinements keyed by normalized refinement ID.
+    /// Returns the indexed event refinements keyed by refinement ID.
     #[must_use]
     pub fn event_refinements(&self) -> &BTreeMap<SignalId, Indexed<EventRefinement>> {
         &self.event_refinements
     }
 
-    /// Returns the indexed entity refinements keyed by normalized refinement ID.
+    /// Returns the indexed entity refinements keyed by refinement ID.
     #[must_use]
     pub fn entity_refinements(&self) -> &BTreeMap<SignalId, Indexed<EntityRefinement>> {
         &self.entity_refinements
@@ -167,7 +166,7 @@ fn collect_unique<K: Ord, T>(
     out
 }
 
-/// Keeps the first refinement per normalized ID and records duplicate errors on collisions with siblings or `bases`.
+/// Keeps the first refinement per ID and records duplicate errors on collisions with siblings or `bases`.
 fn collect_unique_refinements<T, B>(
     kind: SignalKind,
     raw: BTreeMap<SignalId, Vec<(T, Provenance)>>,
@@ -262,27 +261,33 @@ pub(crate) fn build(specs: &[SemConvSpecWithProvenance]) -> Result<Index, Error>
             );
         }
         for metric_ref in v2_spec.metric_refinements() {
-            let norm_id = normalize_refinement_id(SignalKind::Metric, &metric_ref.id);
             push_raw(
                 &mut raw_metric_refinements,
-                norm_id,
+                metric_ref.id.clone(),
                 metric_ref.clone(),
                 prov,
             );
         }
         for span_ref in v2_spec.span_refinements() {
-            let norm_id = normalize_refinement_id(SignalKind::Span, &span_ref.id);
-            push_raw(&mut raw_span_refinements, norm_id, span_ref.clone(), prov);
+            push_raw(
+                &mut raw_span_refinements,
+                span_ref.id.clone(),
+                span_ref.clone(),
+                prov,
+            );
         }
         for event_ref in v2_spec.event_refinements() {
-            let norm_id = normalize_refinement_id(SignalKind::Event, &event_ref.id);
-            push_raw(&mut raw_event_refinements, norm_id, event_ref.clone(), prov);
+            push_raw(
+                &mut raw_event_refinements,
+                event_ref.id.clone(),
+                event_ref.clone(),
+                prov,
+            );
         }
         for entity_ref in v2_spec.entity_refinements() {
-            let norm_id = normalize_refinement_id(SignalKind::Entity, &entity_ref.id);
             push_raw(
                 &mut raw_entity_refinements,
-                norm_id,
+                entity_ref.id.clone(),
                 entity_ref.clone(),
                 prov,
             );

@@ -183,6 +183,24 @@ fn fix_span_group_id(group_id: &str) -> SignalId {
     fix_group_id("span.", group_id)
 }
 
+/// Follows `extends` through refinements in `groups` and returns the id of the root base group.
+fn root_extends_group<'a>(groups: &'a [V1Group], extends_group: &'a str) -> &'a str {
+    let mut id = extends_group;
+    for _ in 0..groups.len() {
+        let next = groups
+            .iter()
+            .find(|g| g.id == id)
+            .filter(|g| is_refinement_of(g))
+            .and_then(|g| g.lineage.as_ref())
+            .and_then(|l| l.extends_group.as_deref());
+        match next {
+            Some(next) => id = next,
+            None => break,
+        }
+    }
+    id
+}
+
 fn convert_v1_stability_and_deprecated(
     stability: &Option<weaver_semconv::v1::stability::Stability>,
     deprecated: &Option<weaver_semconv::deprecated::Deprecated>,
@@ -474,7 +492,8 @@ pub fn convert_v1_to_v2(
                     group_id: g.id.clone(),
                 });
             };
-            match r.groups.iter().find(|base| &base.id == extends_group) {
+            let extends_group = root_extends_group(&r.groups, extends_group);
+            match r.groups.iter().find(|base| base.id == extends_group) {
                 Some(base) if base.r#type != GroupType::Entity => {
                     return Err(crate::error::Error::RefinementBaseNotFound {
                         group_id: g.id.clone(),
@@ -604,7 +623,7 @@ pub fn convert_v1_to_v2(
                             group_id: g.id.clone(),
                         });
                     };
-                    let span_type = fix_span_group_id(extends_group);
+                    let span_type = fix_span_group_id(root_extends_group(&r.groups, extends_group));
                     let provenance = get_provenance(g);
                     let links = convert_span_links(g, &span_types, false, &c, &v2_catalog)?;
                     span_refinements.push(V2SpanRefinement {
