@@ -183,6 +183,24 @@ fn fix_span_group_id(group_id: &str) -> SignalId {
     fix_group_id("span.", group_id)
 }
 
+/// Follows `extends` through refinements in `groups` and returns the id of the root base group.
+fn root_extends_group<'a>(groups: &'a [V1Group], extends_group: &'a str) -> &'a str {
+    let mut id = extends_group;
+    for _ in 0..groups.len() {
+        let next = groups
+            .iter()
+            .find(|g| g.id == id)
+            .filter(|g| is_refinement_of(g))
+            .and_then(|g| g.lineage.as_ref())
+            .and_then(|l| l.extends_group.as_deref());
+        match next {
+            Some(next) => id = next,
+            None => break,
+        }
+    }
+    id
+}
+
 /// The v2 id of a refinement group: as written for v2 definitions, prefix-stripped for v1 groups.
 fn refinement_id(prefix: &'static str, group: &V1Group) -> SignalId {
     if group.is_v2 {
@@ -484,7 +502,8 @@ pub fn convert_v1_to_v2(
                     group_id: g.id.clone(),
                 });
             };
-            match r.groups.iter().find(|base| &base.id == extends_group) {
+            let extends_group = root_extends_group(&r.groups, extends_group);
+            match r.groups.iter().find(|base| base.id == extends_group) {
                 Some(base) if base.r#type != GroupType::Entity => {
                     return Err(crate::error::Error::RefinementBaseNotFound {
                         group_id: g.id.clone(),
@@ -614,7 +633,7 @@ pub fn convert_v1_to_v2(
                             group_id: g.id.clone(),
                         });
                     };
-                    let span_type = fix_span_group_id(extends_group);
+                    let span_type = fix_span_group_id(root_extends_group(&r.groups, extends_group));
                     let provenance = get_provenance(g);
                     let links = convert_span_links(g, &span_types, false, &c, &v2_catalog)?;
                     span_refinements.push(V2SpanRefinement {

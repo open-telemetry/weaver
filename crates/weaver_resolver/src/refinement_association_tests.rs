@@ -493,6 +493,7 @@ span_refinements:
                 .unwrap_or_else(|| {
                     panic!("refinement {id} not found in {:#?}", v2.refinements.spans);
                 });
+            assert_eq!(&*span_ref.span.r#type, "dep.span", "Failed for {id}");
             assert_eq!(
                 span_ref.span.entity_associations.len(),
                 1,
