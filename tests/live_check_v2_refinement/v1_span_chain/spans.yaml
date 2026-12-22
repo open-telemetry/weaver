@@ -1,0 +1,30 @@
+groups:
+  - id: registry.myapp
+    type: attribute_group
+    brief: Attributes.
+    attributes:
+      - id: myapp.method
+        type: string
+        brief: The method.
+        stability: stable
+        examples: ["GET"]
+  - id: span.a
+    type: span
+    span_kind: client
+    stability: stable
+    brief: A.
+    attributes:
+      - ref: myapp.method
+        requirement_level: required
+  - id: span.b
+    type: span
+    extends: span.a
+    span_kind: client
+    stability: stable
+    brief: B.
+  - id: span.c
+    type: span
+    extends: span.b
+    span_kind: client
+    stability: stable
+    brief: C.

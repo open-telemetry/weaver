@@ -9,7 +9,8 @@
 use serde::{Serialize, Serializer};
 use std::collections::HashMap;
 
-use crate::live_checker::LiveChecker;
+use crate::live_checker::{LiveChecker, V2Refinements};
+use crate::matcher::SignalKind;
 use crate::{Error, FindingLevel, LiveCheckResult, PolicyFinding, VersionedRegistry};
 use weaver_checker::NameMatcher;
 use weaver_config::LiveCheckCoverageConfig;
@@ -74,19 +75,22 @@ pub struct CumulativeStatistics {
     pub(crate) seen_registry_attributes: HashMap<String, usize>,
     /// The number of each non-registry attribute seen
     pub(crate) seen_non_registry_attributes: HashMap<String, usize>,
-    /// The number of each metric seen from the registry
+    /// The number of each metric and v2 metric refinement seen from the
+    /// registry, by signal id
     pub(crate) seen_registry_metrics: HashMap<String, usize>,
     /// The number of each non-registry metric seen
     pub(crate) seen_non_registry_metrics: HashMap<String, usize>,
-    /// The number of each event seen from the registry
+    /// The number of each event and v2 event refinement seen from the
+    /// registry, by signal id
     pub(crate) seen_registry_events: HashMap<String, usize>,
     /// The number of each non-registry event seen
     pub(crate) seen_non_registry_events: HashMap<String, usize>,
-    /// The number of samples matched to each span in a v2 registry
+    /// The number of samples matched to each span and span refinement in a v2
+    /// registry, by signal id
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     pub(crate) seen_registry_spans: HashMap<String, usize>,
-    /// Fraction of the registry attributes, metrics, events and spans that
-    /// were seen
+    /// Fraction of the registry attributes, metrics, events, spans and
+    /// refinements that were seen
     pub(crate) registry_coverage: f32,
     /// What each configured matcher did, in declaration order
     pub(crate) matchers: Vec<MatcherStatistics>,
@@ -133,7 +137,7 @@ impl CumulativeStatistics {
     }
 
     /// Start a zero count for each name the registry declares that is not
-    /// deprecated. Spans are counted for a v2 registry only.
+    /// deprecated. Spans and refinements are counted for a v2 registry only.
     fn track_registry_names(&mut self, registry: &VersionedRegistry) {
         fn track(seen: &mut HashMap<String, usize>, name: String) {
             let _ = seen.insert(name, 0);
@@ -177,6 +181,22 @@ impl CumulativeStatistics {
                 for span in &reg.registry.spans {
                     if span.common.deprecated.is_none() {
                         track(&mut self.seen_registry_spans, span.r#type.to_string());
+                    }
+                }
+                let refinements = V2Refinements::from(reg.as_ref());
+                for refinement in refinements.metrics {
+                    if refinement.metric.common.deprecated.is_none() {
+                        track(&mut self.seen_registry_metrics, refinement.id.to_string());
+                    }
+                }
+                for refinement in refinements.events {
+                    if refinement.event.common.deprecated.is_none() {
+                        track(&mut self.seen_registry_events, refinement.id.to_string());
+                    }
+                }
+                for refinement in refinements.spans {
+                    if refinement.span.common.deprecated.is_none() {
+                        track(&mut self.seen_registry_spans, refinement.id.to_string());
                     }
                 }
             }
@@ -231,8 +251,15 @@ impl CumulativeStatistics {
     }
 
     /// Add metric name to coverage
-    pub(crate) fn add_metric_name_to_coverage(&mut self, seen_metric_name: String) {
-        if let Some(count) = self.seen_registry_metrics.get_mut(&seen_metric_name) {
+    ///
+    /// A sample that matched no signal is a non-registry metric, even when its
+    /// name is a refinement id.
+    pub(crate) fn add_metric_name_to_coverage(&mut self, seen_metric_name: String, matched: bool) {
+        let registry_count = self
+            .seen_registry_metrics
+            .get_mut(&seen_metric_name)
+            .filter(|_| matched);
+        if let Some(count) = registry_count {
             // This is a registry metric
             *count += 1;
         } else {
@@ -245,12 +272,19 @@ impl CumulativeStatistics {
     }
 
     /// Add event name to coverage
-    pub(crate) fn add_event_name_to_coverage(&mut self, seen_event_name: String) {
+    ///
+    /// A sample that matched no signal is a non-registry event, even when its
+    /// name is a refinement id.
+    pub(crate) fn add_event_name_to_coverage(&mut self, seen_event_name: String, matched: bool) {
         if seen_event_name.is_empty() {
             // Empty event_names are not counted
             return;
         }
-        if let Some(count) = self.seen_registry_events.get_mut(&seen_event_name) {
+        let registry_count = self
+            .seen_registry_events
+            .get_mut(&seen_event_name)
+            .filter(|_| matched);
+        if let Some(count) = registry_count {
             // This is a registry event
             *count += 1;
         } else {
@@ -266,6 +300,27 @@ impl CumulativeStatistics {
     pub(crate) fn add_span_type_to_coverage(&mut self, span_type: &str) {
         if let Some(count) = self.seen_registry_spans.get_mut(span_type) {
             *count += 1;
+        }
+    }
+
+    /// Count a sample matched to a v2 refinement toward the refinement and the
+    /// base signal it refines, by signal id.
+    ///
+    /// A base signal that is not tracked, such as one of a dependency that is
+    /// not imported, is not counted.
+    pub(crate) fn add_refinement_to_coverage(&mut self, kind: SignalKind, id: &str, base_id: &str) {
+        let seen = match kind {
+            SignalKind::Metric => &mut self.seen_registry_metrics,
+            SignalKind::Event => &mut self.seen_registry_events,
+            SignalKind::Span => &mut self.seen_registry_spans,
+        };
+        for name in [Some(id), (base_id != id).then_some(base_id)]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(count) = seen.get_mut(name) {
+                *count += 1;
+            }
         }
     }
 
@@ -420,17 +475,19 @@ impl LiveCheckStatistics {
         }
     }
 
-    /// Add metric name to coverage
-    pub fn add_metric_name_to_coverage(&mut self, seen_metric_name: String) {
+    /// Add metric name to coverage. `matched` is whether the sample matched a
+    /// registry signal.
+    pub fn add_metric_name_to_coverage(&mut self, seen_metric_name: String, matched: bool) {
         if let Self::Cumulative(stats) = self {
-            stats.add_metric_name_to_coverage(seen_metric_name);
+            stats.add_metric_name_to_coverage(seen_metric_name, matched);
         }
     }
 
-    /// Add event name to coverage
-    pub fn add_event_name_to_coverage(&mut self, seen_event_name: String) {
+    /// Add event name to coverage. `matched` is whether the sample matched a
+    /// registry signal.
+    pub fn add_event_name_to_coverage(&mut self, seen_event_name: String, matched: bool) {
         if let Self::Cumulative(stats) = self {
-            stats.add_event_name_to_coverage(seen_event_name);
+            stats.add_event_name_to_coverage(seen_event_name, matched);
         }
     }
 
@@ -438,6 +495,14 @@ impl LiveCheckStatistics {
     pub fn add_span_type_to_coverage(&mut self, span_type: &str) {
         if let Self::Cumulative(stats) = self {
             stats.add_span_type_to_coverage(span_type);
+        }
+    }
+
+    /// Count a sample matched to a v2 refinement toward the refinement and the
+    /// base signal it refines, by signal id.
+    pub fn add_refinement_to_coverage(&mut self, kind: SignalKind, id: &str, base_id: &str) {
+        if let Self::Cumulative(stats) = self {
+            stats.add_refinement_to_coverage(kind, id, base_id);
         }
     }
 
@@ -500,10 +565,10 @@ mod tests {
 
         disabled_stats.add_attribute_name_to_coverage("test.attribute".to_owned());
         normal_stats.add_attribute_name_to_coverage("test.attribute".to_owned());
-        disabled_stats.add_metric_name_to_coverage("test.metric".to_owned());
-        normal_stats.add_metric_name_to_coverage("test.metric".to_owned());
-        disabled_stats.add_event_name_to_coverage("test.event".to_owned());
-        normal_stats.add_event_name_to_coverage("test.event".to_owned());
+        disabled_stats.add_metric_name_to_coverage("test.metric".to_owned(), true);
+        normal_stats.add_metric_name_to_coverage("test.metric".to_owned(), true);
+        disabled_stats.add_event_name_to_coverage("test.event".to_owned(), true);
+        normal_stats.add_event_name_to_coverage("test.event".to_owned(), true);
 
         // Verify disabled stats don't accumulate (all operations are no-ops)
         assert!(matches!(disabled_stats, LiveCheckStatistics::Disabled(_)));
@@ -627,7 +692,7 @@ mod tests {
         let _ = stats.seen_registry_events.insert("db.query".to_owned(), 0);
         stats.add_attribute_name_to_coverage("http.request.method".to_owned());
         stats.add_attribute_name_to_coverage("url.path".to_owned());
-        stats.add_event_name_to_coverage("db.query".to_owned());
+        stats.add_event_name_to_coverage("db.query".to_owned(), true);
         stats
     }
 
