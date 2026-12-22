@@ -99,7 +99,17 @@ pub(crate) fn get_name<'a>(
 fn with_suffixes<'a>(name: &Cow<'a, str>, unit: &str, instrument: &str) -> Cow<'a, str> {
     get_suffixes(unit, instrument)
         .into_iter()
-        .fold(name.clone(), |acc, suffix| format!("{acc}_{suffix}").into())
+        .fold(name.clone(), |acc, suffix| {
+            // Registry authors may already use Prometheus-style names
+            // (`http_requests_total`, `job_duration_seconds`). Appending a suffix
+            // the name already ends with would double it.
+            let suffix = format!("_{suffix}");
+            if acc.ends_with(&suffix) {
+                acc
+            } else {
+                format!("{acc}{suffix}").into()
+            }
+        })
 }
 
 pub(crate) fn get_suffixes(unit: &str, instrument: &str) -> Vec<Cow<'static, str>> {
@@ -480,6 +490,65 @@ mod tests {
                 &TranslationStrategy::UnderscoreEscapingWithSuffixes
             ),
             "http_requests_total"
+        );
+    }
+
+    #[test]
+    fn test_get_name_with_existing_suffixes() {
+        // Names that already carry the unit or `_total` suffix must not get it twice.
+        assert_eq!(
+            get_name(
+                &Cow::Borrowed("http_requests_total"),
+                "{request}",
+                "counter",
+                &TranslationStrategy::UnderscoreEscapingWithSuffixes
+            ),
+            "http_requests_total"
+        );
+        assert_eq!(
+            get_name(
+                &Cow::Borrowed("job_duration_seconds"),
+                "s",
+                "histogram",
+                &TranslationStrategy::UnderscoreEscapingWithSuffixes
+            ),
+            "job_duration_seconds"
+        );
+        // A partially matching name still gets the missing suffix.
+        assert_eq!(
+            get_name(
+                &Cow::Borrowed("http_requests"),
+                "",
+                "counter",
+                &TranslationStrategy::UnderscoreEscapingWithSuffixes
+            ),
+            "http_requests_total"
+        );
+        // A name ending in the suffix text without the separator is not a match.
+        assert_eq!(
+            get_name(
+                &Cow::Borrowed("http_requests_total_count"),
+                "",
+                "counter",
+                &TranslationStrategy::UnderscoreEscapingWithSuffixes
+            ),
+            "http_requests_total_count_total"
+        );
+        // The expanded histogram variants keep their suffixes single.
+        assert_eq!(
+            get_names(
+                &Cow::Borrowed("job_duration_seconds"),
+                "s",
+                "histogram",
+                Some(&TranslationStrategy::UnderscoreEscapingWithSuffixes),
+                true
+            ),
+            vec![
+                "job_duration_seconds",
+                "job_duration_seconds_bucket",
+                "job_duration_seconds_count",
+                "job_duration_seconds_sum",
+            ]
         );
     }
 
