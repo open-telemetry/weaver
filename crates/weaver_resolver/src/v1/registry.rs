@@ -987,15 +987,13 @@ fn redirect_v2_extends_to_unprefixed_refinements(ureg: &mut UnresolvedRegistry) 
     };
     let mut redirects = Vec::new();
     for (i, g) in ureg.groups.iter().enumerate() {
-        if !g.is_v2 {
-            continue;
-        }
-        let Some(extends) = g.group.extends.as_deref() else {
-            continue;
-        };
-        let Some(unprefixed) = extends
-            .strip_prefix(group_type_name(&g.group.r#type))
-            .and_then(|rest| rest.strip_prefix('.'))
+        let kind = group_type_name(&g.group.r#type);
+        let Some((extends, unprefixed)) = g
+            .group
+            .extends
+            .as_deref()
+            .filter(|_| g.is_v2)
+            .and_then(|e| Some((e, e.strip_prefix(kind)?.strip_prefix('.')?)))
         else {
             continue;
         };
