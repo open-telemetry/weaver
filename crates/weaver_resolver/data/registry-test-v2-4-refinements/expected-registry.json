@@ -45,64 +45,7 @@
       }
     },
     {
-      "id": "event.base.event",
-      "type": "event",
-      "brief": "Base event",
-      "stability": "stable",
-      "name": "base.event",
-      "lineage": {
-        "provenance": {
-          "schema_url": "https://default/0.1.0",
-          "path": "data/registry-test-v2-4-refinements/registry/v2-refinements.yaml"
-        }
-      }
-    },
-    {
-      "id": "metric.base.metric",
-      "type": "metric",
-      "brief": "Base metric",
-      "stability": "stable",
-      "attributes": [
-        3
-      ],
-      "metric_name": "base.metric",
-      "instrument": "histogram",
-      "unit": "s",
-      "lineage": {
-        "provenance": {
-          "schema_url": "https://default/0.1.0",
-          "path": "data/registry-test-v2-4-refinements/registry/v2-refinements.yaml"
-        },
-        "attributes": {
-          "test.attr": {
-            "source_group": "registry.data.registry-test-v2-4-refinements.registry.v2-refinements",
-            "inherited_fields": [
-              "brief",
-              "note",
-              "stability"
-            ],
-            "locally_overridden_fields": [
-              "requirement_level"
-            ]
-          }
-        },
-        "includes_group": [
-          "test.group"
-        ]
-      },
-      "annotations": {
-        "config": {
-          "enabled": true,
-          "mode": "fast",
-          "nested": {
-            "a": 1,
-            "b": 2
-          }
-        }
-      }
-    },
-    {
-      "id": "refined.entity",
+      "id": "entity.refined.entity",
       "type": "entity",
       "brief": "Refined entity",
       "stability": "stable",
@@ -111,7 +54,7 @@
         6,
         9
       ],
-      "name": "refined.entity",
+      "name": "entity.refined.entity",
       "lineage": {
         "provenance": {
           "schema_url": "https://default/0.1.0",
@@ -159,7 +102,20 @@
       }
     },
     {
-      "id": "refined.event",
+      "id": "event.base.event",
+      "type": "event",
+      "brief": "Base event",
+      "stability": "stable",
+      "name": "base.event",
+      "lineage": {
+        "provenance": {
+          "schema_url": "https://default/0.1.0",
+          "path": "data/registry-test-v2-4-refinements/registry/v2-refinements.yaml"
+        }
+      }
+    },
+    {
+      "id": "event.refined.event",
       "type": "event",
       "brief": "Refined event",
       "stability": "stable",
@@ -173,7 +129,51 @@
       }
     },
     {
-      "id": "refined.metric",
+      "id": "metric.base.metric",
+      "type": "metric",
+      "brief": "Base metric",
+      "stability": "stable",
+      "attributes": [
+        3
+      ],
+      "metric_name": "base.metric",
+      "instrument": "histogram",
+      "unit": "s",
+      "lineage": {
+        "provenance": {
+          "schema_url": "https://default/0.1.0",
+          "path": "data/registry-test-v2-4-refinements/registry/v2-refinements.yaml"
+        },
+        "attributes": {
+          "test.attr": {
+            "source_group": "registry.data.registry-test-v2-4-refinements.registry.v2-refinements",
+            "inherited_fields": [
+              "brief",
+              "note",
+              "stability"
+            ],
+            "locally_overridden_fields": [
+              "requirement_level"
+            ]
+          }
+        },
+        "includes_group": [
+          "test.group"
+        ]
+      },
+      "annotations": {
+        "config": {
+          "enabled": true,
+          "mode": "fast",
+          "nested": {
+            "a": 1,
+            "b": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "metric.refined.metric",
       "type": "metric",
       "brief": "Refined metric",
       "stability": "stable",
@@ -233,21 +233,6 @@
       }
     },
     {
-      "id": "refined.span",
-      "type": "span",
-      "brief": "Refined span",
-      "stability": "stable",
-      "span_kind": "client",
-      "name": "refined.span",
-      "lineage": {
-        "provenance": {
-          "schema_url": "https://default/0.1.0",
-          "path": "data/registry-test-v2-4-refinements/registry/v2-refinements.yaml"
-        },
-        "extends_group": "span.base.span"
-      }
-    },
-    {
       "id": "registry.data.registry-test-v2-4-refinements.registry.v2-refinements",
       "type": "attribute_group",
       "brief": "<synthetic v2>",
@@ -275,6 +260,21 @@
           "schema_url": "https://default/0.1.0",
           "path": "data/registry-test-v2-4-refinements/registry/v2-refinements.yaml"
         }
+      }
+    },
+    {
+      "id": "span.refined.span",
+      "type": "span",
+      "brief": "Refined span",
+      "stability": "stable",
+      "span_kind": "client",
+      "name": "span.refined.span",
+      "lineage": {
+        "provenance": {
+          "schema_url": "https://default/0.1.0",
+          "path": "data/registry-test-v2-4-refinements/registry/v2-refinements.yaml"
+        },
+        "extends_group": "span.base.span"
       }
     },
     {

@@ -475,7 +475,7 @@ span_refinements:
 
     // V1 still allows refinement chains, with prefixed or unprefixed refinement ids; V2 rejects
     // refining a refinement.
-    for yaml in [consumer_yaml, consumer_yaml_v2.as_str()] {
+    for (yaml, prefix) in [(consumer_yaml, "span."), (consumer_yaml_v2.as_str(), "")] {
         let mut consumer_loaded_v1 = create_registry_with_url(&consumer_url, yaml);
         let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut consumer_loaded_v1 else {
             unreachable!()
@@ -484,12 +484,12 @@ span_refinements:
 
         let v2 = resolve_v2(consumer_loaded_v1, ResolutionTarget::V1);
 
-        for id in ["consumer.span.step1", "consumer.span.step2"] {
+        for id in ["consumer.span.step1", "consumer.span.step2"].map(|id| format!("{prefix}{id}")) {
             let span_ref = v2
                 .refinements
                 .spans
                 .iter()
-                .find(|s| &*s.id == id)
+                .find(|s| &*s.id == id.as_str())
                 .unwrap_or_else(|| {
                     panic!("refinement {id} not found in {:#?}", v2.refinements.spans);
                 });

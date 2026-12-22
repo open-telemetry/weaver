@@ -183,6 +183,15 @@ fn fix_span_group_id(group_id: &str) -> SignalId {
     fix_group_id("span.", group_id)
 }
 
+/// The v2 id of a refinement group: as written for v2 definitions, prefix-stripped for v1 groups.
+fn refinement_id(prefix: &'static str, group: &V1Group) -> SignalId {
+    if group.is_v2 {
+        group.id.clone().into()
+    } else {
+        fix_group_id(prefix, &group.id)
+    }
+}
+
 fn convert_v1_stability_and_deprecated(
     stability: &Option<weaver_semconv::v1::stability::Stability>,
     deprecated: &Option<weaver_semconv::deprecated::Deprecated>,
@@ -230,13 +239,14 @@ fn entity_type_of(group: &V1Group) -> SignalId {
 pub fn v2_namespace_id(group: &V1Group) -> Option<SignalId> {
     let refines = is_refinement_of(group);
     match group.r#type {
+        GroupType::Span if refines => Some(refinement_id("span.", group)),
         GroupType::Span => Some(fix_span_group_id(&group.id)),
         GroupType::AttributeGroup => Some(fix_group_id("attribute_group.", &group.id)),
-        GroupType::Entity if refines => Some(fix_group_id("entity.", &group.id)),
+        GroupType::Entity if refines => Some(refinement_id("entity.", group)),
         GroupType::Entity => Some(entity_type_of(group)),
-        GroupType::Event if refines => Some(fix_group_id("event.", &group.id)),
+        GroupType::Event if refines => Some(refinement_id("event.", group)),
         GroupType::Event => group.name.clone().map(SignalId::from),
-        GroupType::Metric if refines => Some(fix_group_id("metric.", &group.id)),
+        GroupType::Metric if refines => Some(refinement_id("metric.", group)),
         GroupType::Metric => group.metric_name.clone().map(SignalId::from),
         GroupType::MetricGroup | GroupType::Scope | GroupType::Undefined => None,
     }
@@ -503,7 +513,7 @@ pub fn convert_v1_to_v2(
         };
         if is_refinement {
             entity_refinements.push(entity::EntityRefinement {
-                id: fix_group_id("entity.", &g.id),
+                id: refinement_id("entity.", g),
                 entity,
             });
         } else {
@@ -608,7 +618,7 @@ pub fn convert_v1_to_v2(
                     let provenance = get_provenance(g);
                     let links = convert_span_links(g, &span_types, false, &c, &v2_catalog)?;
                     span_refinements.push(V2SpanRefinement {
-                        id: fix_span_group_id(&g.id),
+                        id: refinement_id("span.", g),
                         span: V2Span {
                             requirement_level: None,
                             r#type: span_type,
@@ -661,7 +671,7 @@ pub fn convert_v1_to_v2(
                         });
                     } else {
                         event_refinements.push(event::EventRefinement {
-                            id: fix_group_id("event.", &g.id),
+                            id: refinement_id("event.", g),
                             event,
                         });
                     }
@@ -721,7 +731,7 @@ pub fn convert_v1_to_v2(
                 };
                 if is_refinement {
                     metric_refinements.push(metric::MetricRefinement {
-                        id: fix_group_id("metric.", &g.id),
+                        id: refinement_id("metric.", g),
                         metric,
                     });
                 } else {
