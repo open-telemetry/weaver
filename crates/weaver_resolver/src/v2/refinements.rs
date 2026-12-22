@@ -98,22 +98,15 @@ impl<'a> BaseSignalIndex<'a> {
         }
     }
 
-    /// Looks up a local base signal index in `map` by `parent_ref` or `stripped_ref`.
-    fn lookup_index(
-        map: &HashMap<&'a str, usize>,
-        parent_ref: &SignalId,
-        stripped_ref: &SignalId,
-    ) -> Option<usize> {
-        let raw: &str = parent_ref.as_ref();
-        let stripped: &str = stripped_ref.as_ref();
-        map.get(raw).or_else(|| map.get(stripped)).copied()
+    /// Looks up a local base signal index in `map` by `parent_ref`.
+    fn lookup_index(map: &HashMap<&'a str, usize>, parent_ref: &SignalId) -> Option<usize> {
+        map.get(parent_ref.as_ref() as &str).copied()
     }
 
     /// Returns an `InvalidRefinement` error if `parent_ref` matches a local base signal of a different kind.
     fn check_wrong_kind(
         &self,
         parent_ref: &SignalId,
-        stripped_ref: &SignalId,
         refinement_id: &SignalId,
         expected_kind: SignalKind,
     ) -> Option<Error> {
@@ -127,13 +120,13 @@ impl<'a> BaseSignalIndex<'a> {
                 continue;
             }
             let matched_id: Option<&str> = match kind {
-                SignalKind::Span => Self::lookup_index(&self.spans, parent_ref, stripped_ref)
+                SignalKind::Span => Self::lookup_index(&self.spans, parent_ref)
                     .map(|i| self.signals.spans[i].r#type.as_ref()),
-                SignalKind::Metric => Self::lookup_index(&self.metrics, parent_ref, stripped_ref)
+                SignalKind::Metric => Self::lookup_index(&self.metrics, parent_ref)
                     .map(|i| self.signals.metrics[i].name.as_ref()),
-                SignalKind::Event => Self::lookup_index(&self.events, parent_ref, stripped_ref)
+                SignalKind::Event => Self::lookup_index(&self.events, parent_ref)
                     .map(|i| self.signals.events[i].name.as_ref()),
-                SignalKind::Entity => Self::lookup_index(&self.entities, parent_ref, stripped_ref)
+                SignalKind::Entity => Self::lookup_index(&self.entities, parent_ref)
                     .map(|i| self.signals.entities[i].r#type.as_ref()),
             };
             if let Some(matched_id) = matched_id {
@@ -491,7 +484,6 @@ trait RefinementKindSpec {
     fn find_local_base<'a>(
         base_index: &BaseSignalIndex<'a>,
         parent_ref: &SignalId,
-        stripped_ref: &SignalId,
     ) -> Option<&'a Self::Resolved>;
     /// Returns `true` if `resolved` carries `dependency_resolution.exclude: true`.
     fn is_resolved_excluded(resolved: &Self::Resolved) -> bool;
@@ -517,24 +509,11 @@ trait RefinementKindSpec {
 
 /// Returns `true` if `index` contains a local refinement of `kind` matching `parent_ref`.
 fn has_local_refinement(index: &Index, kind: SignalKind, parent_ref: &SignalId) -> bool {
-    let stripped = kind.normalize_id(parent_ref);
     match kind {
-        SignalKind::Span => {
-            index.span_refinements().contains_key(parent_ref)
-                || index.span_refinements().contains_key(&stripped)
-        }
-        SignalKind::Metric => {
-            index.metric_refinements().contains_key(parent_ref)
-                || index.metric_refinements().contains_key(&stripped)
-        }
-        SignalKind::Event => {
-            index.event_refinements().contains_key(parent_ref)
-                || index.event_refinements().contains_key(&stripped)
-        }
-        SignalKind::Entity => {
-            index.entity_refinements().contains_key(parent_ref)
-                || index.entity_refinements().contains_key(&stripped)
-        }
+        SignalKind::Span => index.span_refinements().contains_key(parent_ref),
+        SignalKind::Metric => index.metric_refinements().contains_key(parent_ref),
+        SignalKind::Event => index.event_refinements().contains_key(parent_ref),
+        SignalKind::Entity => index.entity_refinements().contains_key(parent_ref),
     }
 }
 
@@ -560,18 +539,13 @@ fn resolve_kind_refinements<'a, S: RefinementKindSpec, C: SchemaCacheLookup>(
         };
         let is_ref_excluded = is_excluded(S::annotations(raw));
         let parent_ref = S::parent_ref(raw);
-        let stripped_parent_ref = S::KIND.normalize_id(parent_ref);
 
-        let parent = if let Some(base) =
-            S::find_local_base(base_index, parent_ref, &stripped_parent_ref)
-        {
+        let parent = if let Some(base) = S::find_local_base(base_index, parent_ref) {
             ParentSnapshot {
                 excluded: S::is_resolved_excluded(base),
                 signal: base.clone(),
             }
-        } else if let Some(err) =
-            base_index.check_wrong_kind(parent_ref, &stripped_parent_ref, &refinement_id, S::KIND)
-        {
+        } else if let Some(err) = base_index.check_wrong_kind(parent_ref, &refinement_id, S::KIND) {
             fatal_errors.push(err);
             continue;
         } else {
@@ -693,9 +667,8 @@ impl RefinementKindSpec for MetricRefinementSpec {
     fn find_local_base<'a>(
         base_index: &BaseSignalIndex<'a>,
         parent_ref: &SignalId,
-        stripped_ref: &SignalId,
     ) -> Option<&'a Self::Resolved> {
-        BaseSignalIndex::lookup_index(&base_index.metrics, parent_ref, stripped_ref)
+        BaseSignalIndex::lookup_index(&base_index.metrics, parent_ref)
             .map(|i| &base_index.signals.metrics[i])
     }
 
@@ -808,9 +781,8 @@ impl RefinementKindSpec for SpanRefinementSpec {
     fn find_local_base<'a>(
         base_index: &BaseSignalIndex<'a>,
         parent_ref: &SignalId,
-        stripped_ref: &SignalId,
     ) -> Option<&'a Self::Resolved> {
-        BaseSignalIndex::lookup_index(&base_index.spans, parent_ref, stripped_ref)
+        BaseSignalIndex::lookup_index(&base_index.spans, parent_ref)
             .map(|i| &base_index.signals.spans[i])
     }
 
@@ -960,9 +932,8 @@ impl RefinementKindSpec for EventRefinementSpec {
     fn find_local_base<'a>(
         base_index: &BaseSignalIndex<'a>,
         parent_ref: &SignalId,
-        stripped_ref: &SignalId,
     ) -> Option<&'a Self::Resolved> {
-        BaseSignalIndex::lookup_index(&base_index.events, parent_ref, stripped_ref)
+        BaseSignalIndex::lookup_index(&base_index.events, parent_ref)
             .map(|i| &base_index.signals.events[i])
     }
 
@@ -1065,9 +1036,8 @@ impl RefinementKindSpec for EntityRefinementSpec {
     fn find_local_base<'a>(
         base_index: &BaseSignalIndex<'a>,
         parent_ref: &SignalId,
-        stripped_ref: &SignalId,
     ) -> Option<&'a Self::Resolved> {
-        BaseSignalIndex::lookup_index(&base_index.entities, parent_ref, stripped_ref)
+        BaseSignalIndex::lookup_index(&base_index.entities, parent_ref)
             .map(|i| &base_index.signals.entities[i])
     }
 

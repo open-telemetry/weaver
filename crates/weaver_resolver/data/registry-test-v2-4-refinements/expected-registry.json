@@ -45,63 +45,6 @@
       }
     },
     {
-      "id": "entity.refined.entity",
-      "type": "entity",
-      "brief": "Refined entity",
-      "stability": "stable",
-      "attributes": [
-        0,
-        6,
-        9
-      ],
-      "name": "entity.refined.entity",
-      "lineage": {
-        "provenance": {
-          "schema_url": "https://default/0.1.0",
-          "path": "data/registry-test-v2-4-refinements/registry/v2-refinements.yaml"
-        },
-        "extends_group": "entity.base.entity",
-        "attributes": {
-          "test.attr": {
-            "source_group": "registry.data.registry-test-v2-4-refinements.registry.v2-refinements",
-            "inherited_fields": [
-              "note",
-              "stability"
-            ],
-            "locally_overridden_fields": [
-              "brief",
-              "requirement_level",
-              "role"
-            ]
-          },
-          "test.attr2": {
-            "source_group": "registry.data.registry-test-v2-4-refinements.registry.v2-refinements",
-            "inherited_fields": [
-              "note",
-              "requirement_level",
-              "stability"
-            ],
-            "locally_overridden_fields": [
-              "brief",
-              "role"
-            ]
-          },
-          "test.attr3": {
-            "source_group": "registry.data.registry-test-v2-4-refinements.registry.v2-refinements",
-            "inherited_fields": [
-              "note",
-              "requirement_level",
-              "stability"
-            ],
-            "locally_overridden_fields": [
-              "brief",
-              "role"
-            ]
-          }
-        }
-      }
-    },
-    {
       "id": "event.base.event",
       "type": "event",
       "brief": "Base event",
@@ -112,20 +55,6 @@
           "schema_url": "https://default/0.1.0",
           "path": "data/registry-test-v2-4-refinements/registry/v2-refinements.yaml"
         }
-      }
-    },
-    {
-      "id": "event.refined.event",
-      "type": "event",
-      "brief": "Refined event",
-      "stability": "stable",
-      "name": "base.event",
-      "lineage": {
-        "provenance": {
-          "schema_url": "https://default/0.1.0",
-          "path": "data/registry-test-v2-4-refinements/registry/v2-refinements.yaml"
-        },
-        "extends_group": "event.base.event"
       }
     },
     {
@@ -173,7 +102,78 @@
       }
     },
     {
-      "id": "metric.refined.metric",
+      "id": "refined.entity",
+      "type": "entity",
+      "brief": "Refined entity",
+      "stability": "stable",
+      "attributes": [
+        0,
+        6,
+        9
+      ],
+      "name": "refined.entity",
+      "lineage": {
+        "provenance": {
+          "schema_url": "https://default/0.1.0",
+          "path": "data/registry-test-v2-4-refinements/registry/v2-refinements.yaml"
+        },
+        "extends_group": "entity.base.entity",
+        "attributes": {
+          "test.attr": {
+            "source_group": "registry.data.registry-test-v2-4-refinements.registry.v2-refinements",
+            "inherited_fields": [
+              "note",
+              "stability"
+            ],
+            "locally_overridden_fields": [
+              "brief",
+              "requirement_level",
+              "role"
+            ]
+          },
+          "test.attr2": {
+            "source_group": "registry.data.registry-test-v2-4-refinements.registry.v2-refinements",
+            "inherited_fields": [
+              "note",
+              "requirement_level",
+              "stability"
+            ],
+            "locally_overridden_fields": [
+              "brief",
+              "role"
+            ]
+          },
+          "test.attr3": {
+            "source_group": "registry.data.registry-test-v2-4-refinements.registry.v2-refinements",
+            "inherited_fields": [
+              "note",
+              "requirement_level",
+              "stability"
+            ],
+            "locally_overridden_fields": [
+              "brief",
+              "role"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "refined.event",
+      "type": "event",
+      "brief": "Refined event",
+      "stability": "stable",
+      "name": "base.event",
+      "lineage": {
+        "provenance": {
+          "schema_url": "https://default/0.1.0",
+          "path": "data/registry-test-v2-4-refinements/registry/v2-refinements.yaml"
+        },
+        "extends_group": "event.base.event"
+      }
+    },
+    {
+      "id": "refined.metric",
       "type": "metric",
       "brief": "Refined metric",
       "stability": "stable",
@@ -233,6 +233,21 @@
       }
     },
     {
+      "id": "refined.span",
+      "type": "span",
+      "brief": "Refined span",
+      "stability": "stable",
+      "span_kind": "client",
+      "name": "refined.span",
+      "lineage": {
+        "provenance": {
+          "schema_url": "https://default/0.1.0",
+          "path": "data/registry-test-v2-4-refinements/registry/v2-refinements.yaml"
+        },
+        "extends_group": "span.base.span"
+      }
+    },
+    {
       "id": "registry.data.registry-test-v2-4-refinements.registry.v2-refinements",
       "type": "attribute_group",
       "brief": "<synthetic v2>",
@@ -260,21 +275,6 @@
           "schema_url": "https://default/0.1.0",
           "path": "data/registry-test-v2-4-refinements/registry/v2-refinements.yaml"
         }
-      }
-    },
-    {
-      "id": "span.refined.span",
-      "type": "span",
-      "brief": "Refined span",
-      "stability": "stable",
-      "span_kind": "client",
-      "name": "span.refined.span",
-      "lineage": {
-        "provenance": {
-          "schema_url": "https://default/0.1.0",
-          "path": "data/registry-test-v2-4-refinements/registry/v2-refinements.yaml"
-        },
-        "extends_group": "span.base.span"
       }
     },
     {

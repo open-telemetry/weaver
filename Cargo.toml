@@ -27,13 +27,13 @@ members = ["crates/*"]
 exclude = ["fuzz", "target"]
 
 [workspace.package]
-version = "0.29.0"
+version = "0.30.0"
 authors = ["OpenTelemetry"]
 edition = "2021"
 repository = "https://github.com/open-telemetry/weaver"
 license = "Apache-2.0"
 publish = false
-rust-version = "1.89.0"
+rust-version = "1.95.0"
 
 [workspace.dependencies]
 serde = { version = "1.0.228", features = ["derive", "rc"] }
