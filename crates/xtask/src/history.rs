@@ -4,9 +4,12 @@ use crate::git::remote_tags;
 use anyhow::Context;
 use assert_cmd::Command;
 use semver::Version;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const REPO_URL: &str = "https://github.com/open-telemetry/semantic-conventions";
+const TEMP_DIR: &str = "history-temp";
 /// Minimum supported semantic-conventions tag (v1.26.0 and v1.27.0 contain
 /// non-compliant YAML 1.2 multiline quoted scalar indentation in exception.yaml).
 const START_TAG: &str = "v1.28.0";
@@ -18,9 +21,23 @@ fn parse_version(tag: &str) -> anyhow::Result<Version> {
         .with_context(|| format!("The provided version `{tag}` is not a valid semver."))
 }
 
+/// Downloads the release archive of `tag` into `TEMP_DIR`.
+#[cfg(not(tarpaulin_include))]
+fn download(tag: &str) -> anyhow::Result<PathBuf> {
+    let path = Path::new(TEMP_DIR).join(format!("{tag}.zip"));
+    let status = std::process::Command::new("curl")
+        .args(["-fsSL", "--retry", "3", "-o"])
+        .arg(&path)
+        .arg(format!("{REPO_URL}/archive/refs/tags/{tag}.zip"))
+        .status()
+        .context("Failed to run curl.")?;
+    anyhow::ensure!(status.success(), "Failed to download the {tag} archive.");
+    Ok(path)
+}
+
 /// Runs `weaver registry check` on a release archive; returns true on success.
 #[cfg(not(tarpaulin_include))]
-fn check(tag: &str, v2: bool) -> anyhow::Result<bool> {
+fn check(tag: &str, archive: &Path, v2: bool) -> anyhow::Result<bool> {
     let label = if v2 {
         format!("{tag} --v2")
     } else {
@@ -28,7 +45,7 @@ fn check(tag: &str, v2: bool) -> anyhow::Result<bool> {
     };
     let mut cmd = Command::cargo_bin("weaver").context("Failed to create the cargo command.")?;
     cmd.args(["--quiet", "registry", "check", "-r"])
-        .arg(format!("{REPO_URL}/archive/refs/tags/{tag}.zip[model]"));
+        .arg(format!("{}[model]", archive.display()));
     if v2 {
         cmd.arg("--v2");
     }
@@ -69,15 +86,26 @@ pub fn run(start_version: Option<String>) -> anyhow::Result<()> {
         tags.iter().map(|(_, tag)| tag).collect::<Vec<_>>()
     );
 
-    let mut failed = false;
-    for (version, tag) in &tags {
-        failed |= !check(tag, false)?;
-        if *version >= v2_start {
-            failed |= !check(tag, true)?;
-        }
-    }
-    if failed {
+    let _ = fs::remove_dir_all(TEMP_DIR);
+    fs::create_dir_all(TEMP_DIR)?;
+    let result = check_all(&tags, &v2_start);
+    let _ = fs::remove_dir_all(TEMP_DIR);
+    if !result? {
         anyhow::bail!("Some versions failed the registry check.");
     }
     Ok(())
+}
+
+/// Returns true if every check passed.
+#[cfg(not(tarpaulin_include))]
+fn check_all(tags: &[(Version, String)], v2_start: &Version) -> anyhow::Result<bool> {
+    let mut ok = true;
+    for (version, tag) in tags {
+        let archive = download(tag)?;
+        ok &= check(tag, &archive, false)?;
+        if version >= v2_start {
+            ok &= check(tag, &archive, true)?;
+        }
+    }
+    Ok(ok)
 }
