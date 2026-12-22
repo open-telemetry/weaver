@@ -806,33 +806,8 @@ impl V1Dependency {
 impl EntityLookup for V1Dependency {
     /// Looks up an entity's origin and exclusion status in the underlying V1 schema.
     fn lookup_entity(&self, name: &str) -> Option<EntityLocation> {
-        lookup_entity_as_v2(self.schema(), name)
+        self.schema().lookup_entity(name)
     }
-}
-
-/// Like `V1Schema::lookup_entity`, but matches v2 entity refinements only by their id as written,
-/// as native resolution does for local refinements. Other entity groups match by id, id without
-/// `entity.`, or `name`.
-fn lookup_entity_as_v2(schema: &V1Schema, name: &str) -> Option<EntityLocation> {
-    let my_schema_url = SchemaUrl::try_from(schema.schema_url.as_str()).ok()?;
-    schema
-        .registry
-        .groups
-        .iter()
-        .filter(|g| g.r#type == GroupType::Entity)
-        .find(|g| {
-            g.id == name
-                || (!(g.is_v2 && is_refinement_of(g))
-                    && (g.id.strip_prefix("entity.") == Some(name)
-                        || g.name.as_deref() == Some(name)))
-        })
-        .map(|g| EntityLocation {
-            origin: g
-                .provenance()
-                .map(|prov| prov.schema_url)
-                .unwrap_or(my_schema_url),
-            excluded: g.annotations.as_ref().is_some_and(is_excluded),
-        })
 }
 
 #[cfg(test)]

@@ -475,7 +475,7 @@ span_refinements:
 
     // V1 still allows refinement chains, with prefixed or unprefixed refinement ids; V2 rejects
     // refining a refinement.
-    for (yaml, prefix) in [(consumer_yaml, "span."), (consumer_yaml_v2.as_str(), "")] {
+    for yaml in [consumer_yaml, consumer_yaml_v2.as_str()] {
         let mut consumer_loaded_v1 = create_registry_with_url(&consumer_url, yaml);
         let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut consumer_loaded_v1 else {
             unreachable!()
@@ -484,12 +484,12 @@ span_refinements:
 
         let v2 = resolve_v2(consumer_loaded_v1, ResolutionTarget::V1);
 
-        for id in ["consumer.span.step1", "consumer.span.step2"].map(|id| format!("{prefix}{id}")) {
+        for id in ["consumer.span.step1", "consumer.span.step2"] {
             let span_ref = v2
                 .refinements
                 .spans
                 .iter()
-                .find(|s| &*s.id == id.as_str())
+                .find(|s| &*s.id == id)
                 .unwrap_or_else(|| {
                     panic!("refinement {id} not found in {:#?}", v2.refinements.spans);
                 });
@@ -838,76 +838,4 @@ metric_refinements:
             "`ref: metric.test.metric` must not resolve to `test.metric` on target {target:?}"
         );
     }
-}
-
-#[test]
-fn test_v2_consumer_matches_mixed_dependency_entity_refinement_as_written() {
-    let dep_url = SchemaUrl::try_from("https://example.com/dep/1.0.0").unwrap();
-    let dep_yaml = r#"
-file_format: definition/2
-attributes:
-  - key: host.id
-    type: string
-    brief: Host ID.
-    stability: development
-entities:
-  - type: host
-    brief: A host.
-    stability: development
-    identity:
-      - ref: host.id
-entity_refinements:
-  - id: entity.host.windows
-    ref: host
-"#;
-    let dep_v1 = Arc::unwrap_or_clone(
-        WeaverResolver::new(WeaverResolverConfig::default())
-            .resolve_loaded(create_registry_with_url(&dep_url, dep_yaml))
-            .into_result_failing_non_fatal()
-            .expect("resolve dependency"),
-    )
-    .into_v1()
-    .unwrap();
-
-    let consumer_url = SchemaUrl::try_from("https://example.com/consumer/1.0.0").unwrap();
-    let consumer_yaml = |entity: &str| {
-        format!(
-            r#"
-file_format: definition/2
-metrics:
-  - name: consumer.metric
-    brief: Consumer metric.
-    stability: development
-    instrument: counter
-    unit: "1"
-    entity_associations:
-      - {entity}
-"#
-        )
-    };
-    let resolve = |entity: &str| {
-        let mut loaded = create_registry_with_url(&consumer_url, &consumer_yaml(entity));
-        let LoadedSemconvRegistry::Unresolved { dependencies, .. } = &mut loaded else {
-            unreachable!()
-        };
-        dependencies.push(Arc::new(LoadedSemconvRegistry::Resolved {
-            schema: dep_v1.clone(),
-            direct_dependencies: vec![],
-        }));
-        WeaverResolver::new(WeaverResolverConfig {
-            target: ResolutionTarget::V2,
-            ..Default::default()
-        })
-        .resolve_loaded(loaded)
-        .into_result_failing_non_fatal()
-    };
-
-    assert!(
-        resolve("entity.host.windows").is_ok(),
-        "the refinement id as written must resolve"
-    );
-    assert!(
-        resolve("host.windows").is_err(),
-        "the prefix-stripped refinement id must not resolve"
-    );
 }

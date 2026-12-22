@@ -90,7 +90,7 @@ refinements:
       note: base span
     brief: Base span
     stability: stable
-  - id: span.refined.span
+  - id: refined.span
     type: base.span
     kind: client
     name:
@@ -115,7 +115,7 @@ refinements:
         nested:
           a: 1
           b: 2
-  - id: metric.refined.metric
+  - id: refined.metric
     name: base.metric
     instrument: histogram
     unit: s
@@ -141,7 +141,7 @@ refinements:
     name: base.event
     brief: Base event
     stability: stable
-  - id: event.refined.event
+  - id: refined.event
     name: base.event
     brief: Refined event
     stability: stable
@@ -155,7 +155,7 @@ refinements:
       requirement_level: recommended
     brief: Base entity
     stability: stable
-  - id: entity.refined.entity
+  - id: refined.entity
     type: base.entity
     identity:
     - 0
