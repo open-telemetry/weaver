@@ -355,6 +355,15 @@ pub enum Error {
         error: String,
     },
 
+    /// Invalid annotation filter path syntax.
+    #[error("Invalid annotation path `{path}`: {error}")]
+    InvalidAnnotationPath {
+        /// The rejected path string.
+        path: String,
+        /// The validation error message.
+        error: String,
+    },
+
     /// An internal logic error that should not occur in normal operation.
     #[error("Internal error: {0}")]
     InternalError(String),

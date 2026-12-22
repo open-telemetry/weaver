@@ -669,6 +669,8 @@ Packages a semantic convention registry into a self-contained artifact.
 * `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `-o`, `--output <OUTPUT>` — Path to the directory where the package will be written. [default: output]
 * `--resolved-registry-uri <RESOLVED_REGISTRY_URI>` — URI where the resolved registry artifact will eventually be published. This value is embedded in the publication manifest as `resolved_registry_uri`
+* `--allow-annotation <PATH>` — Dot-separated annotation path to keep (repeatable). Supports `*` segment wildcards and JSON-quoted keys (e.g. `value`, `*.policy_exceptions`, `"com.example".flag`, or `*` to keep all). Strips all annotations by default when omitted in both config and CLI; strictly narrows `[package.annotations].allow` when set in config
+* `--deny-annotation <PATH>` — Dot-separated annotation path to remove after applying allowlists (repeatable). Supports `*` segment wildcards and JSON-quoted keys. Unions with `[package.annotations].deny`. Setting only `--deny-annotation` without an allowlist still strips all annotations by default
 * `-p`, `--policy <POLICIES>` — Optional list of policy files or directories to check against the files of the semantic convention registry.  If a directory is provided all `.rego` files in the directory will be loaded
 * `--skip-policies <SKIP_POLICIES>` — Skip the policy checks. A bare `--skip-policies` means `true`; use the `=` form (e.g. `--skip-policies=false`) to override a `.weaver.toml` value from the CLI. [default: false]
 

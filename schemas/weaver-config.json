@@ -344,8 +344,12 @@
       "description": "Package a resolved registry for publication (produces `resolved.yaml` and `manifest.yaml`).",
       "type": "object",
       "properties": {
+        "annotations": {
+          "description": "Annotation filtering rules applied before writing `resolved.yaml`.",
+          "$ref": "#/$defs/PackageAnnotationsConfig"
+        },
         "output": {
-          "description": "Path to the directory where the package will be written.\n[default: output]",
+          "description": "Path to the directory where the package will be written.",
           "type": "string",
           "default": "output"
         },
@@ -357,7 +361,8 @@
           ],
           "default": null
         }
-      }
+      },
+      "additionalProperties": false
     },
     "policy": {
       "description": "Policy configuration — which policy files to check against.",
@@ -1075,6 +1080,32 @@
           "const": "profile"
         }
       ]
+    },
+    "PackageAnnotationsConfig": {
+      "description": "Annotation allowlist and denylist rules for `registry package`.\n\nWhen `allow` is omitted, all annotations are stripped by default.\nSetting `allow = [\"*\"]` keeps all annotations unless matched by `deny`.",
+      "type": "object",
+      "properties": {
+        "allow": {
+          "description": "Dot-separated annotation paths to keep. `None` when omitted in config;\n`Some(vec![])` explicitly strips all annotations and cannot be widened by CLI flags.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "string"
+          }
+        },
+        "deny": {
+          "description": "Dot-separated annotation paths to remove after applying allowlists.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "PolicyFindingFilter": {
       "description": "Excludes finding IDs within an optional signal and context scope.",

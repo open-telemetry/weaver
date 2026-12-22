@@ -72,6 +72,12 @@ grpc_port = 4317
 [package]
 output = "output"
 
+# All annotations are stripped by default; use allow = ["*"] to keep all except denied paths.
+# CLI --allow-annotation flags strictly narrow a config allowlist; --deny-annotation flags union.
+[package.annotations]
+allow = ["value", "dependency_resolution.exclude"]
+deny = ["*.policy_exceptions"]
+
 [update-markdown]
 markdown_dir = "docs"
 target = "markdown"

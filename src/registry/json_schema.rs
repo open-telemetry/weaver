@@ -12,8 +12,8 @@ use std::path::PathBuf;
 use weaver_common::diagnostic::DiagnosticMessages;
 use weaver_common::vdir::VirtualDirectoryLoader;
 use weaver_config::{
-    AuthEntry, DiagnosticsConfig, InferConfig, LiveCheckConfig, PolicyConfig, RegistryConfig,
-    ResolveConfig, TemplateConfig, VdirConfig, WeaverConfig,
+    AuthEntry, DiagnosticsConfig, InferConfig, LiveCheckConfig, PackageConfig, PolicyConfig,
+    RegistryConfig, ResolveConfig, TemplateConfig, VdirConfig, WeaverConfig,
 };
 use weaver_forge::config::Params;
 use weaver_forge::v1::registry::ResolvedRegistry;
@@ -40,7 +40,7 @@ struct WeaverConfigSchema {
     #[serde(rename = "live-check")]
     pub live_check: LiveCheckConfig,
     pub mcp: super::mcp::McpConfig,
-    pub package: super::package::PackageConfig,
+    pub package: PackageConfig,
     pub serve: crate::serve::ServeConfig,
     pub stats: super::stats::StatsConfig,
     #[serde(rename = "update-markdown")]
