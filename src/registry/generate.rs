@@ -6,8 +6,6 @@ use std::path::PathBuf;
 
 use clap::{Args, ValueEnum};
 use log::info;
-use schemars::JsonSchema;
-use serde::Deserialize;
 use serde_json::Value;
 
 use weaver_common::diagnostic::DiagnosticMessages;
@@ -24,8 +22,7 @@ use weaver_config::{WeaverCommand, WeaverConfig as ProjectWeaverConfig};
 use weaver_macros::weaver_command;
 
 /// Output format for emitting a resolved registry without templates.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum GenerateFormat {
     /// Pretty-printed JSON.
     Json,
@@ -87,7 +84,6 @@ pub struct RegistryGenerateArgs {
         value_enum,
         conflicts_with_all = ["templates", "config", "param", "params"]
     )]
-    #[config]
     pub format: Option<GenerateFormat>,
 
     /// Parameters to specify the semantic convention registry
@@ -124,23 +120,8 @@ pub(crate) fn parse_key_val(s: &str) -> Result<(String, Value), Error> {
     Ok((s[..pos].to_string(), value))
 }
 
-/// Validate template-only conflicts and positional args when `--format` is set.
+/// Resolve the optional output directory when `--format` is set.
 fn resolve_format_output_dir(args: &RegistryGenerateArgs) -> Result<Option<PathBuf>, Error> {
-    let conflicts: Vec<&str> = [
-        args.templates.as_ref().map(|_| "--templates"),
-        args.config.as_ref().map(|_| "--config"),
-        args.param.as_ref().map(|_| "--param"),
-        args.params.as_ref().map(|_| "--params"),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    if !conflicts.is_empty() {
-        return Err(Error::Config {
-            error: format!("`--format` cannot be used with {}", conflicts.join(", ")),
-        });
-    }
-
     match (&args.target, &args.output) {
         (Some(_), Some(_)) => Err(Error::Config {
             error: "`--format` accepts at most one positional argument (the output directory); got both a target and an output path".to_owned(),
@@ -158,8 +139,7 @@ pub(crate) fn command(
     vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
-    let format_output = cmd_config
-        .config
+    let format_output = args
         .format
         .map(|format| resolve_format_output_dir(args).map(|dir| (format, dir)))
         .transpose()?;
@@ -756,90 +736,6 @@ mod tests {
             assert!(
                 Cli::try_parse_from(&args).is_err(),
                 "expected CLI parse error for {args:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn test_format_config_conflicts_and_both_positionals() {
-        use super::{command, GenerateFormat};
-        use weaver_common::vdir::VirtualDirectoryLoader;
-
-        let temp_cfg = tempfile::NamedTempFile::new().expect("temp config file");
-        std::fs::write(temp_cfg.path(), "[generate]\nformat = \"json\"\n")
-            .expect("write temp config");
-        let cfg = weaver_config::load(temp_cfg.path()).expect("load config");
-        let loader = VirtualDirectoryLoader::new();
-
-        let base_args = || RegistryGenerateArgs {
-            target: None,
-            output: None,
-            templates: None,
-            config: None,
-            param: None,
-            params: None,
-            format: None,
-            registry: RegistryArgs {
-                registry: Some(VirtualDirectoryPath::LocalFolder {
-                    path: "crates/weaver_codegen_test/semconv_registry/".to_owned(),
-                }),
-                ..Default::default()
-            },
-            policy: PolicyArgs {
-                skip_policies: Some(true),
-                ..Default::default()
-            },
-            future: false,
-            diagnostic: Default::default(),
-        };
-
-        let cases: Vec<(&str, RegistryGenerateArgs)> = vec![
-            (
-                "--templates",
-                RegistryGenerateArgs {
-                    templates: Some("templates".to_owned()),
-                    ..base_args()
-                },
-            ),
-            (
-                "--config",
-                RegistryGenerateArgs {
-                    config: Some(vec![PathBuf::from("weaver.yaml")]),
-                    ..base_args()
-                },
-            ),
-            (
-                "--param",
-                RegistryGenerateArgs {
-                    param: Some(vec![("k".to_owned(), serde_json::json!("v"))]),
-                    ..base_args()
-                },
-            ),
-            (
-                "--params",
-                RegistryGenerateArgs {
-                    params: Some(PathBuf::from("params.yaml")),
-                    ..base_args()
-                },
-            ),
-            (
-                "positional argument",
-                RegistryGenerateArgs {
-                    target: Some("rust".to_owned()),
-                    output: Some(PathBuf::from("out")),
-                    format: Some(GenerateFormat::Json),
-                    ..base_args()
-                },
-            ),
-        ];
-
-        for (expected_msg, args) in cases {
-            let err = command(&args, Some(&cfg), &loader)
-                .expect_err(&format!("expected error mentioning {expected_msg}"));
-            let rendered = format!("{err:?}");
-            assert!(
-                rendered.contains(expected_msg),
-                "expected `{expected_msg}` in error: {rendered}"
             );
         }
     }

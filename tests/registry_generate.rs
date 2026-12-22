@@ -611,21 +611,82 @@ fn test_generate_format_stdout_ignores_config_defaults() {
 }
 
 #[test]
+fn test_generate_format_is_cli_only() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/v2_forge");
+    let project = tempfile::tempdir().expect("temp dir");
+    fs::write(
+        project.path().join(".weaver.toml"),
+        format!(
+            "[generate]\nformat = \"json\"\ntemplates = {:?}\n",
+            fixture.join("templates")
+        ),
+    )
+    .expect("write .weaver.toml");
+
+    for (positionals, output_dir) in [
+        (&["markdown", "out"][..], "out"),
+        (&["markdown"][..], "output"),
+    ] {
+        let output = Command::cargo_bin("weaver")
+            .unwrap()
+            .current_dir(project.path())
+            .arg("--quiet")
+            .arg("registry")
+            .arg("generate")
+            .arg("--v2")
+            .arg("-r")
+            .arg(fixture.join("model"))
+            .arg("--skip-policies")
+            .args(positionals)
+            .timeout(std::time::Duration::from_secs(60))
+            .output()
+            .expect("failed to execute generate");
+
+        assert!(
+            output.status.success(),
+            "generate failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(project
+            .path()
+            .join(output_dir)
+            .join("registry.md")
+            .is_file());
+    }
+    assert!(!project.path().join("markdown").exists());
+}
+
+#[test]
 fn test_generate_format_cli_conflicts_and_both_positionals() {
     let registry = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/v2_forge/model");
     let reg = registry.to_str().unwrap();
 
-    let failing_cases: Vec<Vec<&str>> = vec![
-        vec!["--format", "mute", "-r", reg],
-        vec!["--format", "xml", "-r", reg],
-        vec!["--format", "json", "-r", reg, "--templates", "templates"],
-        vec!["--format", "json", "-r", reg, "--config", "weaver.yaml"],
-        vec!["--format", "json", "-r", reg, "-D", "k=v"],
-        vec!["--format", "json", "-r", reg, "--params", "params.yaml"],
-        vec!["--format", "json", "-r", reg, "rust", "out"],
+    let failing_cases = [
+        (vec!["--format", "mute", "-r", reg], "invalid value"),
+        (vec!["--format", "xml", "-r", reg], "invalid value"),
+        (
+            vec!["--format", "json", "-r", reg, "--templates", "templates"],
+            "cannot be used with",
+        ),
+        (
+            vec!["--format", "json", "-r", reg, "--config", "weaver.yaml"],
+            "cannot be used with",
+        ),
+        (
+            vec!["--format", "json", "-r", reg, "-D", "k=v"],
+            "cannot be used with",
+        ),
+        (
+            vec!["--format", "json", "-r", reg, "--params", "params.yaml"],
+            "cannot be used with",
+        ),
+        (
+            vec!["--format", "json", "-r", reg, "rust", "out"],
+            "accepts at most one positional argument",
+        ),
     ];
 
-    for extra_args in failing_cases {
+    for (extra_args, expected_error) in failing_cases {
         let mut cmd = Command::cargo_bin("weaver").unwrap();
         let output = cmd
             .arg("--quiet")
@@ -639,6 +700,11 @@ fn test_generate_format_cli_conflicts_and_both_positionals() {
         assert!(
             !output.status.success(),
             "expected failure for args {extra_args:?}"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(expected_error),
+            "unexpected error: {stderr}"
         );
     }
 }

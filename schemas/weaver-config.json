@@ -151,17 +151,6 @@
       "description": "Generate artifacts from a semantic convention registry using Jinja templates.",
       "type": "object",
       "properties": {
-        "format": {
-          "description": "Output format for emitting the resolved registry without templates.\nWrites to stdout unless an output directory is passed as the single\npositional argument, which creates `<dir>/resolved_registry.<ext>`.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/GenerateFormat"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "output": {
           "description": "Path to the directory where the generated artifacts will be saved.\nDefault is the `output` directory.",
           "type": "string",
@@ -838,26 +827,6 @@
       },
       "required": [
         "level"
-      ]
-    },
-    "GenerateFormat": {
-      "description": "Output format for emitting a resolved registry without templates.",
-      "oneOf": [
-        {
-          "description": "Pretty-printed JSON.",
-          "type": "string",
-          "const": "json"
-        },
-        {
-          "description": "YAML.",
-          "type": "string",
-          "const": "yaml"
-        },
-        {
-          "description": "Compact JSON, one object per line.",
-          "type": "string",
-          "const": "jsonl"
-        }
       ]
     },
     "InferOtlpConfig": {
