@@ -2,7 +2,10 @@
 
 ![Docker Image Version](https://img.shields.io/docker/v/otel/weaver?sort=semver&label=Latest%20docker%20image%20version)
 
-Weaver provides a [docker image](https://hub.docker.com/r/otel/weaver) for development purposes. However, as most docker
+Weaver provides a Docker image published to both [Docker Hub](https://hub.docker.com/r/otel/weaver) (`otel/weaver`)
+and [GitHub Container Registry](https://github.com/open-telemetry/weaver/pkgs/container/weaver) (`ghcr.io/open-telemetry/weaver`)
+for development and CI purposes. You can use `ghcr.io/open-telemetry/weaver` in place of `otel/weaver` in any of the
+commands below. However, as most Docker
 containers being used for Development, some care must be taken in setting up the development environment. This guide
 showcases how to safely leverage the image to leverage the local filesystem without requiring root access.
 
