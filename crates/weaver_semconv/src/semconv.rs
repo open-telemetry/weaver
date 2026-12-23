@@ -9,6 +9,7 @@ use crate::schema_url::SchemaUrl;
 use crate::v1::group::GroupSpec;
 use crate::v1::semconv::Imports as V1Imports;
 pub use crate::v1::semconv::{SemConvSpecV1, SemConvSpecV1WithProvenance};
+use crate::v2::is_v2_file_format;
 use crate::v2::{
     attribute::AttributeDef,
     attribute_group::AttributeGroup,
@@ -110,7 +111,7 @@ fn provenance_path_to_name(path: &str) -> String {
 enum FileFormat {
     /// Explicit `file_format: definition/1` (or legacy `version: 1`).
     V1,
-    /// Explicit `file_format: definition/2` (or legacy `version: 2`).
+    /// Explicit `file_format: definition/2` or `definition/2.<minor>` (or legacy `version: 2`).
     V2,
     /// No `file_format` or `version` field — treated as V1.
     Unversioned,
@@ -142,8 +143,10 @@ impl FileFormat {
             .and_then(|v| v.as_str())
             .map(|s| s.to_owned());
 
-        let is_v2 =
-            file_format == Some("definition/2".to_owned()) || version == Some("2".to_owned());
+        let is_v2 = file_format
+            .as_deref()
+            .is_some_and(|f| is_v2_file_format(f, "definition"))
+            || version == Some("2".to_owned());
         let is_v1 =
             file_format == Some("definition/1".to_owned()) || version == Some("1".to_owned());
 
@@ -804,6 +807,25 @@ mod tests {
             group_ids[0]
         );
         assert_eq!("span.group2", group_ids[1]);
+    }
+
+    #[test]
+    fn test_newer_definition_minor_is_v2() {
+        for file_format in ["definition/2.0", "definition/2.1"] {
+            let spec = format!(
+                "file_format: '{file_format}'\nattributes:\n- key: attr1\n  stability: stable\n  brief: b\n  type: string\n"
+            );
+            let (semconv_spec, _) = semconv_from_file(&spec)
+                .into_result_with_non_fatal()
+                .unwrap();
+            assert!(
+                matches!(semconv_spec.spec, Versioned::V2(_)),
+                "{file_format}"
+            );
+        }
+        assert!(semconv_from_file("file_format: 'definition/3.0'\n")
+            .into_result_with_non_fatal()
+            .is_err());
     }
 
     #[test]

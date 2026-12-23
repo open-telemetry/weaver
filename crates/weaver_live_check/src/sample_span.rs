@@ -13,7 +13,7 @@ use crate::{
     advice::add_entity_association_findings,
     cel::{attribute_map, bind_signal_context, Matchable},
     live_checker::LiveChecker,
-    matcher::SampleMatch,
+    matcher::{SampleMatch, SignalKind},
     sample_attribute::SampleAttribute,
     sample_instrumentation_scope::SampleInstrumentationScope,
     sample_resource::SampleResource,
@@ -135,7 +135,9 @@ impl LiveCheckRunner for SampleSpan {
         );
         self.live_check_result = Some(result);
         stats.maybe_add_live_check_result(self.live_check_result.as_ref());
-        if let Some(VersionedSignal::V2(MatchedSignalV2::Span(span))) =
+        if let Some((id, base_id)) = sample_match.refinement() {
+            stats.add_refinement_to_coverage(SignalKind::Span, id, base_id);
+        } else if let Some(VersionedSignal::V2(MatchedSignalV2::Span(span))) =
             sample_match.signal.as_deref()
         {
             stats.add_span_type_to_coverage(&span.r#type);
