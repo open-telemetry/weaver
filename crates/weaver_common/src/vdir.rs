@@ -472,9 +472,18 @@ impl VirtualDirectoryLoader {
                 refspec,
             } => Self::try_from_git_url(url, sub_folder, refspec, vdir_path_repr),
             LocalArchive { path, sub_folder } => {
-                // Create a temporary directory for the virtual directory that will be deleted
-                // when the `VirtualDirectory` goes out of scope.
-                let tmp_dir = Self::create_tmp_repo()?;
+                // Local inputs should not require a writable home directory.
+                let mut builder = tempfile::Builder::new();
+                _ = builder.prefix("repo");
+                #[cfg(unix)]
+                {
+                    // The system temp directory may be shared with other users.
+                    use std::os::unix::fs::PermissionsExt;
+                    _ = builder.permissions(std::fs::Permissions::from_mode(0o700));
+                }
+                let tmp_dir = builder.tempdir().map_err(|e| Error::CacheDirNotCreated {
+                    message: e.to_string(),
+                })?;
                 Self::try_from_local_archive(
                     path,
                     sub_folder.as_ref(),
@@ -1241,7 +1250,6 @@ impl VirtualDirectoryLoader {
     /// Create a new `VirtualDirectory` from a local archive.
     /// The archive can be in `.tar.gz` or `.zip` format.
     /// The sub_folder is used to filter the entries inside the archive to unpack.
-    /// The temporary directory is created in the `.weaver/vdir_cache`.
     /// The temporary directory is deleted when the `VirtualDirectory` goes out of scope.
     ///
     /// Arguments:
@@ -2564,6 +2572,10 @@ mod tests {
 
         let tmp_dir = tempfile::tempdir().expect("failed to create temp dir");
         let archive_path = tmp_dir.path().join("badly_behaved.tar.gz");
+        let escaped = format!(
+            "{}-escaped.yaml",
+            tmp_dir.path().file_name().unwrap().to_string_lossy()
+        );
         {
             let file = File::create(&archive_path).expect("failed to create tar.gz");
             let enc = GzEncoder::new(file, Compression::default());
@@ -2581,7 +2593,7 @@ mod tests {
             // 2. Parent directory traversal attempting to escape the unpack dir.
             append_raw_tar_entry(
                 &mut builder,
-                b"archive-root/../escaped.yaml",
+                format!("archive-root/../{escaped}").as_bytes(),
                 tar::EntryType::Regular,
                 None,
                 b"file: escaped\n",
@@ -2632,10 +2644,6 @@ mod tests {
             .parse()
             .expect("failed to parse archive vdir path");
 
-        if let Some(home) = std::env::home_dir() {
-            _ = std::fs::remove_file(home.join(".weaver/vdir_cache/escaped.yaml"));
-        }
-
         let vdir = VirtualDirectoryLoader::default()
             .open(&vdir_path)
             .expect("failed to unpack archive");
@@ -2652,12 +2660,12 @@ mod tests {
             !unpacked_root
                 .parent()
                 .expect("unpacked root has parent")
-                .join("escaped.yaml")
+                .join(&escaped)
                 .exists(),
             "parent traversal entry must not escape unpacked root"
         );
         assert!(
-            !unpacked_root.join("escaped.yaml").exists(),
+            !unpacked_root.join(&escaped).exists(),
             "escaped.yaml must not exist in unpacked root"
         );
         assert!(

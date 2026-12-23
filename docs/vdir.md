@@ -83,7 +83,7 @@ Here's a quick reference for the virtual directory resolution rules:
 
 ## How Each Source Type Resolves
 
-For all remote and archive sources, Weaver creates a temporary directory under `$HOME/.weaver/vdir_cache/repo<random>` to store downloaded files, extracted archives, or cloned Git worktrees. This temporary directory is automatically removed when the command finishes (or when the `VirtualDirectory` handle is dropped).
+For remote sources, Weaver creates a temporary directory under `$HOME/.weaver/vdir_cache/repo<random>` to store downloaded files, extracted archives, or cloned Git worktrees. This temporary directory is automatically removed when the command finishes (or when the `VirtualDirectory` handle is dropped).
 
 ### Local Folder or File
 
@@ -95,7 +95,7 @@ For all remote and archive sources, Weaver creates a temporary directory under `
 ### Local and Remote Archives (`.zip`, `.tar.gz`)
 
 - **Resolution**:
-  - For **Local Archives**, Weaver opens the `.zip` or `.tar.gz` file from disk and extracts it into the temporary cache directory.
+  - For **Local Archives**, Weaver opens the `.zip` or `.tar.gz` file from disk and extracts it into a temporary directory under the system temp directory (controlled by `TMPDIR` on Unix). Weaver removes it when the `VirtualDirectory` handle is dropped.
   - For **Remote Archives**, Weaver first downloads the archive over HTTP(S) into the temporary cache directory and then extracts it.
 - **Top-level directory stripping**: Archive extraction is designed for release source archives (such as GitHub release `.zip` and `.tar.gz` archives), where all files are packaged inside a single top-level directory (for example, `semantic-conventions-1.28.0/model/...`). During extraction, Weaver **automatically strips the first path component** of every archive entry.
 - **Sub-folder extraction (`[<sub_folder>]`)**:
