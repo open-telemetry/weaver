@@ -1,6 +1,6 @@
 # Registry Validation
 
-<kbd>weaver registry check</kbd> ([Usage](usage.md#registry-check))
+<kbd>weaver registry check</kbd> ([Usage](usage.md#weaver-registry-check))
 
 The validation process for a semantic convention registry involves several steps:
 - Loading the semantic convention specifications from a [Virtual Directory (`vdir`)](vdir.md) (such as a local directory, `.zip`/`.tar.gz` archive, remote HTTP(S) URL, or Git repository) specified via `--registry` (and optionally `--baseline-registry`).
