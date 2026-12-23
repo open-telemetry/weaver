@@ -2000,6 +2000,9 @@ mod tests {
             .open(&vdir_path)
             .unwrap();
         let repo_path = repo.path().to_path_buf();
+        if matches!(vdir_path, VirtualDirectoryPath::LocalArchive { .. }) {
+            assert_eq!(repo_path.parent(), Some(std::env::temp_dir().as_path()));
+        }
         // At this point, the repo should be cloned into a temporary directory.
         assert!(repo_path.exists());
         assert!(
