@@ -1082,22 +1082,19 @@
       ]
     },
     "PackageAnnotationsConfig": {
-      "description": "Annotation allowlist and denylist rules for `registry package`.\n\nWhen `allow` is omitted, all annotations are stripped by default.\nSetting `allow = [\"*\"]` keeps all annotations unless matched by `deny`.",
+      "description": "Annotation allowlist and denylist rules for `registry package`.\n\nBuilt-in unfilterable keys (such as `dependency_resolution`) are always preserved in full\nand cannot be listed in `deny`. All other annotations are stripped unless matched by `allow`\nand not matched by `deny`.\n\nPaths are dot-separated segments (max depth 128). Unquoted segments allow ASCII letters,\ndigits, `_`, and `-`; keys with other characters must be JSON-quoted (e.g.\n`\"com.example\".flag`). A wildcard `*` is only allowed as a trailing non-root segment\n(e.g. `code_generation.*`). Exact `key` keeps empty objects (`{}`), whereas `key.*` drops\nempty objects.",
       "type": "object",
       "properties": {
         "allow": {
-          "description": "Dot-separated annotation paths to keep. `None` when omitted in config;\n`Some(vec![])` explicitly strips all annotations and cannot be widened by CLI flags.",
-          "type": [
-            "array",
-            "null"
-          ],
-          "default": null,
+          "description": "Dot-separated annotation paths to keep. Empty by default (only built-in unfilterable\nkeys are preserved).",
+          "type": "array",
+          "default": [],
           "items": {
             "type": "string"
           }
         },
         "deny": {
-          "description": "Dot-separated annotation paths to remove after applying allowlists.",
+          "description": "Dot-separated annotation paths to remove after applying `allow`.",
           "type": "array",
           "default": [],
           "items": {

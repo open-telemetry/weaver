@@ -2,133 +2,76 @@
 
 //! Package a semantic convention registry.
 
+use std::env;
 use std::fs;
-use std::io::BufWriter;
+use std::io::{BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 
 use clap::Args;
 use log::{info, warn};
+use serde::Serialize;
 use weaver_common::log_success;
 
 use weaver_common::diagnostic::{DiagnosticMessage, DiagnosticMessages};
 use weaver_common::vdir::VirtualDirectoryLoader;
-use weaver_config::{
-    excluded_args, override_if_set, CliOverrides, ConfigError, EffectiveDiagnosticConfig,
-    EffectivePolicyConfig, EffectiveRegistryConfig, FieldMapping, PackageConfig, WeaverConfig,
-};
+use weaver_config::{WeaverCommand, WeaverConfig};
 use weaver_forge::annotation_filter::AnnotationFilter;
+use weaver_macros::weaver_command;
 use weaver_semconv::registry_repo::RegistryRepo;
 use weaver_semconv::v2::manifest::{PublicationRegistryManifest, RegistryManifest};
 
 use crate::registry::{load_config, Error, PolicyArgs, RegistryArgs};
-use crate::weaver::WeaverEngine;
+use crate::weaver::{Resolved, WeaverEngine};
 use crate::{DiagnosticArgs, ExitDirectives};
 
 /// Package a resolved registry for publication (produces `resolved.yaml` and `manifest.yaml`).
-#[derive(Debug, Args)]
+#[weaver_command(
+    section = "package",
+    config_type = "::weaver_config::PackageConfig",
+    extra_config_only = "annotations_allow,annotations_deny"
+)]
+#[derive(Debug, Args, WeaverCommand)]
 pub struct RegistryPackageArgs {
     /// Parameters to specify the semantic convention registry
     #[command(flatten)]
+    #[shared(registry)]
     registry: RegistryArgs,
 
-    /// Path to the directory where the package will be written. [default: output]
+    /// Path to the directory where the package will be written.
     #[arg(short, long)]
+    #[config(default = "output")]
     output: Option<PathBuf>,
 
     /// URI where the resolved registry artifact will eventually be published.
     /// This value is embedded in the publication manifest as `resolved_registry_uri`.
     #[arg(long, alias = "resolved-schema-uri")]
+    #[config]
     resolved_registry_uri: Option<String>,
-
-    /// Dot-separated annotation path to keep (repeatable). Supports `*` segment wildcards
-    /// and JSON-quoted keys (e.g. `value`, `*.policy_exceptions`, `"com.example".flag`,
-    /// or `*` to keep all). Strips all annotations by default when omitted in both config
-    /// and CLI; strictly narrows `[package.annotations].allow` when set in config.
-    #[arg(long, value_name = "PATH")]
-    allow_annotation: Option<Vec<String>>,
-
-    /// Dot-separated annotation path to remove after applying allowlists (repeatable).
-    /// Supports `*` segment wildcards and JSON-quoted keys. Unions with
-    /// `[package.annotations].deny`. Setting only `--deny-annotation` without an allowlist
-    /// still strips all annotations by default.
-    #[arg(long, value_name = "PATH")]
-    deny_annotation: Option<Vec<String>>,
 
     /// Policy parameters
     #[command(flatten)]
+    #[shared(policy)]
     policy: PolicyArgs,
 
     /// Parameters to specify the diagnostic format.
     #[command(flatten)]
+    #[shared(diagnostic)]
     pub diagnostic: DiagnosticArgs,
 }
 
-impl CliOverrides for RegistryPackageArgs {
-    type Config = PackageConfig;
-
-    const SUBCOMMAND: &'static str = "package";
-
-    fn extract_config(weaver_config: &WeaverConfig) -> Result<Self::Config, ConfigError> {
-        weaver_config.command_config("package")
-    }
-
-    fn apply_overrides(&self, config: &mut Self::Config) {
-        override_if_set!(config.output, self.output);
-        override_if_set!(
-            config.resolved_registry_uri,
-            self.resolved_registry_uri,
-            optional
-        );
-        config.annotations.narrow_with(
-            self.allow_annotation.as_deref(),
-            self.deny_annotation.as_deref(),
-        );
-    }
-
-    fn excluded_args() -> &'static [&'static str] {
-        excluded_args!(
-            RegistryArgs::EXCLUDED_ARGS,
-            PolicyArgs::EXCLUDED_ARGS,
-            DiagnosticArgs::EXCLUDED_ARGS
-        )
-    }
-
-    fn field_mappings() -> &'static [FieldMapping] {
-        &[
-            FieldMapping {
-                config_name: "annotations_allow",
-                cli_name: "allow_annotation",
-            },
-            FieldMapping {
-                config_name: "annotations_deny",
-                cli_name: "deny_annotation",
-            },
-        ]
-    }
-
-    fn apply_registry_overrides(&self, config: &mut EffectiveRegistryConfig) {
-        self.registry.apply_to(config);
-    }
-
-    fn apply_policy_overrides(&self, config: &mut EffectivePolicyConfig) {
-        self.policy.apply_to(config);
-    }
-
-    fn apply_diagnostic_overrides(&self, config: &mut EffectiveDiagnosticConfig) {
-        self.diagnostic.apply_to(config);
-    }
-}
-
-fn write_yaml(path: &Path, data: &impl serde::Serialize) -> Result<(), DiagnosticMessages> {
+fn write_yaml(path: &Path, data: &impl Serialize) -> Result<(), DiagnosticMessages> {
     let file = fs::File::create(path).map_err(|e| Error::OutputWrite {
         path: path.to_path_buf(),
         error: e.to_string(),
     })?;
-    serde_saphyr::to_io_writer(&mut BufWriter::new(file), data).map_err(|e| {
-        Error::OutputWrite {
-            path: path.to_path_buf(),
-            error: e.to_string(),
-        }
+    let mut writer = BufWriter::new(file);
+    serde_saphyr::to_io_writer(&mut writer, data).map_err(|e| Error::OutputWrite {
+        path: path.to_path_buf(),
+        error: e.to_string(),
+    })?;
+    writer.flush().map_err(|e| Error::OutputWrite {
+        path: path.to_path_buf(),
+        error: e.to_string(),
     })?;
     Ok(())
 }
@@ -141,10 +84,9 @@ pub(crate) fn command(
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
     let output = cmd_config.config.output;
-    let allow_layers = cmd_config.config.annotations.allow_layers();
+    let allow = &cmd_config.config.annotations.allow;
     let deny = &cmd_config.config.annotations.deny;
-    if std::env::args()
-        .any(|a| a == "--resolved-schema-uri" || a.starts_with("--resolved-schema-uri="))
+    if env::args().any(|a| a == "--resolved-schema-uri" || a.starts_with("--resolved-schema-uri="))
     {
         warn!(
             "The `--resolved-schema-uri` flag is deprecated; use `--resolved-registry-uri` instead."
@@ -162,17 +104,11 @@ pub(crate) fn command(
         return Err(Error::PackagingRequiresV2.into());
     }
 
-    let annotation_filter = AnnotationFilter::compile(&allow_layers, deny).map_err(|e| {
-        DiagnosticMessages::from(Error::InvalidAnnotationFilter {
+    let annotation_filter =
+        AnnotationFilter::compile(allow, deny).map_err(|error| Error::InvalidAnnotationFilter {
             target: None,
-            error: e.to_string(),
-        })
-    })?;
-    if allow_layers.is_empty() && !deny.is_empty() {
-        warn!(
-            "Annotation deny rules were configured without an allowlist; all annotations are stripped by default. Set --allow-annotation '*' or [package.annotations].allow = [\"*\"] to keep non-denied annotations."
-        );
-    }
+            error: Box::new(error),
+        })?;
 
     let mut diag_msgs = DiagnosticMessages::empty();
     let weaver = WeaverEngine::new(
@@ -214,8 +150,8 @@ pub(crate) fn command(
     let resolved = weaver.load_and_resolve_repo(repo, &mut diag_msgs)?;
 
     let resolved_v2 = match resolved {
-        crate::weaver::Resolved::V2(v) => v,
-        crate::weaver::Resolved::V1(v) => v.try_into()?,
+        Resolved::V2(v) => v,
+        Resolved::V1(v) => v.try_into()?,
     };
     resolved_v2.check_after_resolution_policy(&mut diag_msgs)?;
 
@@ -224,20 +160,16 @@ pub(crate) fn command(
     }
 
     let mut resolved_schema = resolved_v2.into_resolved_schema();
-    if annotation_filter.is_strip_all() {
-        resolved_schema.strip_annotations();
-    } else if !annotation_filter.is_keep_all() {
-        resolved_schema
-            .transform_annotations(|target, annotations| {
-                annotation_filter
-                    .apply_annotations(annotations)
-                    .map_err(|e| Error::InvalidAnnotationFilter {
-                        target: Some(target.to_string()),
-                        error: e.to_string(),
-                    })
-            })
-            .map_err(DiagnosticMessages::from)?;
-    }
+    resolved_schema
+        .transform_annotations(|target, annotations| {
+            annotation_filter
+                .apply_annotations(annotations)
+                .map_err(|error| Error::InvalidAnnotationFilter {
+                    target: Some(target.to_string()),
+                    error: Box::new(error),
+                })
+        })
+        .map_err(DiagnosticMessages::from)?;
 
     fs::create_dir_all(&output).map_err(|e| Error::OutputWrite {
         path: output.clone(),
@@ -292,8 +224,6 @@ mod tests {
             },
             output: Some(output),
             resolved_registry_uri: Some(resolved_registry_uri.to_owned()),
-            allow_annotation: None,
-            deny_annotation: None,
             policy: PolicyArgs {
                 skip_policies: Some(true),
                 ..Default::default()
@@ -560,20 +490,14 @@ entity_refinements:
     fn package_to_value(
         registry_dir: &Path,
         cfg: Option<&WeaverConfig>,
-        allow_annotation: Option<&[&str]>,
-        deny_annotation: Option<&[&str]>,
     ) -> Result<serde_json::Value, DiagnosticMessages> {
         let output = tempfile::tempdir().expect("failed to create output tempdir");
-        let mut args = make_args(
+        let args = make_args(
             registry_dir.to_str().expect("utf8 tempdir path"),
             output.path().to_path_buf(),
             true,
             "https://test/semconv/1.0.0/resolved.yaml",
         );
-        args.allow_annotation =
-            allow_annotation.map(|items| items.iter().map(|s| (*s).to_owned()).collect());
-        args.deny_annotation =
-            deny_annotation.map(|items| items.iter().map(|s| (*s).to_owned()).collect());
         let _ = command(&args, cfg, &VirtualDirectoryLoader::new())?;
         let content = fs::read_to_string(output.path().join("resolved.yaml"))
             .expect("failed to read resolved.yaml");
@@ -587,7 +511,7 @@ entity_refinements:
     }
 
     #[test]
-    fn test_package_strips_all_annotations_by_default() {
+    fn test_package_strips_non_builtin_annotations_by_default() {
         let workspace = tempfile::tempdir().expect("failed to create workspace tempdir");
         let registry = workspace.path().join("registry");
         write_v2_registry(
@@ -596,7 +520,7 @@ entity_refinements:
             full_annotated_v2_defs(),
         );
 
-        let resolved = package_to_value(&registry, None, None, None).expect("package failed");
+        let resolved = package_to_value(&registry, None).expect("package failed");
         assert_eq!(resolved["attribute_catalog"][0]["key"], "test.enum");
         assert_eq!(resolved["registry"]["metrics"][0]["name"], "test.metric");
         let json_text = serde_json::to_string(&resolved).expect("serialize");
@@ -619,11 +543,11 @@ entity_refinements:
         let cfg = load_test_config(
             r#"
 [package.annotations]
-allow = ["value", "code_generation", "\"com.example\".flag"]
-deny = ["*.policy_exceptions"]
+allow = ["value.*", "code_generation.*", "\"com.example\".flag"]
+deny = ["value.policy_exceptions", "code_generation.policy_exceptions"]
 "#,
         );
-        let resolved = package_to_value(&registry, Some(&cfg), None, None).expect("package failed");
+        let resolved = package_to_value(&registry, Some(&cfg)).expect("package failed");
         let attr = &resolved["attribute_catalog"][0];
         assert_eq!(
             attr["annotations"],
@@ -650,87 +574,6 @@ deny = ["*.policy_exceptions"]
             span_ref["annotations"],
             serde_json::json!({ "value": { "keep": true } })
         );
-    }
-
-    #[test]
-    fn test_package_strictly_narrows_allow_and_unions_deny() {
-        let workspace = tempfile::tempdir().expect("failed to create workspace tempdir");
-        let registry = workspace.path().join("registry");
-        write_v2_registry(
-            &registry,
-            "file_format: definition_manifest/2.0\nschema_url: https://test/schemas/1.0.0\nstability: stable\n",
-            full_annotated_v2_defs(),
-        );
-
-        // Config omits allow, CLI allow keeps `value`.
-        let cfg_no_allow = load_test_config("[package]\noutput = \"ignored\"\n");
-        let cli_only = package_to_value(&registry, Some(&cfg_no_allow), Some(&["value"]), None)
-            .expect("package failed");
-        assert_eq!(
-            cli_only["attribute_catalog"][0]["annotations"],
-            serde_json::json!({
-                "value": {
-                    "unbounded_size": true,
-                    "internal": true,
-                    "policy_exceptions": ["attr_exc"],
-                }
-            })
-        );
-
-        // Config omits allow, CLI deny alone still strips all.
-        let deny_only = package_to_value(&registry, Some(&cfg_no_allow), None, Some(&["markdown"]))
-            .expect("package failed");
-        assert!(deny_only["attribute_catalog"][0]
-            .get("annotations")
-            .is_none());
-
-        // Config allow narrowed strictly by CLI nested allow (cannot widen to `markdown`).
-        let cfg_allow = load_test_config(
-            r#"
-[package.annotations]
-allow = ["value", "code_generation"]
-deny = ["value.internal"]
-"#,
-        );
-        let narrowed = package_to_value(
-            &registry,
-            Some(&cfg_allow),
-            Some(&["value.unbounded_size", "markdown"]),
-            None,
-        )
-        .expect("package failed");
-        assert_eq!(
-            narrowed["attribute_catalog"][0]["annotations"],
-            serde_json::json!({ "value": { "unbounded_size": true } })
-        );
-        assert!(narrowed["registry"]["metrics"][0]
-            .get("annotations")
-            .is_none());
-
-        // CLI deny unions with config deny.
-        let unioned_deny = package_to_value(
-            &registry,
-            Some(&cfg_allow),
-            None,
-            Some(&["*.policy_exceptions"]),
-        )
-        .expect("package failed");
-        assert_eq!(
-            unioned_deny["attribute_catalog"][0]["annotations"],
-            serde_json::json!({ "value": { "unbounded_size": true } })
-        );
-
-        // Explicit empty config allow cannot be widened by CLI '*'.
-        let cfg_empty = load_test_config(
-            r#"
-[package.annotations]
-allow = []
-"#,
-        );
-        let locked = package_to_value(&registry, Some(&cfg_empty), Some(&["*"]), None)
-            .expect("package failed");
-        let locked_json = serde_json::to_string(&locked).expect("serialize");
-        assert!(!locked_json.contains("\"annotations\""));
     }
 
     #[test]
@@ -778,25 +621,144 @@ spans:
 "#,
         );
 
-        let stripped = package_to_value(&main_dir, None, None, None).expect("package failed");
-        assert_eq!(stripped["attribute_catalog"][0]["key"], "dep.attr");
-        assert!(stripped["attribute_catalog"][0]
-            .get("annotations")
-            .is_none());
+        let default_packaged = package_to_value(&main_dir, None).expect("package failed");
+        assert_eq!(default_packaged["attribute_catalog"][0]["key"], "dep.attr");
+        assert_eq!(
+            default_packaged["attribute_catalog"][0]["annotations"],
+            serde_json::json!({
+                "dependency_resolution": { "exclude": false, "extra": 1 },
+            })
+        );
 
-        let filtered = package_to_value(
-            &main_dir,
-            None,
-            Some(&["value", "dependency_resolution.exclude"]),
-            None,
-        )
-        .expect("filtered package failed");
+        let cfg = load_test_config(
+            r#"
+[package.annotations]
+allow = ["value"]
+"#,
+        );
+        let filtered = package_to_value(&main_dir, Some(&cfg)).expect("filtered package failed");
         assert_eq!(
             filtered["attribute_catalog"][0]["annotations"],
             serde_json::json!({
                 "value": { "unbounded_size": true },
-                "dependency_resolution": { "exclude": false },
+                "dependency_resolution": { "exclude": false, "extra": 1 },
             })
+        );
+    }
+
+    #[test]
+    fn test_package_preserves_dependency_resolution_for_dependents() {
+        let workspace = tempfile::tempdir().expect("failed to create workspace tempdir");
+        let base_dir = workspace.path().join("base");
+        let packaged_dir = workspace.path().join("packaged");
+        let consumer_dir = workspace.path().join("consumer");
+
+        write_v2_registry(
+            &base_dir,
+            "file_format: definition_manifest/2.0\nschema_url: https://base.example.com/schemas/1.0.0\nstability: stable\n",
+            r#"
+file_format: definition/2
+attributes:
+  - key: base.public
+    type: string
+    brief: Public attribute
+    stability: stable
+    annotations:
+      markdown:
+        omit: true
+  - key: base.internal
+    type: string
+    brief: Internal attribute
+    stability: stable
+    annotations:
+      dependency_resolution:
+        exclude: true
+      markdown:
+        omit: true
+"#,
+        );
+
+        let pkg_args = make_args(
+            base_dir.to_str().expect("utf8 path"),
+            packaged_dir.clone(),
+            true,
+            "resolved.yaml",
+        );
+        let _ = command(&pkg_args, None, &VirtualDirectoryLoader::new()).expect("package failed");
+
+        let packaged_content =
+            fs::read_to_string(packaged_dir.join("resolved.yaml")).expect("read resolved.yaml");
+        let packaged_yaml: serde_json::Value =
+            serde_saphyr::from_str(&packaged_content).expect("valid yaml");
+        let catalog = packaged_yaml["attribute_catalog"]
+            .as_array()
+            .expect("attribute_catalog array");
+        let pub_attr = catalog
+            .iter()
+            .find(|a| a["key"] == "base.public")
+            .expect("base.public");
+        assert!(pub_attr.get("annotations").is_none());
+        let internal_attr = catalog
+            .iter()
+            .find(|a| a["key"] == "base.internal")
+            .expect("base.internal");
+        assert_eq!(
+            internal_attr["annotations"],
+            serde_json::json!({ "dependency_resolution": { "exclude": true } })
+        );
+
+        // Consumer referencing the public attribute succeeds; internal attribute stays hidden.
+        write_v2_registry(
+            &consumer_dir,
+            &format!(
+                "file_format: definition_manifest/2.0\nschema_url: https://consumer.example.com/schemas/1.0.0\nstability: stable\ndependencies:\n  - schema_url: https://base.example.com/schemas/1.0.0\n    registry_path: {}\n",
+                packaged_dir.display()
+            ),
+            r#"
+file_format: definition/2
+spans:
+  - type: consumer.span
+    kind: client
+    name:
+      note: consumer span
+    brief: Consumer span
+    stability: stable
+    attributes:
+      - ref: base.public
+"#,
+        );
+        let consumer_ok = package_to_value(&consumer_dir, None).expect("consumer package failed");
+        assert_eq!(
+            consumer_ok["attribute_catalog"].as_array().unwrap().len(),
+            1
+        );
+        assert_eq!(consumer_ok["attribute_catalog"][0]["key"], "base.public");
+
+        // Consumer referencing the excluded attribute fails resolution.
+        write_v2_registry(
+            &consumer_dir,
+            &format!(
+                "file_format: definition_manifest/2.0\nschema_url: https://consumer.example.com/schemas/1.0.0\nstability: stable\ndependencies:\n  - schema_url: https://base.example.com/schemas/1.0.0\n    registry_path: {}\n",
+                packaged_dir.display()
+            ),
+            r#"
+file_format: definition/2
+spans:
+  - type: consumer.span
+    kind: client
+    name:
+      note: consumer span
+    brief: Consumer span
+    stability: stable
+    attributes:
+      - ref: base.internal
+"#,
+        );
+        let consumer_err = package_to_value(&consumer_dir, None)
+            .expect_err("excluded attribute must not be resolvable by dependent");
+        assert!(
+            format!("{consumer_err:?}").contains("base.internal"),
+            "unexpected error: {consumer_err:?}"
         );
     }
 
@@ -862,38 +824,58 @@ deny contains finding if {
 
     #[test]
     fn test_package_rejects_invalid_paths_without_writing() {
-        let cases: &[(&[&str], &[&str], Option<&str>)] = &[
-            (&[".value"], &[], None),
-            (&[], &[".bad"], None),
-            (&["value | halt"], &[], None),
+        let cases = [
             (
-                &[],
-                &[],
-                Some("[package.annotations]\nallow = [\"foo*\"]\n"),
+                "[package.annotations]\nallow = [\".value\"]\n",
+                "must not start with '.'",
+            ),
+            (
+                "[package.annotations]\ndeny = [\".bad\"]\n",
+                "must not start with '.'",
+            ),
+            (
+                "[package.annotations]\nallow = [\"value | halt\"]\n",
+                "invalid character",
+            ),
+            (
+                "[package.annotations]\nallow = [\"foo*\"]\n",
+                "entire path segment",
+            ),
+            (
+                "[package.annotations]\nallow = [\"*\"]\n",
+                "not allowed at the root",
+            ),
+            (
+                "[package.annotations]\nallow = [\"*.policy_exceptions\"]\n",
+                "not allowed at the root",
+            ),
+            (
+                "[package.annotations]\ndeny = [\"dependency_resolution\"]\n",
+                "unfilterable annotation key",
+            ),
+            (
+                "[package.annotations]\ndeny = [\"dependency_resolution.exclude\"]\n",
+                "unfilterable annotation key",
             ),
         ];
 
-        for (allow, deny, cfg_toml) in cases {
+        for (cfg_toml, expected_msg) in cases {
             let output = tempfile::tempdir().expect("failed to create output tempdir");
             let target_dir = output.path().join("never_created");
-            let mut args = make_args(
+            let args = make_args(
                 "tests/package/valid_registry/",
                 target_dir.clone(),
                 true,
                 "https://test/semconv/1.0.0/resolved.yaml",
             );
-            if !allow.is_empty() {
-                args.allow_annotation = Some(allow.iter().map(|s| (*s).to_owned()).collect());
-            }
-            if !deny.is_empty() {
-                args.deny_annotation = Some(deny.iter().map(|s| (*s).to_owned()).collect());
-            }
-            let cfg = cfg_toml.map(load_test_config);
-            let err = command(&args, cfg.as_ref(), &VirtualDirectoryLoader::new())
-                .expect_err("expected invalid annotation path error");
+            let cfg = load_test_config(cfg_toml);
+            let Err(err) = command(&args, Some(&cfg), &VirtualDirectoryLoader::new()) else {
+                panic!("expected invalid annotation error for {cfg_toml}");
+            };
+            let debug_msg = format!("{err:?}");
             assert!(
-                format!("{err:?}").contains("InvalidAnnotationFilter"),
-                "unexpected error: {err:?}"
+                debug_msg.contains("InvalidAnnotationFilter") && debug_msg.contains(expected_msg),
+                "expected `{expected_msg}` in error for {cfg_toml}: {debug_msg}"
             );
             assert!(!target_dir.exists(), "output dir should not be created");
         }

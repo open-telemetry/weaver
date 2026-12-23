@@ -108,7 +108,8 @@ pub enum Error {
     )]
     InvalidAnnotationFilter {
         target: Option<String>,
-        error: String,
+        #[source]
+        error: Box<weaver_forge::error::Error>,
     },
 
     /// Finding logs would go to the run's own OTLP listener.

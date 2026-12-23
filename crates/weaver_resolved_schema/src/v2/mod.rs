@@ -3,8 +3,10 @@
 //! Version 2 of semantic convention schema.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+#[cfg(test)]
 use std::convert::Infallible;
 use std::fmt;
+use std::mem;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -66,6 +68,7 @@ pub struct ResolvedTelemetrySchema {
 
 /// Identifies the schema item whose annotations are being transformed.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum AnnotationTarget<'a> {
     /// An attribute in the attribute catalog.
     Attribute(&'a str),
@@ -130,30 +133,47 @@ impl ResolvedTelemetrySchema {
     }
 
     /// Applies `f` to every non-empty annotation map in this schema, normalizes empty enum
-    /// member maps to `None`, and deduplicates the attribute catalog afterward.
+    /// member maps to `None`, and deduplicates the attribute catalog when any attribute or enum
+    /// member annotations were visited.
+    ///
+    /// On error, earlier items remain mutated and catalog deduplication is skipped.
     pub fn transform_annotations<E, F>(&mut self, mut f: F) -> Result<(), E>
     where
         F: FnMut(AnnotationTarget<'_>, &mut BTreeMap<String, YamlValue>) -> Result<(), E>,
     {
-        for attr in &mut self.attribute_catalog {
-            if !attr.common.annotations.is_empty() {
-                f(
-                    AnnotationTarget::Attribute(&attr.key),
-                    &mut attr.common.annotations,
-                )?;
+        fn apply_if_non_empty<E, F>(
+            target: AnnotationTarget<'_>,
+            annotations: &mut BTreeMap<String, YamlValue>,
+            f: &mut F,
+        ) -> Result<bool, E>
+        where
+            F: FnMut(AnnotationTarget<'_>, &mut BTreeMap<String, YamlValue>) -> Result<(), E>,
+        {
+            if annotations.is_empty() {
+                return Ok(false);
             }
+            f(target, annotations)?;
+            Ok(true)
+        }
+
+        let mut attr_annotations_visited = false;
+        for attr in &mut self.attribute_catalog {
+            attr_annotations_visited |= apply_if_non_empty(
+                AnnotationTarget::Attribute(&attr.key),
+                &mut attr.common.annotations,
+                &mut f,
+            )?;
             if let AttributeType::Enum { members } = &mut attr.r#type {
                 for member in members {
                     if let Some(annotations) = &mut member.annotations {
-                        if !annotations.is_empty() {
-                            f(
-                                AnnotationTarget::EnumMember {
-                                    attribute_key: &attr.key,
-                                    member_id: &member.id,
-                                },
-                                annotations,
-                            )?;
-                        }
+                        attr_annotations_visited |= apply_if_non_empty(
+                            AnnotationTarget::EnumMember {
+                                attribute_key: &attr.key,
+                                member_id: &member.id,
+                            },
+                            annotations,
+                            &mut f,
+                        )?;
                         if annotations.is_empty() {
                             member.annotations = None;
                         }
@@ -162,97 +182,91 @@ impl ResolvedTelemetrySchema {
             }
         }
         for ag in &mut self.registry.attribute_groups {
-            if !ag.common.annotations.is_empty() {
-                f(
-                    AnnotationTarget::AttributeGroup(&ag.id),
-                    &mut ag.common.annotations,
-                )?;
-            }
+            _ = apply_if_non_empty(
+                AnnotationTarget::AttributeGroup(&ag.id),
+                &mut ag.common.annotations,
+                &mut f,
+            )?;
         }
         for span in &mut self.registry.spans {
-            if !span.common.annotations.is_empty() {
-                f(
-                    AnnotationTarget::Span(&span.r#type),
-                    &mut span.common.annotations,
-                )?;
-            }
+            _ = apply_if_non_empty(
+                AnnotationTarget::Span(&span.r#type),
+                &mut span.common.annotations,
+                &mut f,
+            )?;
         }
         for metric in &mut self.registry.metrics {
-            if !metric.common.annotations.is_empty() {
-                f(
-                    AnnotationTarget::Metric(&metric.name),
-                    &mut metric.common.annotations,
-                )?;
-            }
+            _ = apply_if_non_empty(
+                AnnotationTarget::Metric(&metric.name),
+                &mut metric.common.annotations,
+                &mut f,
+            )?;
         }
         for event in &mut self.registry.events {
-            if !event.common.annotations.is_empty() {
-                f(
-                    AnnotationTarget::Event(&event.name),
-                    &mut event.common.annotations,
-                )?;
-            }
+            _ = apply_if_non_empty(
+                AnnotationTarget::Event(&event.name),
+                &mut event.common.annotations,
+                &mut f,
+            )?;
         }
         for entity in &mut self.registry.entities {
-            if !entity.common.annotations.is_empty() {
-                f(
-                    AnnotationTarget::Entity(&entity.r#type),
-                    &mut entity.common.annotations,
-                )?;
-            }
+            _ = apply_if_non_empty(
+                AnnotationTarget::Entity(&entity.r#type),
+                &mut entity.common.annotations,
+                &mut f,
+            )?;
         }
         for sr in &mut self.refinements.spans {
-            if !sr.span.common.annotations.is_empty() {
-                f(
-                    AnnotationTarget::SpanRefinement(&sr.id),
-                    &mut sr.span.common.annotations,
-                )?;
-            }
+            _ = apply_if_non_empty(
+                AnnotationTarget::SpanRefinement(&sr.id),
+                &mut sr.span.common.annotations,
+                &mut f,
+            )?;
         }
         for mr in &mut self.refinements.metrics {
-            if !mr.metric.common.annotations.is_empty() {
-                f(
-                    AnnotationTarget::MetricRefinement(&mr.id),
-                    &mut mr.metric.common.annotations,
-                )?;
-            }
+            _ = apply_if_non_empty(
+                AnnotationTarget::MetricRefinement(&mr.id),
+                &mut mr.metric.common.annotations,
+                &mut f,
+            )?;
         }
         for er in &mut self.refinements.events {
-            if !er.event.common.annotations.is_empty() {
-                f(
-                    AnnotationTarget::EventRefinement(&er.id),
-                    &mut er.event.common.annotations,
-                )?;
-            }
+            _ = apply_if_non_empty(
+                AnnotationTarget::EventRefinement(&er.id),
+                &mut er.event.common.annotations,
+                &mut f,
+            )?;
         }
         for enr in &mut self.refinements.entities {
-            if !enr.entity.common.annotations.is_empty() {
-                f(
-                    AnnotationTarget::EntityRefinement(&enr.id),
-                    &mut enr.entity.common.annotations,
-                )?;
-            }
+            _ = apply_if_non_empty(
+                AnnotationTarget::EntityRefinement(&enr.id),
+                &mut enr.entity.common.annotations,
+                &mut f,
+            )?;
         }
 
-        self.deduplicate_attribute_catalog();
+        if attr_annotations_visited {
+            self.deduplicate_attribute_catalog();
+        }
         Ok(())
     }
 
     /// Removes all annotations from this schema and deduplicates the attribute catalog.
-    pub fn strip_annotations(&mut self) {
+    #[cfg(test)]
+    pub(crate) fn strip_annotations(&mut self) {
         let Ok(()) = self.transform_annotations::<Infallible, _>(|_, annotations| {
             annotations.clear();
             Ok(())
         });
     }
 
-    /// Sorts and deduplicates `attribute_catalog`, remapping every `AttributeRef` if changed.
+    /// Sorts and deduplicates `attribute_catalog`, remapping every `AttributeRef` if indices change.
     fn deduplicate_attribute_catalog(&mut self) {
         let old_len = self.attribute_catalog.len();
         if old_len <= 1 {
             return;
         }
-        let mut indexed: Vec<(usize, Attribute)> = std::mem::take(&mut self.attribute_catalog)
+        let mut indexed: Vec<(usize, Attribute)> = mem::take(&mut self.attribute_catalog)
             .into_iter()
             .enumerate()
             .collect();
@@ -260,24 +274,25 @@ impl ResolvedTelemetrySchema {
 
         let mut new_catalog = Vec::with_capacity(old_len);
         let mut remap = vec![0_u32; old_len];
-        let mut changed = false;
+        let mut indices_changed = false;
 
         for (old_idx, attr) in indexed {
             let new_idx = if new_catalog.last().is_some_and(|prev| prev == &attr) {
-                (new_catalog.len() - 1) as u32
+                u32::try_from(new_catalog.len() - 1).expect("attribute catalog exceeds u32::MAX")
             } else {
-                let idx = new_catalog.len() as u32;
+                let idx =
+                    u32::try_from(new_catalog.len()).expect("attribute catalog exceeds u32::MAX");
                 new_catalog.push(attr);
                 idx
             };
             remap[old_idx] = new_idx;
             if old_idx != new_idx as usize {
-                changed = true;
+                indices_changed = true;
             }
         }
 
         self.attribute_catalog = new_catalog;
-        if !changed {
+        if !indices_changed {
             return;
         }
 

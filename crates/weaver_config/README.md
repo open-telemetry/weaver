@@ -72,11 +72,11 @@ grpc_port = 4317
 [package]
 output = "output"
 
-# All annotations are stripped by default; use allow = ["*"] to keep all except denied paths.
-# CLI --allow-annotation flags strictly narrow a config allowlist; --deny-annotation flags union.
+# Built-in unfilterable keys (such as `dependency_resolution`) are always kept and cannot be denied.
+# All other annotations are stripped unless matched by `allow` and not matched by `deny`.
 [package.annotations]
-allow = ["value", "dependency_resolution.exclude"]
-deny = ["*.policy_exceptions"]
+allow = ["value", "code_generation.*"]
+deny = ["code_generation.internal.*"]
 
 [update-markdown]
 markdown_dir = "docs"
