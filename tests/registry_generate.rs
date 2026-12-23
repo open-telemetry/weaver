@@ -472,7 +472,7 @@ templates:
 }
 
 #[test]
-fn test_generate_format_matches_resolve_for_v1_and_v2() {
+fn test_generate_builtin_matches_resolve_for_v1_and_v2() {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let cases = [
         (
@@ -483,7 +483,7 @@ fn test_generate_format_matches_resolve_for_v1_and_v2() {
     ];
 
     for (registry, v2) in cases {
-        for format in ["json", "yaml", "jsonl"] {
+        for format in ["json", "yaml"] {
             let v2_args: &[&str] = if v2 { &["--v2"] } else { &[] };
             let resolve_out = Command::cargo_bin("weaver")
                 .unwrap()
@@ -512,7 +512,7 @@ fn test_generate_format_matches_resolve_for_v1_and_v2() {
                 .arg("--quiet")
                 .arg("registry")
                 .arg("generate")
-                .arg("--format")
+                .arg("--stdout")
                 .arg(format)
                 .arg("-r")
                 .arg(&registry)
@@ -539,10 +539,10 @@ fn test_generate_format_matches_resolve_for_v1_and_v2() {
             let out_dir = workdir.path().join("out");
             let gen_dir_out = Command::cargo_bin("weaver")
                 .unwrap()
+                .current_dir(workdir.path())
                 .arg("--quiet")
                 .arg("registry")
                 .arg("generate")
-                .arg("--format")
                 .arg(format)
                 .arg("-r")
                 .arg(&registry)
@@ -572,7 +572,7 @@ fn test_generate_format_matches_resolve_for_v1_and_v2() {
 }
 
 #[test]
-fn test_generate_format_stdout_ignores_config_defaults() {
+fn test_generate_builtin_stdout_overrides_config_output() {
     let registry = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/v2_forge/model");
     let project = tempfile::tempdir().expect("temp dir");
     fs::write(
@@ -588,7 +588,7 @@ fn test_generate_format_stdout_ignores_config_defaults() {
         .arg("registry")
         .arg("generate")
         .arg("--v2")
-        .arg("--format")
+        .arg("--stdout")
         .arg("json")
         .arg("-r")
         .arg(&registry)
@@ -606,105 +606,128 @@ fn test_generate_format_stdout_ignores_config_defaults() {
         serde_json::from_slice(&output.stdout).expect("expected valid JSON on stdout");
     assert!(
         !project.path().join("config_out").exists(),
-        "config output dir must not be created when no path is passed with --format"
+        "config output dir must not be created with --stdout"
+    );
+
+    _ = Command::cargo_bin("weaver")
+        .unwrap()
+        .current_dir(project.path())
+        .args(["--quiet", "registry", "generate", "--v2", "json", "-r"])
+        .arg(&registry)
+        .arg("--skip-policies")
+        .assert()
+        .success()
+        .stdout("");
+    assert!(project
+        .path()
+        .join("config_out/resolved_registry.json")
+        .is_file());
+}
+
+#[test]
+fn test_generate_builtin_target_prefers_local_templates() {
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/v2_forge/model");
+    let project = tempfile::tempdir().expect("temp dir");
+    let templates = project.path().join("templates/registry/json");
+    fs::create_dir_all(&templates).expect("create templates");
+    fs::write(
+        templates.join("weaver.yaml"),
+        "templates:\n  - template: '*.txt'\n    filter: '.'\n    application_mode: single\n",
+    )
+    .expect("write weaver.yaml");
+    fs::write(templates.join("first.txt"), "{{ params.message }}").expect("write template");
+    fs::write(templates.join("second.txt"), "second").expect("write template");
+
+    _ = Command::cargo_bin("weaver")
+        .unwrap()
+        .current_dir(project.path())
+        .args(["--quiet", "registry", "generate", "--v2", "-r"])
+        .arg(&registry)
+        .args(["--skip-policies", "-D", "message=custom", "json"])
+        .assert()
+        .success();
+    let output = project.path().join("output");
+    assert_eq!(
+        fs::read_to_string(output.join("first.txt")).unwrap().trim(),
+        "custom"
+    );
+    assert!(output.join("second.txt").is_file());
+    assert!(!output.join("resolved_registry.json").exists());
+
+    let result = Command::cargo_bin("weaver")
+        .unwrap()
+        .current_dir(project.path())
+        .args(["--quiet", "registry", "generate", "--v2", "-r"])
+        .arg(&registry)
+        .args(["--skip-policies", "json", "--stdout"])
+        .output()
+        .expect("run generate");
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("requires a built-in json or yaml target")
     );
 }
 
 #[test]
-fn test_generate_format_is_cli_only() {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/v2_forge");
+fn test_generate_stdout_conflicts() {
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/v2_forge/model");
     let project = tempfile::tempdir().expect("temp dir");
-    fs::write(
-        project.path().join(".weaver.toml"),
-        format!(
-            "[generate]\nformat = \"json\"\ntemplates = {:?}\n",
-            fixture.join("templates")
+    let cases = [
+        (vec!["json", "out", "--stdout"], "cannot be used with"),
+        (
+            vec!["json", "--stdout", "--diagnostic-stdout=true"],
+            "cannot be used with diagnostic stdout",
         ),
-    )
-    .expect("write .weaver.toml");
-
-    for (positionals, output_dir) in [
-        (&["markdown", "out"][..], "out"),
-        (&["markdown"][..], "output"),
-    ] {
-        let output = Command::cargo_bin("weaver")
+        (
+            vec!["jsonl", "--stdout"],
+            "requires a built-in json or yaml target",
+        ),
+        (
+            vec!["markdown", "--stdout"],
+            "requires a built-in json or yaml target",
+        ),
+        (vec!["--format", "json"], "unexpected argument"),
+    ];
+    for (args, expected_error) in cases {
+        let result = Command::cargo_bin("weaver")
             .unwrap()
             .current_dir(project.path())
-            .arg("--quiet")
-            .arg("registry")
-            .arg("generate")
-            .arg("--v2")
-            .arg("-r")
-            .arg(fixture.join("model"))
+            .args(["--quiet", "registry", "generate", "--v2", "-r"])
+            .arg(&registry)
             .arg("--skip-policies")
-            .args(positionals)
-            .timeout(std::time::Duration::from_secs(60))
+            .args(args)
             .output()
-            .expect("failed to execute generate");
-
-        assert!(
-            output.status.success(),
-            "generate failed: {}",
-            String::from_utf8_lossy(&output.stderr)
+            .expect("run generate");
+        assert!(!result.status.success());
+        let diagnostic = format!(
+            "{}{}",
+            String::from_utf8_lossy(&result.stderr),
+            String::from_utf8_lossy(&result.stdout)
         );
-        assert!(project
-            .path()
-            .join(output_dir)
-            .join("registry.md")
-            .is_file());
-    }
-    assert!(!project.path().join("markdown").exists());
-}
-
-#[test]
-fn test_generate_format_cli_conflicts_and_both_positionals() {
-    let registry = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/v2_forge/model");
-    let reg = registry.to_str().unwrap();
-
-    let failing_cases = [
-        (vec!["--format", "mute", "-r", reg], "invalid value"),
-        (vec!["--format", "xml", "-r", reg], "invalid value"),
-        (
-            vec!["--format", "json", "-r", reg, "--templates", "templates"],
-            "cannot be used with",
-        ),
-        (
-            vec!["--format", "json", "-r", reg, "--config", "weaver.yaml"],
-            "cannot be used with",
-        ),
-        (
-            vec!["--format", "json", "-r", reg, "-D", "k=v"],
-            "cannot be used with",
-        ),
-        (
-            vec!["--format", "json", "-r", reg, "--params", "params.yaml"],
-            "cannot be used with",
-        ),
-        (
-            vec!["--format", "json", "-r", reg, "rust", "out"],
-            "accepts at most one positional argument",
-        ),
-    ];
-
-    for (extra_args, expected_error) in failing_cases {
-        let mut cmd = Command::cargo_bin("weaver").unwrap();
-        let output = cmd
-            .arg("--quiet")
-            .arg("registry")
-            .arg("generate")
-            .args(&extra_args)
-            .timeout(std::time::Duration::from_secs(60))
-            .output()
-            .expect("failed to execute generate");
-
         assert!(
-            !output.status.success(),
-            "expected failure for args {extra_args:?}"
-        );
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            stderr.contains(expected_error),
-            "unexpected error: {stderr}"
+            diagnostic.contains(expected_error),
+            "unexpected error: {diagnostic}"
         );
     }
+    assert!(!project.path().join("output").exists());
+    assert!(!project.path().join("out").exists());
+
+    fs::write(
+        project.path().join(".weaver.toml"),
+        "[diagnostics]\nstdout = true\n",
+    )
+    .expect("write config");
+    let result = Command::cargo_bin("weaver")
+        .unwrap()
+        .current_dir(project.path())
+        .args(["--quiet", "registry", "generate", "--v2", "-r"])
+        .arg(&registry)
+        .args(["--skip-policies", "json", "--stdout"])
+        .output()
+        .expect("run generate");
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stdout).contains("cannot be used with diagnostic stdout")
+    );
 }

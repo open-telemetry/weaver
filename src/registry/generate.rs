@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use clap::{Args, ValueEnum};
+use clap::Args;
 use log::info;
 use serde_json::Value;
 
@@ -21,33 +21,12 @@ use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryLoader, VirtualDirec
 use weaver_config::{WeaverCommand, WeaverConfig as ProjectWeaverConfig};
 use weaver_macros::weaver_command;
 
-/// Output format for emitting a resolved registry without templates.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum GenerateFormat {
-    /// Pretty-printed JSON.
-    Json,
-    /// YAML.
-    Yaml,
-    /// Compact JSON, one object per line.
-    Jsonl,
-}
-
-impl GenerateFormat {
-    /// Returns the builtin format name accepted by [`OutputProcessor::new`].
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Json => "json",
-            Self::Yaml => "yaml",
-            Self::Jsonl => "jsonl",
-        }
-    }
-}
-
 /// Generate artifacts from a semantic convention registry using Jinja templates.
 #[weaver_command(section = "generate")]
 #[derive(Debug, Args, WeaverCommand)]
 pub struct RegistryGenerateArgs {
-    /// Target to generate the artifacts for.
+    /// Target to generate the artifacts for. Built-in targets `json` and `yaml`
+    /// emit `resolved_registry.<ext>` when no matching template directory exists.
     #[config_only(default = "")]
     pub target: Option<String>,
 
@@ -76,15 +55,11 @@ pub struct RegistryGenerateArgs {
     #[arg(long)]
     pub params: Option<PathBuf>,
 
-    /// Output format for emitting the resolved registry without templates.
-    /// Writes to stdout unless an output directory is passed as the single
-    /// positional argument, which creates `<dir>/resolved_registry.<ext>`.
-    #[arg(
-        long,
-        value_enum,
-        conflicts_with_all = ["templates", "config", "param", "params"]
-    )]
-    pub format: Option<GenerateFormat>,
+    /// Write the built-in JSON or YAML output to stdout instead of a directory.
+    /// Requires a built-in target without a custom template override.
+    /// Conflicts with an explicit output directory and diagnostic stdout.
+    #[arg(long, conflicts_with = "output")]
+    pub stdout: bool,
 
     /// Parameters to specify the semantic convention registry
     #[command(flatten)]
@@ -120,18 +95,6 @@ pub(crate) fn parse_key_val(s: &str) -> Result<(String, Value), Error> {
     Ok((s[..pos].to_string(), value))
 }
 
-/// Resolve the optional output directory when `--format` is set.
-fn resolve_format_output_dir(args: &RegistryGenerateArgs) -> Result<Option<PathBuf>, Error> {
-    match (&args.target, &args.output) {
-        (Some(_), Some(_)) => Err(Error::Config {
-            error: "`--format` accepts at most one positional argument (the output directory); got both a target and an output path".to_owned(),
-        }),
-        (Some(dir), None) => Ok(Some(PathBuf::from(dir))),
-        (None, Some(dir)) => Ok(Some(dir.clone())),
-        (None, None) => Ok(None),
-    }
-}
-
 /// Generate artifacts from a semantic convention registry.
 pub(crate) fn command(
     args: &RegistryGenerateArgs,
@@ -139,10 +102,12 @@ pub(crate) fn command(
     vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
-    let format_output = args
-        .format
-        .map(|format| resolve_format_output_dir(args).map(|dir| (format, dir)))
-        .transpose()?;
+    if args.stdout && args.diagnostic.to_effective(cfg).diagnostic_stdout {
+        return Err(Error::Config {
+            error: "`--stdout` cannot be used with diagnostic stdout".to_owned(),
+        }
+        .into());
+    }
 
     info!(
         "Generating artifacts for the registry `{}`",
@@ -159,34 +124,6 @@ pub(crate) fn command(
     let config = cmd_config.config;
     let resolved = weaver.load_and_resolve_main(&mut diag_msgs)?;
 
-    if let Some((format, output_dir)) = format_output {
-        let target = OutputTarget::from_optional_dir(output_dir.as_ref());
-        let mut output = OutputProcessor::new(
-            format.as_str(),
-            "resolved_registry",
-            None,
-            None,
-            target,
-            Params::default(),
-        )?;
-        resolved.check_after_resolution_policy(&mut diag_msgs)?;
-        match &resolved {
-            Resolved::V1(v) => output.generate(v.template_schema()),
-            Resolved::V2(v) => output.generate(v.template_schema()),
-        }
-        .map_err(DiagnosticMessages::from)?;
-
-        if !diag_msgs.is_empty() {
-            return Err(diag_msgs);
-        }
-
-        return Ok(ExitDirectives {
-            exit_code: 0,
-            warnings: None,
-        });
-    }
-
-    let params = generate_params(args)?;
     let templates: VirtualDirectoryPath = config
         .templates
         .parse::<VirtualDirectoryPath>()
@@ -197,26 +134,58 @@ pub(crate) fn command(
             })
         })?;
     let target = config.target;
-    let output_path = config.output;
     let templates_dir = vdir_loader
         .open(&templates)
         .map_err(|e| Error::InvalidParams {
             params_file: PathBuf::from(templates.to_string()),
             error: e.to_string(),
         })?;
-    let loader = FileSystemFileLoader::try_new(resolve_templates_root(&templates_dir), &target)?;
-    let mut config = if let Some(paths) = &args.config {
-        WeaverConfig::try_from_config_files(paths)
+    let templates_root = resolve_templates_root(&templates_dir);
+    let builtin = matches!(target.as_str(), "json" | "yaml")
+        && !templates_root
+            .join(&target)
+            .try_exists()
+            .map_err(|e| Error::InvalidParams {
+                params_file: templates_root.join(&target),
+                error: e.to_string(),
+            })?;
+    if args.stdout && !builtin {
+        return Err(Error::Config {
+            error: "`--stdout` requires a built-in json or yaml target without a custom template override".to_owned(),
+        }
+        .into());
+    }
+    let output_target = if args.stdout {
+        OutputTarget::Stdout
     } else {
-        WeaverConfig::try_from_path(loader.root())
-    }?;
-    crate::registry::apply_template_config(&mut config, cfg);
-    let mut output = OutputProcessor::from_template_config(
-        config,
-        loader,
-        params,
-        OutputTarget::Directory(output_path),
-    )?;
+        OutputTarget::Directory(config.output)
+    };
+    let mut output = if builtin {
+        if args.config.is_some() || args.param.is_some() || args.params.is_some() {
+            return Err(Error::Config {
+                error: "Built-in targets do not support --config, --param, or --params without a custom template".to_owned(),
+            }
+            .into());
+        }
+        OutputProcessor::new(
+            &target,
+            "resolved_registry",
+            None,
+            None,
+            output_target,
+            Params::default(),
+        )?
+    } else {
+        let params = generate_params(args)?;
+        let loader = FileSystemFileLoader::try_new(templates_root, &target)?;
+        let mut config = if let Some(paths) = &args.config {
+            WeaverConfig::try_from_config_files(paths)
+        } else {
+            WeaverConfig::try_from_path(loader.root())
+        }?;
+        crate::registry::apply_template_config(&mut config, cfg);
+        OutputProcessor::from_template_config(config, loader, params, output_target)?
+    };
     resolved.check_after_resolution_policy(&mut diag_msgs)?;
     match resolved {
         // A v2 registry goes through `generate_v2_registry`, so a template can
@@ -233,7 +202,9 @@ pub(crate) fn command(
         return Err(diag_msgs);
     }
 
-    log_success("Artifacts generated successfully");
+    if !args.stdout {
+        log_success("Artifacts generated successfully");
+    }
     Ok(ExitDirectives {
         exit_code: 0,
         warnings: None,
@@ -330,7 +301,7 @@ mod tests {
                     config: None,
                     param: None,
                     params: None,
-                    format: None,
+                    stdout: false,
                     registry: RegistryArgs {
                         registry: Some(VirtualDirectoryPath::LocalFolder {
                             path: "crates/weaver_codegen_test/semconv_registry/".to_owned(),
@@ -409,7 +380,7 @@ mod tests {
                     config: None,
                     param: None,
                     params: None,
-                    format: None,
+                    stdout: false,
                     registry: RegistryArgs {
                         registry: Some(VirtualDirectoryPath::LocalFolder {
                             path: "crates/weaver_codegen_test/semconv_registry/".to_owned(),
@@ -458,7 +429,7 @@ mod tests {
                     ]),
                     param: None,
                     params: None,
-                    format: None,
+                    stdout: false,
                     registry: RegistryArgs {
                         registry: Some(VirtualDirectoryPath::LocalFolder {
                             path: "crates/weaver_codegen_test/semconv_registry/".to_owned(),
@@ -567,7 +538,7 @@ mod tests {
                         config: None,
                         param: None,
                         params: None,
-                        format: None,
+                        stdout: false,
                         registry: RegistryArgs {
                             registry: Some(VirtualDirectoryPath::LocalFolder {
                                 path: "data/symbolic_test/".to_owned(),
@@ -645,7 +616,7 @@ mod tests {
                     config: None,
                     param: None,
                     params: None,
-                    format: None,
+                    stdout: false,
                     registry: RegistryArgs {
                         registry: Some(VirtualDirectoryPath::LocalFolder {
                             path: "tests/v2_forge/model/".to_owned(),
@@ -673,85 +644,14 @@ mod tests {
     }
 
     #[test]
-    fn test_format_rejects_invalid_values_and_cli_conflicts() {
-        use clap::Parser;
-
-        let invalid_invocations = [
-            vec!["weaver", "registry", "generate", "--format", "mute"],
-            vec!["weaver", "registry", "generate", "--format", "xml"],
-            vec![
-                "weaver",
-                "registry",
-                "generate",
-                "--format",
-                "json",
-                "--templates",
-                "templates",
-            ],
-            vec![
-                "weaver",
-                "registry",
-                "generate",
-                "--format",
-                "json",
-                "-t",
-                "templates",
-            ],
-            vec![
-                "weaver",
-                "registry",
-                "generate",
-                "--format",
-                "json",
-                "--config",
-                "weaver.yaml",
-            ],
-            vec![
-                "weaver",
-                "registry",
-                "generate",
-                "--format",
-                "json",
-                "-c",
-                "weaver.yaml",
-            ],
-            vec![
-                "weaver", "registry", "generate", "--format", "json", "-D", "foo=bar",
-            ],
-            vec![
-                "weaver", "registry", "generate", "--format", "json", "--param", "foo=bar",
-            ],
-            vec![
-                "weaver",
-                "registry",
-                "generate",
-                "--format",
-                "json",
-                "--params",
-                "params.yaml",
-            ],
-        ];
-
-        for args in invalid_invocations {
-            assert!(
-                Cli::try_parse_from(&args).is_err(),
-                "expected CLI parse error for {args:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn test_registry_generate_format_v1_and_v2_to_dir() {
-        use super::GenerateFormat;
-
+    fn test_registry_generate_builtin_v1_and_v2_to_dir() {
         let registries = [
             ("crates/weaver_codegen_test/semconv_registry/", false),
             ("tests/v2_forge/model/", true),
         ];
         let formats = [
-            (GenerateFormat::Json, "resolved_registry.json"),
-            (GenerateFormat::Yaml, "resolved_registry.yaml"),
-            (GenerateFormat::Jsonl, "resolved_registry.jsonl"),
+            ("json", "resolved_registry.json"),
+            ("yaml", "resolved_registry.yaml"),
         ];
 
         for (registry_path, v2) in registries {
@@ -768,14 +668,13 @@ mod tests {
                     vdir_max_archive_files: None,
                     command: Some(Commands::Registry(RegistryCommand {
                         command: RegistrySubCommand::Generate(RegistryGenerateArgs {
-                            // Single positional argument becomes the output directory with --format.
-                            target: Some(out_path.to_string_lossy().into_owned()),
-                            output: None,
+                            target: Some(format.to_owned()),
+                            output: Some(out_path.clone()),
                             templates: None,
                             config: None,
                             param: None,
                             params: None,
-                            format: Some(format),
+                            stdout: false,
                             registry: RegistryArgs {
                                 registry: Some(VirtualDirectoryPath::LocalFolder {
                                     path: registry_path.to_owned(),
@@ -803,29 +702,22 @@ mod tests {
                 let content = std::fs::read_to_string(&written)
                     .unwrap_or_else(|e| panic!("failed to read {}: {e}", written.display()));
                 match format {
-                    GenerateFormat::Json => {
+                    "json" => {
                         let _: serde_json::Value =
                             serde_json::from_str(&content).expect("valid JSON");
                     }
-                    GenerateFormat::Yaml => {
+                    "yaml" => {
                         let _: serde_json::Value =
                             serde_saphyr::from_str(&content).expect("valid YAML");
                     }
-                    GenerateFormat::Jsonl => {
-                        let lines: Vec<&str> = content.lines().collect();
-                        assert_eq!(lines.len(), 1, "expected single JSONL line");
-                        let _: serde_json::Value =
-                            serde_json::from_str(lines[0]).expect("valid JSONL line");
-                    }
+                    _ => unreachable!(),
                 }
             }
         }
     }
 
     #[test]
-    fn test_registry_generate_format_enforces_policies() {
-        use super::GenerateFormat;
-
+    fn test_registry_generate_builtin_enforces_policies() {
         let temp_output = TempDir::new().expect("Failed to create temporary directory");
         let cli = Cli {
             debug: 0,
@@ -837,13 +729,13 @@ mod tests {
             vdir_max_archive_files: None,
             command: Some(Commands::Registry(RegistryCommand {
                 command: RegistrySubCommand::Generate(RegistryGenerateArgs {
-                    target: Some(temp_output.path().to_string_lossy().into_owned()),
-                    output: None,
+                    target: Some("json".to_owned()),
+                    output: Some(temp_output.path().to_path_buf()),
                     templates: None,
                     config: None,
                     param: None,
                     params: None,
-                    format: Some(GenerateFormat::Json),
+                    stdout: false,
                     registry: RegistryArgs {
                         registry: Some(VirtualDirectoryPath::LocalFolder {
                             path: "crates/weaver_codegen_test/semconv_registry/".to_owned(),
