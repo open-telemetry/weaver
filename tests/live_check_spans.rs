@@ -134,3 +134,20 @@ fn a_span_name_is_checked_against_the_name_templates() {
         [("express b", "express wrong")]
     );
 }
+
+#[test]
+fn the_default_policies_check_the_status_of_every_span() {
+    let report = run(None);
+    assert_eq!(ids(span(&report, "status ok")), ["span_status_ok"]);
+    let quiet = span(&report, "failed quietly");
+    assert_eq!(ids(quiet), ["error_type_status_mismatch"]);
+    assert_eq!(
+        quiet["live_check_result"]["all_advice"][0]["context"]["status_code"],
+        "unset"
+    );
+    assert!(ids(span(&report, "failed loudly")).is_empty());
+    assert_eq!(
+        ids(span(&report, "failed silently")),
+        ["error_type_status_mismatch"]
+    );
+}

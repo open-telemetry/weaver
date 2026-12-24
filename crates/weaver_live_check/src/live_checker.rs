@@ -1960,7 +1960,7 @@ mod tests {
                 cumulative_stats.total_entities_by_type.get("resource"),
                 Some(&1)
             );
-            assert_eq!(cumulative_stats.total_advisories, 14);
+            assert_eq!(cumulative_stats.total_advisories, 15);
         } else {
             panic!("Expected Cumulative statistics");
         }

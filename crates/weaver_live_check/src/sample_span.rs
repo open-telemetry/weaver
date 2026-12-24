@@ -890,3 +890,92 @@ signal = "myapp.checkout.express"
         assert_eq!(template, "{myapp.checkout.id} {myapp.checkout.attempt}");
     }
 }
+
+#[cfg(test)]
+mod status_tests {
+    use std::sync::Arc;
+
+    use super::{span_fixture::span, Status, StatusCode};
+    use crate::{
+        advice::RegoAdvisor, live_checker::LiveChecker, matcher::fixture::registry,
+        CumulativeStatistics, LiveCheckRunner, LiveCheckStatistics, Sample, VersionedRegistry,
+    };
+
+    /// The findings of the default policies on an untyped span.
+    fn findings(code: Option<StatusCode>, attributes: &[&str]) -> Vec<(String, serde_json::Value)> {
+        let mut live_checker = LiveChecker::new(
+            Arc::new(VersionedRegistry::V2(Box::new(registry()))),
+            Vec::new(),
+        );
+        let rego =
+            RegoAdvisor::new(&live_checker, &[], &None, &None).expect("the default policies load");
+        live_checker.add_advisor(Box::new(rego));
+        let mut sample = span("op", None, attributes);
+        sample.status = code.map(|code| Status {
+            code,
+            message: String::new(),
+        });
+        let mut stats =
+            LiveCheckStatistics::Cumulative(CumulativeStatistics::new(&live_checker.registry));
+        let parent = Sample::Span(sample.clone());
+        sample
+            .run_live_check(&mut live_checker, &mut stats, None, &parent)
+            .expect("the check runs");
+        sample
+            .live_check_result
+            .expect("it has a result")
+            .all_advice
+            .into_iter()
+            .map(|finding| (finding.id, finding.context.unwrap_or_default()))
+            .collect()
+    }
+
+    fn ids(found: &[(String, serde_json::Value)]) -> Vec<&str> {
+        let mut ids: Vec<&str> = found.iter().map(|(id, _)| id.as_str()).collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    #[test]
+    fn a_span_with_status_ok_is_reported() {
+        let found = findings(Some(StatusCode::Ok), &[]);
+        assert_eq!(ids(&found), ["span_status_ok"]);
+    }
+
+    #[test]
+    fn a_span_with_status_unset_is_fine() {
+        for code in [None, Some(StatusCode::Unset)] {
+            assert!(findings(code.clone(), &[]).is_empty(), "{code:?}");
+        }
+    }
+
+    #[test]
+    fn an_error_span_without_error_type_is_reported() {
+        let found = findings(Some(StatusCode::Error), &[]);
+        assert_eq!(ids(&found), ["error_type_status_mismatch"]);
+        assert_eq!(found[0].1["attribute_key"], "error.type");
+    }
+
+    #[test]
+    fn error_type_on_a_span_without_error_status_is_reported() {
+        for (code, expected) in [
+            (None, "unset"),
+            (Some(StatusCode::Unset), "unset"),
+            (Some(StatusCode::Ok), "ok"),
+        ] {
+            let found = findings(code, &["error.type=timeout"]);
+            let (_, context) = found
+                .iter()
+                .find(|(id, _)| id == "error_type_status_mismatch")
+                .unwrap_or_else(|| panic!("reported for {expected}: {found:?}"));
+            assert_eq!(context["status_code"], expected);
+            assert_eq!(context["attribute_key"], "error.type");
+        }
+    }
+
+    #[test]
+    fn error_type_on_a_span_with_error_status_is_fine() {
+        let found = findings(Some(StatusCode::Error), &["error.type=timeout"]);
+        assert!(ids(&found).is_empty(), "{found:?}");
+    }
+}
