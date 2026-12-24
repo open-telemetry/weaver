@@ -1,0 +1,11 @@
+[[live-check.matchers]]
+id = "match.express"
+sample_type = "span"
+when = 'name.startsWith("express")'
+signal = "shop.checkout.express"
+
+[[live-check.matchers]]
+id = "match.cart"
+sample_type = "span"
+when = 'name.startsWith("cart")'
+signal = "shop.cart"

@@ -55,6 +55,35 @@ deny contains builtin.make_advice_with_signal_info(advice_type, advice_level, ad
 	message := sprintf("Metric name '%s' does not match name formatting rules.", [input.sample.metric.name])
 }
 
+# Generic instrumentation leaves the span status unset on success.
+deny contains builtin.make_advice(advice_type, advice_level, advice_context, message) if {
+	input.sample.span.status.code == "ok"
+	advice_type := "span_status_ok"
+	advice_level := "violation"
+	advice_context := {"status_code": "ok"}
+	message := "Span status is 'ok', which is not recommended for generic instrumentations. Leave it unset when the operation succeeds."
+}
+
+# `error.type` is set exactly when the span status is `error`.
+deny contains builtin.make_advice(advice_type, advice_level, advice_context, message) if {
+	span_has_attribute("error.type")
+	status_code := span_status_code
+	status_code != "error"
+	advice_type := "error_type_status_mismatch"
+	advice_level := "violation"
+	advice_context := {"attribute_key": "error.type", "status_code": status_code}
+	message := sprintf("Attribute 'error.type' is set, but the span status is '%s' instead of 'error'.", [status_code])
+}
+
+deny contains builtin.make_advice(advice_type, advice_level, advice_context, message) if {
+	input.sample.span.status.code == "error"
+	not span_has_attribute("error.type")
+	advice_type := "error_type_status_mismatch"
+	advice_level := "violation"
+	advice_context := {"attribute_key": "error.type", "status_code": "error"}
+	message := "Span status is 'error', but attribute 'error.type' is not set."
+}
+
 # checks attribute namespace doesn't collide with existing attributes
 deny contains builtin.make_advice(advice_type, advice_level, advice_context, message) if {
 	input.sample.attribute
@@ -99,6 +128,17 @@ deny contains builtin.make_advice(advice_type, advice_level, advice_context, mes
 	advice_context := {"attribute_key": input.sample.attribute.name, "namespace": namespace}
 	message := sprintf("Attribute key '%s' collides with existing namespace '%s'", [input.sample.attribute.name, namespace])
 }
+
+# Whether the span has the attribute.
+span_has_attribute(name) if {
+	some attribute in input.sample.span.attributes
+	attribute.name == name
+}
+
+# The span's status code. A span with no status is `unset`.
+span_status_code := code if {
+	code := input.sample.span.status.code
+} else := "unset"
 
 # Whether the sample's attribute resolves to a template definition
 resolves_to_template if {

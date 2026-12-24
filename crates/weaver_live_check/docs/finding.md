@@ -95,6 +95,7 @@ Custom Rego policies may emit additional finding IDs not listed here.
 | `template_attribute` | ![Development](https://img.shields.io/badge/-development-blue) | An attribute matched a template definition in the registry |
 | `missing_metric` | ![Development](https://img.shields.io/badge/-development-blue) | A metric is not defined in the semantic convention registry |
 | `missing_event` | ![Development](https://img.shields.io/badge/-development-blue) | An event is not defined in the semantic convention registry |
+| `missing_span` | ![Development](https://img.shields.io/badge/-development-blue) | A span type is not defined in the semantic convention registry |
 | `deprecated` | ![Development](https://img.shields.io/badge/-development-blue) | A deprecated attribute or signal is in use |
 | `type_mismatch` | ![Development](https://img.shields.io/badge/-development-blue) | An attribute value type does not match the type defined in the registry |
 | `not_stable` | ![Development](https://img.shields.io/badge/-development-blue) | An attribute or signal has not reached stable status |
@@ -103,6 +104,7 @@ Custom Rego policies may emit additional finding IDs not listed here.
 | `undefined_enum_variant` | ![Development](https://img.shields.io/badge/-development-blue) | An enum attribute value is not in the set of allowed members |
 | `unexpected_attribute` | ![Development](https://img.shields.io/badge/-development-blue) | A matched sample has an attribute that is not on its signal or attribute groups |
 | `kind_mismatch` | ![Development](https://img.shields.io/badge/-development-blue) | A span kind does not match the kind defined in the registry |
+| `span_name_mismatch` | ![Development](https://img.shields.io/badge/-development-blue) | A span name does not match the name rendered from the registry's span name templates |
 | `required_attribute_not_present` | ![Development](https://img.shields.io/badge/-development-blue) | A required attribute is absent from the sample |
 | `recommended_attribute_not_present` | ![Development](https://img.shields.io/badge/-development-blue) | A recommended attribute is absent from the sample |
 | `opt_in_attribute_not_present` | ![Development](https://img.shields.io/badge/-development-blue) | An opt-in attribute is absent from the sample |
@@ -116,6 +118,8 @@ Custom Rego policies may emit additional finding IDs not listed here.
 | `invalid_format` | ![Development](https://img.shields.io/badge/-development-blue) | An attribute or metric name does not match the required naming format |
 | `illegal_namespace` | ![Development](https://img.shields.io/badge/-development-blue) | An attribute name uses a namespace that collides with an existing attribute |
 | `extends_namespace` | ![Development](https://img.shields.io/badge/-development-blue) | An attribute name shares a namespace prefix with existing registry attributes |
+| `span_status_ok` | ![Development](https://img.shields.io/badge/-development-blue) | A span status is 'ok', which is not recommended for generic instrumentations |
+| `error_type_status_mismatch` | ![Development](https://img.shields.io/badge/-development-blue) | A span has 'error.type' without status 'error', or status 'error' without 'error.type' |
 
 
 ---
@@ -213,7 +217,8 @@ The name of the specific signal being validated
 
 For metrics, this is the metric name (e.g., `http.server.request.duration`).
 For log events, this is the event name (e.g., `exception`).
-For spans, this is the span name (e.g., `GET /api/users`).
+For spans, this is the span type when the span reports one (e.g., `http.server.request`),
+and the span name otherwise (e.g., `GET /api/users`).
 This field helps identify exactly which signal in the telemetry has the issue.
 
 

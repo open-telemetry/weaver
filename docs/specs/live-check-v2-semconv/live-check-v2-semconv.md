@@ -18,7 +18,7 @@ Here's a table of the current Samples and Signals and description of how they ar
 | Data point (number, histogram, exponential histogram) | Metric (inherited) | None                   | It uses the metric that its parent matched, so the attributes on the data point are compared with the attributes on that metric.                                                                                                                                    |
 | Exemplar                                              | Metric (inherited) | None                   | The same as data points. It uses the metric that its parent matched.                                                                                                                                                                                                |
 | Log                                                   | Event              | `event_name`           | Look up the event name in the registry. If there is nothing, and no matcher names a signal for it, we get a `missing_event` finding. A log with an empty `event_name` is not matched at all, so its attributes are only compared against the registry as a whole. |
-| Span                                                  | Span               | None                   | Not matched. The span name is free-form so no span signal is chosen, and every attribute is matched on its own key against the whole registry.                                                                                                                      |
+| Span                                                  | Span               | `type`                 | Look up the span type in the registry. If there is nothing, and no matcher names a signal for it, we get a `missing_span` finding. A span without a `type` is not matched, and every attribute is matched on its own key against the whole registry. |
 | Span event                                            | None               | `name`                 | Not matched, and a matcher cannot name a signal for it. A semantic convention event is a log-based event, and a span event has a different data model, so the two are not comparable. The attributes are checked against a matcher's attribute groups, or matched on their own keys. |
 | Span link                                             | None               | None                   | Not matched. The attributes are matched on their own keys.                                                                                                                                                                                                          |
 | Resource                                              | None               | None                   | Not matched on its own, so its attributes are checked against a matcher's attribute groups, or with `search_all_attributes`. When a metric or event declares `entity_associations` we look up those entities and check the attributes they ask for against the resource, but that check belongs to the metric or event. |
@@ -327,7 +327,7 @@ References are plain ids. What `signal` names is decided by the `sample_type`.
 
 | `sample_type` | What `signal` names | The natural match, if `signal` is left out |
 |---|---|---|
-| `span` | The `type` of a span | None |
+| `span` | The `type` of a span | The span, by `type` |
 | `span_event` | Nothing, `signal` is not allowed | None |
 | `span_link` | Nothing, `signal` is not allowed | None |
 | `log` | The `name` of an event | The event, by `event_name` |
@@ -405,7 +405,7 @@ This is why a matcher that only adds attributes leaves `signal` out. If it decla
 
 | Finding                | Level       | When we raise it                                                                                                                                                |
 | ---------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unexpected_attribute` | Improvement | A sample has an attribute that is not in the comparison set. A metric or a log has one as soon as its name resolves, so this fires with no matchers configured; a span needs a matcher. When a matcher sets `signal` the comparison set comes from that signal, not from the one the name resolved to. |
+| `unexpected_attribute` | Improvement | A sample has an attribute that is not in the comparison set. A metric, a log or a span with a `type` has one as soon as its name or type resolves, so this fires with no matchers configured; a span without a `type` needs a matcher. When a matcher sets `signal` the comparison set comes from that signal, not from the one the name resolved to. |
 | `kind_mismatch`        | Violation   | A matched span has a different `kind` to the one on the span signal.<br><br>(Since we can now compare spans this unlocks the ability to check the span's kind.) |
 
 We count matched samples against the `id` of the matcher, so coverage can tell you which matchers fired and which never did.

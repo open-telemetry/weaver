@@ -112,7 +112,13 @@ See [Matchers](docs/matchers.md) for the guide: worked examples for each sample 
 
 Sample entities are assessed by the set of `Advisors` and augmented with `Advice`. Built-ins check for fundamental compliance with the `Registry` supplied, for example `missing_attribute` and `type_mismatch`.
 
-Beyond the fundamentals, external `Advisors` can be defined in Rego policies. The OpenTelemetry Semantic Conventions rules are included out-of-the-box by default. They provide `Advice` on name-spacing and formatting aligned with the standard. These default policies can be overridden at the command line with your own.
+Beyond the fundamentals, external `Advisors` can be defined in Rego policies. The OpenTelemetry Semantic Conventions rules are included out-of-the-box by default. They report:
+
+- `missing_namespace`, `invalid_format`, `illegal_namespace`, `extends_namespace`: attribute and metric names that don't follow the naming rules.
+- `span_status_ok`: a span with status `ok`, which is not recommended for generic instrumentations.
+- `error_type_status_mismatch`: a span with `error.type` whose status is not `error`, or with status `error` and no `error.type`.
+
+These default policies can be overridden at the command line with your own.
 
 ### PolicyFinding
 
@@ -121,7 +127,7 @@ As mentioned, a list of `PolicyFinding` is returned in the report for each sampl
 - `level`: _string_ - one of `violation`, `improvement` or `information` with that order of precedence. Weaver will return with a non-zero exit-code if there is any `violation` in the report.
 - `id`: _string_ - a simple machine readable string to group findings of a particular kind or type.
 - `signal_type`: _string_ - a type of the signal for which the finding is reported: `metric`, `span`, `log` or `resource`
-- `signal_name`: _string_ - a name of the signal for which the finding is reported: metric name, event name or span name
+- `signal_name`: _string_ - a name of the signal for which the finding is reported: metric name, event name, or the span type for a span that reports one and the span name otherwise
 - `context`: _any_ - a map that describes details about the finding in a structured way,
   for example `{ "attribute_key": "foo.bar", "attribute_value": "bar" }`.
 - `message`: _string_ - verbose string describing the finding. It contains the same details as `context` but
@@ -455,7 +461,8 @@ These should be self-explanatory, but:
 - `seen_non_registry_metrics` is a record of how many times each non-registry metric was seen in the samples
 - `seen_registry_events` is a record of how many times each event in the registry was seen in the samples. Only logs count toward events; span events do not (see [Matchers](docs/matchers.md#what-signal-can-name))
 - `seen_non_registry_events` is a record of how many times each non-registry event was seen in the samples
-- `seen_registry_spans` is a record of how many samples matched each span in the registry. A span counts only when a [matcher](docs/matchers.md) names it as the `signal`, because a span sample does not carry its type. v2 registries only
+- `seen_registry_spans` is a record of how many samples matched each span in the registry. A span counts when it reports that span's `type`, or when a [matcher](docs/matchers.md) names the span as the `signal`. v2 registries only
+- `seen_non_registry_spans` is a record of how many spans reported each span `type` that is not in the registry, when no matcher named a signal for them. Omitted when there are none
 - `registry_coverage` is the fraction of seen registry entities over the total registry entities. [Coverage](#coverage) settings limit which entities are counted
 
 This could be parsed for a more sophisticated way to determine pass/fail in CI for example.
