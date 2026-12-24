@@ -1,0 +1,6 @@
+[
+  {"span": {"name": "checkout payment", "kind": "internal", "type": "shop.checkout",
+    "attributes": [{"name": "shop.checkout.id", "value": "a"}, {"name": "shop.checkout.stage", "value": "payment"}]}},
+  {"span": {"name": "untyped checkout", "kind": "internal",
+    "attributes": [{"name": "shop.checkout.id", "value": "a"}]}}
+]

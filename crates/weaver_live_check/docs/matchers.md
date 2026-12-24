@@ -2,7 +2,7 @@
 
 Live-check compares a telemetry sample with a signal in your registry. Before it can do that it has to work out which signal the sample belongs to.
 
-Some samples carry their own identifier. A metric has its name and an event has its `event_name`, and live-check looks those up in the registry. A span does not. Its name is free-form, so nothing in the sample says which span definition it belongs to. A log without an `event_name`, a resource and an instrumentation scope are in the same position: a set of attributes with no identifier.
+Some samples carry their own identifier. A metric has its name, an event has its `event_name` and a span can have a `type`, and live-check looks those up in the registry. A span without a `type` has no identifier. Its name is free-form, so nothing in the sample says which span definition it belongs to. A log without an `event_name`, a resource and an instrumentation scope are in the same position: a set of attributes with no identifier.
 
 A matcher supplies that identifier. You describe a signature that your telemetry is known to have. Then you say which signal, or which attributes, to compare a matching sample with.
 
@@ -81,7 +81,7 @@ metrics:
 
 ## A span with no matcher
 
-Start with the problem. This span is exactly what the `myapp.checkout` definition describes:
+Start with the problem. This span has no `type`, and it is exactly what the `myapp.checkout` definition describes:
 
 ```json
 {
@@ -157,6 +157,34 @@ Span checkout refund `internal`
 ```
 
 The span name looks right, but the name is not part of the signature. Base the signature on what your instrumentation guarantees.
+
+## Spans that report their type
+
+A span can report the definition it follows in its `type` field. Such a span needs no matcher: live-check looks the type up in the registry, the way it looks up a metric by name.
+
+```json
+{
+  "span": {
+    "name": "checkout payment",
+    "kind": "internal",
+    "type": "myapp.checkout",
+    "attributes": [
+      { "name": "myapp.checkout.id", "value": "3f9a1c" },
+      { "name": "myapp.checkout.stage", "value": "payment" }
+    ]
+  }
+}
+```
+
+```text
+Span checkout payment `internal`
+  none -> signal: myapp.checkout
+    - [improvement] Recommended attribute 'myapp.cart.item_count' is not present.
+    myapp.checkout.id = 3f9a1c
+    myapp.checkout.stage = payment
+```
+
+Matchers still apply to a span with a type. A span's type names a base span, never a refinement, so a matcher is how a typed span is checked against a refinement. `when` can read the type as `type`.
 
 ## Attributes the signal does not declare
 
@@ -383,7 +411,7 @@ Matchers are a v2 feature. A matcher configured against a v1 registry stops the 
 
 | `sample_type`           | What `signal` names              | The natural match, if `signal` is left out |
 | ----------------------- | -------------------------------- | ------------------------------------------ |
-| `span`                  | A span or span refinement        | None                                       |
+| `span`                  | A span or span refinement        | The span, by `type`                        |
 | `span_event`            | Nothing, `signal` is not allowed | None                                       |
 | `span_link`             | Nothing, `signal` is not allowed | None                                       |
 | `log`                   | An event or event refinement     | The event, by `event_name`                 |
@@ -430,6 +458,7 @@ An expression sees one sample and returns true or false. It can read these varia
 | `instrumentation_scope.attributes["key"]`                | Any signal sample                               | The attributes on that scope.                                                                                                                            |
 | `name`                                                   | Span, span event, metric, instrumentation scope | The span name, event name, metric name or scope name.                                                                                                    |
 | `kind`                                                   | Span                                            | One of `client`, `server`, `internal`, `producer` or `consumer`.                                                                                         |
+| `type`                                                   | Span                                            | The span type the span reports, or null when it reports none.                                                                                           |
 | `status.code`, `status.message`                          | Span                                            | The outcome of the span. The code is one of `unset`, `ok` or `error`, and a span with no status is `unset`.                                              |
 | `unit`, `instrument`                                     | Metric                                          | The unit and the instrument of the metric.                                                                                                               |
 | `event_name`, `severity_text`, `severity_number`, `body` | Log                                             | The fields on the log record. All but `event_name` are optional. A field the record omits is null.                                                      |
@@ -482,7 +511,7 @@ and two warnings land in the diagnostic report at the end of the run:
 
 For each sample:
 
-1. The natural match is found first: a metric by its name, a log by its `event_name`.
+1. The natural match is found first: a metric by its name, a log by its `event_name`, a span by its `type`.
 2. Every matcher whose `sample_type` and `when` both pass is applied.
 3. The first applied matcher with a `signal` sets it, replacing the natural match. A later matcher with a `signal` is ignored and named in the sample's `match_info`.
 4. The attribute groups from every applied matcher are added in the order the matchers are written. Within one matcher, strict groups come before permitted ones. A group named twice is kept once.

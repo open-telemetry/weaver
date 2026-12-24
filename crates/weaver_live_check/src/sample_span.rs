@@ -110,8 +110,13 @@ impl LiveCheckRunner for SampleSpan {
         _parent: Option<Rc<SampleMatch>>,
         parent_signal: &Sample,
     ) -> Result<(), Error> {
-        // A span has no parent sample, so it always matches on its own.
-        let sample_match = Rc::new(live_checker.match_for(self, None));
+        // A span with a type resolves to the span definition of that type. A
+        // matcher's `signal` still replaces it, as it does for a metric name.
+        let natural = self
+            .r#type
+            .as_deref()
+            .and_then(|span_type| live_checker.find_span(span_type));
+        let sample_match = Rc::new(live_checker.match_for(self, natural));
         live_checker.record_match(&sample_match);
         let mut result = self.run_advisors(
             live_checker,
@@ -304,6 +309,7 @@ impl Matchable for SampleSpan {
     fn bind(&self, context: &mut Context<'_, '_>) -> Result<(), SerializationError> {
         context.add_variable("name", &self.name)?;
         context.add_variable("kind", &self.kind)?;
+        context.add_variable("type", &self.r#type)?;
         // OTLP treats a missing status as unset.
         context.add_variable("status", self.status.clone().unwrap_or_default())?;
         context.add_variable("attributes", attribute_map(self.attributes.iter()))?;
@@ -365,6 +371,16 @@ mod tests {
     }
 
     #[test]
+    fn a_span_binds_its_type() {
+        let mut span: SampleSpan = parse(include_str!(
+            "../fixtures/cel/span-status/span-no-status.json"
+        ));
+        assert!(evaluate("type == null", &span).expect("it evaluates"));
+        span.r#type = Some("myapp.checkout".to_owned());
+        assert!(evaluate(r#"type == "myapp.checkout""#, &span).expect("it evaluates"));
+    }
+
+    #[test]
     fn a_span_with_no_status_is_unset() {
         let span: SampleSpan = parse(include_str!(
             "../fixtures/cel/span-status/span-no-status.json"
@@ -403,5 +419,256 @@ mod tests {
         };
         let when = r#"attributes["myapp.link.kind"] == "parent""#;
         assert!(evaluate(when, &link).expect("it evaluates"));
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod span_fixture {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use weaver_forge::v2::{
+        attribute::Attribute as V2Attribute,
+        provenance::Provenance,
+        registry::ForgeResolvedRegistry,
+        span::{SpanAttribute, SpanRefinement},
+    };
+    use weaver_semconv::v2::{
+        attribute::{
+            AttributeType, BasicRequirementLevelSpec, EnumEntriesSpec, PrimitiveOrArrayTypeSpec,
+            RequirementLevel, ValueSpec,
+        },
+        span::{SpanName, SpanNameTemplate},
+        stability::Stability,
+        CommonFields,
+    };
+
+    use super::SampleSpan;
+    use crate::{
+        advice::{Advisor, TypeAdvisor},
+        live_checker::LiveChecker,
+        matcher::fixture::{matcher_configs, registry as base_registry},
+        sample_attribute::SampleAttribute,
+        CumulativeStatistics, LiveCheckResult, LiveCheckRunner, LiveCheckStatistics, Sample,
+        VersionedRegistry,
+    };
+
+    /// A refinement of `myapp.checkout` with its own name template.
+    pub(crate) const EXPRESS: &str = "myapp.checkout.express";
+
+    fn attribute(
+        key: &str,
+        r#type: AttributeType,
+        level: BasicRequirementLevelSpec,
+    ) -> SpanAttribute {
+        SpanAttribute {
+            base: V2Attribute {
+                key: key.to_owned(),
+                r#type,
+                examples: None,
+                common: CommonFields {
+                    brief: String::new(),
+                    note: None,
+                    stability: Stability::Stable,
+                    deprecated: None,
+                    annotations: BTreeMap::new(),
+                },
+                provenance: Provenance::default(),
+            },
+            requirement_level: RequirementLevel::Basic(level),
+            sampling_relevant: None,
+        }
+    }
+
+    fn member(value: &str) -> EnumEntriesSpec {
+        EnumEntriesSpec {
+            id: value.to_owned(),
+            value: ValueSpec::String(value.to_owned()),
+            brief: None,
+            note: None,
+            stability: Stability::Stable,
+            deprecated: None,
+            annotations: None,
+        }
+    }
+
+    pub(crate) fn name(templates: &[&str]) -> SpanName {
+        SpanName {
+            templates: templates
+                .iter()
+                .map(|template| SpanNameTemplate::parse(template).expect("the template parses"))
+                .collect(),
+            note: None,
+        }
+    }
+
+    /// Two span types, `myapp.checkout` (internal) and `myapp.cart`
+    /// (client), and a refinement of the checkout.
+    ///
+    /// The checkout is named `checkout {myapp.checkout.stage}`, else
+    /// `checkout`. Its stage is an enum. The refinement is named
+    /// `express {myapp.checkout.id}`. The cart has no name templates.
+    pub(crate) fn registry() -> ForgeResolvedRegistry {
+        let mut registry = base_registry();
+        let checkout = registry
+            .registry
+            .spans
+            .first_mut()
+            .expect("the fixture has a span");
+        checkout.name = name(&["checkout {myapp.checkout.stage}", "checkout"]);
+        checkout.attributes = vec![
+            attribute(
+                "myapp.checkout.id",
+                AttributeType::PrimitiveOrArray(PrimitiveOrArrayTypeSpec::String),
+                BasicRequirementLevelSpec::Required,
+            ),
+            attribute(
+                "myapp.checkout.stage",
+                AttributeType::Enum {
+                    members: vec![member("payment"), member("confirm"), member("_OTHER")],
+                },
+                BasicRequirementLevelSpec::Recommended,
+            ),
+            attribute(
+                "myapp.checkout.attempt",
+                AttributeType::PrimitiveOrArray(PrimitiveOrArrayTypeSpec::Int),
+                BasicRequirementLevelSpec::OptIn,
+            ),
+        ];
+        let mut express = checkout.clone();
+        express.name = name(&["express {myapp.checkout.id}"]);
+        let mut cart = checkout.clone();
+        cart.r#type = "myapp.cart".into();
+        cart.kind = weaver_semconv::v2::span::SpanKindSpec::Client;
+        cart.name = SpanName::default();
+        cart.attributes = Vec::new();
+        registry.registry.spans.push(cart);
+        registry.refinements.spans.push(SpanRefinement {
+            id: EXPRESS.into(),
+            span: express,
+        });
+        registry
+    }
+
+    /// A span sample. `attributes` are `key=value` pairs.
+    pub(crate) fn span(name: &str, span_type: Option<&str>, attributes: &[&str]) -> SampleSpan {
+        let mut span: SampleSpan = serde_json::from_str(&format!(
+            r#"{{"name": {}, "kind": "internal", "status": null}}"#,
+            serde_json::Value::from(name)
+        ))
+        .expect("the span parses");
+        span.r#type = span_type.map(str::to_owned);
+        span.attributes = attributes
+            .iter()
+            .map(|attribute| SampleAttribute::try_from(*attribute).expect("it parses"))
+            .collect();
+        span
+    }
+
+    /// A live checker over [`registry`], with the type advisor and these
+    /// matchers.
+    pub(crate) fn live_checker(matchers: &str) -> LiveChecker {
+        let advisors: Vec<Box<dyn Advisor>> = vec![Box::new(TypeAdvisor)];
+        let mut live_checker = LiveChecker::new(
+            Arc::new(VersionedRegistry::V2(Box::new(registry()))),
+            advisors,
+        );
+        if !matchers.trim().is_empty() {
+            live_checker
+                .set_matchers(&matcher_configs(matchers))
+                .expect("the matchers check out");
+        }
+        live_checker
+    }
+
+    /// Runs the live check on a span and returns its result and the
+    /// statistics.
+    pub(crate) fn check(
+        span: &mut SampleSpan,
+        matchers: &str,
+    ) -> (LiveCheckResult, CumulativeStatistics) {
+        let mut live_checker = live_checker(matchers);
+        let mut stats =
+            LiveCheckStatistics::Cumulative(CumulativeStatistics::new(&live_checker.registry));
+        let parent = Sample::Span(span.clone());
+        span.run_live_check(&mut live_checker, &mut stats, None, &parent)
+            .expect("the check runs");
+        stats.finalize(&live_checker);
+        let LiveCheckStatistics::Cumulative(stats) = stats else {
+            unreachable!("the statistics are cumulative");
+        };
+        (
+            span.live_check_result.clone().expect("it has a result"),
+            stats,
+        )
+    }
+
+    /// The ids of the span's own findings.
+    pub(crate) fn ids(result: &LiveCheckResult) -> Vec<String> {
+        result
+            .all_advice
+            .iter()
+            .map(|finding| finding.id.clone())
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod resolution_tests {
+    use super::span_fixture::{check, ids, span, EXPRESS};
+
+    const EXPRESS_MATCHER: &str = r#"
+[[live-check.matchers]]
+id = "match.express"
+sample_type = "span"
+when = '"myapp.checkout.express" in attributes'
+signal = "myapp.checkout.express"
+"#;
+
+    #[test]
+    fn a_typed_span_resolves_its_definition_without_a_matcher() {
+        let mut sample = span(
+            "checkout payment",
+            Some("myapp.checkout"),
+            &["myapp.checkout.stage=payment"],
+        );
+        let (result, stats) = check(&mut sample, "");
+        let match_info = result.match_info.clone().expect("it records its match");
+        assert_eq!(match_info.signal.as_deref(), Some("myapp.checkout"));
+        assert_eq!(match_info.signal_matcher, None);
+        assert!(!match_info.unmatched);
+        assert_eq!(
+            ids(&result),
+            [
+                "required_attribute_not_present",
+                "opt_in_attribute_not_present"
+            ]
+        );
+        assert_eq!(stats.seen_registry_spans["myapp.checkout"], 1);
+    }
+
+    #[test]
+    fn an_untyped_span_is_left_to_the_matchers() {
+        let mut sample = span("checkout", None, &["myapp.checkout.id=a"]);
+        let (result, stats) = check(&mut sample, "");
+        let match_info = result.match_info.clone().expect("it records its match");
+        assert_eq!(match_info.signal, None);
+        assert!(ids(&result).is_empty(), "{:?}", ids(&result));
+        assert_eq!(stats.seen_registry_spans["myapp.checkout"], 0);
+    }
+
+    #[test]
+    fn a_matcher_picks_a_refinement_of_the_typed_definition() {
+        let mut sample = span(
+            "express a",
+            Some("myapp.checkout"),
+            &["myapp.checkout.id=a", "myapp.checkout.express=true"],
+        );
+        let (result, stats) = check(&mut sample, EXPRESS_MATCHER);
+        let match_info = result.match_info.clone().expect("it records its match");
+        assert_eq!(match_info.signal.as_deref(), Some(EXPRESS));
+        assert_eq!(match_info.signal_matcher.as_deref(), Some("match.express"));
+        assert_eq!(stats.seen_registry_spans[EXPRESS], 1);
+        assert_eq!(stats.seen_registry_spans["myapp.checkout"], 1);
     }
 }
