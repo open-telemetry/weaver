@@ -6501,14 +6501,12 @@ dependencies = [
  "clap",
  "clap-markdown",
  "clap_complete",
- "convert_case 0.12.0",
  "env_logger",
  "include_dir",
  "itertools 0.15.0",
  "log",
  "miette",
  "mime_guess",
- "opentelemetry",
  "prost",
  "ratatui",
  "ratatui-textarea",
@@ -6699,7 +6697,6 @@ version = "0.30.0"
 dependencies = [
  "convert_case 0.12.0",
  "log",
- "serde",
  "serde_json",
  "weaver_common",
  "weaver_live_check",
@@ -6711,7 +6708,6 @@ name = "weaver_live_check"
 version = "0.30.0"
 dependencies = [
  "cel",
- "globset",
  "log",
  "miette",
  "opentelemetry",
@@ -6750,7 +6746,6 @@ dependencies = [
 name = "weaver_mcp"
 version = "0.30.0"
 dependencies = [
- "log",
  "miette",
  "rmcp",
  "schemars",
@@ -6802,7 +6797,6 @@ dependencies = [
  "miette",
  "rand 0.10.5",
  "rayon",
- "semver",
  "serde",
  "serde-saphyr",
  "serde_json",
@@ -6819,7 +6813,6 @@ dependencies = [
 name = "weaver_search"
 version = "0.30.0"
 dependencies = [
- "schemars",
  "serde",
  "serde_json",
  "utoipa",
@@ -6846,7 +6839,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
- "ureq",
  "url",
  "utoipa",
  "walkdir",
