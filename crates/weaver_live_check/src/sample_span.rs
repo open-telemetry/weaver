@@ -129,6 +129,7 @@ impl LiveCheckRunner for SampleSpan {
         )?;
         if let Some(span_type) = self.r#type.as_deref() {
             if live_checker.is_v2() && sample_match.signal.is_none() {
+                stats.add_non_registry_span_type(span_type);
                 let finding = FindingBuilder::new(FindingId::MissingSpan)
                     .context(json!({ SPAN_TYPE_ADVICE_CONTEXT_KEY: span_type }))
                     .message(format!(
@@ -692,8 +693,9 @@ signal = "myapp.checkout.express"
     #[test]
     fn an_unknown_span_type_is_reported() {
         let mut sample = span("mystery", Some("myapp.mystery"), &[]);
-        let (result, _) = check(&mut sample, "");
+        let (result, stats) = check(&mut sample, "");
         assert_eq!(ids(&result), ["missing_span"]);
+        assert_eq!(stats.seen_non_registry_spans["myapp.mystery"], 1);
         let finding = &result.all_advice[0];
         assert_eq!(finding.level, FindingLevel::Violation);
         assert_eq!(
@@ -716,6 +718,7 @@ signal = "myapp.checkout"
 "#,
         );
         assert!(!ids(&result).iter().any(|id| id == "missing_span"));
+        assert!(stats.seen_non_registry_spans.is_empty());
         assert_eq!(stats.seen_registry_spans["myapp.checkout"], 1);
     }
 

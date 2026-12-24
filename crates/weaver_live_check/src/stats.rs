@@ -89,6 +89,10 @@ pub struct CumulativeStatistics {
     /// registry, by signal id
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     pub(crate) seen_registry_spans: HashMap<String, usize>,
+    /// The number of spans seen with each span type that is not in the
+    /// registry
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub(crate) seen_non_registry_spans: HashMap<String, usize>,
     /// Fraction of the registry attributes, metrics, events, spans and
     /// refinements that were seen
     pub(crate) registry_coverage: f32,
@@ -129,6 +133,7 @@ impl CumulativeStatistics {
             seen_registry_events: HashMap::new(),
             seen_non_registry_events: HashMap::new(),
             seen_registry_spans: HashMap::new(),
+            seen_non_registry_spans: HashMap::new(),
             registry_coverage: 0.0,
             matchers: Vec::new(),
         };
@@ -301,6 +306,14 @@ impl CumulativeStatistics {
         if let Some(count) = self.seen_registry_spans.get_mut(span_type) {
             *count += 1;
         }
+    }
+
+    /// Count a span whose span type is not in the registry.
+    pub(crate) fn add_non_registry_span_type(&mut self, span_type: &str) {
+        *self
+            .seen_non_registry_spans
+            .entry(span_type.to_owned())
+            .or_insert(0) += 1;
     }
 
     /// Count a sample matched to a v2 refinement toward the refinement and the
@@ -495,6 +508,13 @@ impl LiveCheckStatistics {
     pub fn add_span_type_to_coverage(&mut self, span_type: &str) {
         if let Self::Cumulative(stats) = self {
             stats.add_span_type_to_coverage(span_type);
+        }
+    }
+
+    /// Count a span whose span type is not in the registry.
+    pub fn add_non_registry_span_type(&mut self, span_type: &str) {
+        if let Self::Cumulative(stats) = self {
+            stats.add_non_registry_span_type(span_type);
         }
     }
 
@@ -747,6 +767,18 @@ mod tests {
         assert!(!stats
             .seen_registry_spans
             .contains_key("not.in.the.registry"));
+    }
+
+    #[test]
+    fn unknown_span_types_are_counted_apart_from_coverage() {
+        let mut stats = empty_cumulative();
+        let _ = stats
+            .seen_registry_spans
+            .insert("myapp.checkout".to_owned(), 0);
+        stats.add_non_registry_span_type("not.in.the.registry");
+        stats.add_non_registry_span_type("not.in.the.registry");
+        assert_eq!(stats.seen_non_registry_spans["not.in.the.registry"], 2);
+        assert_eq!(stats.coverage(&CoverageScope::default()), 0.0);
     }
 
     #[test]
