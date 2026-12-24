@@ -3,5 +3,13 @@
     "attributes": [{"name": "shop.checkout.id", "value": "a"}, {"name": "shop.checkout.stage", "value": "payment"}]}},
   {"span": {"name": "untyped checkout", "kind": "internal",
     "attributes": [{"name": "shop.checkout.id", "value": "a"}]}},
-  {"span": {"name": "mystery", "kind": "internal", "type": "shop.mystery"}}
+  {"span": {"name": "mystery", "kind": "internal", "type": "shop.mystery"}},
+  {"span": {"name": "express a", "kind": "internal", "type": "shop.checkout",
+    "attributes": [{"name": "shop.checkout.id", "value": "a"}]}},
+  {"span": {"name": "cart 3", "kind": "client", "type": "shop.cart",
+    "attributes": [{"name": "shop.cart.size", "value": 3}]}},
+  {"span": {"name": "checkout", "kind": "internal", "type": "shop.checkout",
+    "attributes": [{"name": "shop.checkout.id", "value": "a"}, {"name": "shop.checkout.stage", "value": "confirm"}]}},
+  {"span": {"name": "express wrong", "kind": "internal", "type": "shop.checkout",
+    "attributes": [{"name": "shop.checkout.id", "value": "b"}, {"name": "shop.checkout.stage", "value": "confirm"}]}}
 ]

@@ -2,7 +2,7 @@
 
 //! Type validation and required attribute checking advisor
 
-use serde_json::json;
+use serde_json::{json, Value as JsonValue};
 use std::{collections::HashSet, rc::Rc};
 use weaver_checker::{FindingLevel, PolicyFinding};
 use weaver_forge::v1::registry::ResolvedGroup;
@@ -11,7 +11,7 @@ use weaver_forge::v2::{
     entity::{Entity as V2Entity, EntityAssociation as V2EntityAssociation, EntityRef},
     event::EventAttribute,
     metric::MetricAttribute,
-    span::SpanAttribute,
+    span::{Span as V2Span, SpanAttribute},
 };
 use weaver_resolved_schema::v1::attribute::Attribute;
 use weaver_semconv::convert::v2_span_kind_to_v1;
@@ -25,6 +25,7 @@ use weaver_semconv::v2::attribute::{
 };
 
 use weaver_semconv::v1::entity_association::EntityAssociation;
+use weaver_semconv::v2::span::TemplatePart;
 
 use super::{emit_findings, Advisor, FindingBuilder};
 use crate::{
@@ -34,14 +35,60 @@ use crate::{
     sample_attribute::SampleAttribute,
     sample_metric::SampleInstrument,
     Error, FindingId, LiveCheckResult, MatchedSignalV2, Sample, SampleRef, VersionedAttribute,
-    VersionedEntity, VersionedSignal, ATTRIBUTE_KEY_ADVICE_CONTEXT_KEY,
-    ATTRIBUTE_TYPE_ADVICE_CONTEXT_KEY, ENTITY_TYPE_ADVICE_CONTEXT_KEY,
-    EXPECTED_VALUE_ADVICE_CONTEXT_KEY, INSTRUMENT_ADVICE_CONTEXT_KEY, SPAN_KIND_ADVICE_CONTEXT_KEY,
-    UNIT_ADVICE_CONTEXT_KEY,
+    VersionedEntity, VersionedSignal, ACTUAL_VALUE_ADVICE_CONTEXT_KEY,
+    ATTRIBUTE_KEY_ADVICE_CONTEXT_KEY, ATTRIBUTE_TYPE_ADVICE_CONTEXT_KEY,
+    ENTITY_TYPE_ADVICE_CONTEXT_KEY, EXPECTED_VALUE_ADVICE_CONTEXT_KEY,
+    INSTRUMENT_ADVICE_CONTEXT_KEY, SPAN_KIND_ADVICE_CONTEXT_KEY, UNIT_ADVICE_CONTEXT_KEY,
 };
 
 /// An advisor that checks if a sample has the correct type
 pub struct TypeAdvisor;
+
+/// The name a span should have, rendered from the first of its definition's
+/// name templates whose attributes the sample all sets, and that template's
+/// pattern.
+///
+/// An attribute counts when its value is a number, a bool or a non-empty
+/// string other than `_OTHER`. Returns `None` when the definition has no
+/// templates or none applies.
+///
+/// This runs on every matched span, so it allocates only the rendered name.
+pub(crate) fn expected_span_name<'a>(
+    span: &'a V2Span,
+    attributes: &[SampleAttribute],
+) -> Option<(String, &'a str)> {
+    let template = span.name.templates.iter().find(|template| {
+        template
+            .attributes
+            .iter()
+            .all(|key| template_value(attributes, key).is_some())
+    })?;
+    let mut name = String::new();
+    for part in &template.parts {
+        match part {
+            TemplatePart::Literal { value } => name.push_str(value),
+            TemplatePart::Attribute { attribute } => match template_value(attributes, attribute)? {
+                JsonValue::String(value) => name.push_str(value),
+                value => name.push_str(&value.to_string()),
+            },
+        }
+    }
+    Some((name, template.pattern.as_str()))
+}
+
+/// The value of a sample attribute that can fill a name template placeholder.
+fn template_value<'v>(attributes: &'v [SampleAttribute], key: &str) -> Option<&'v JsonValue> {
+    let value = attributes
+        .iter()
+        .find(|attribute| attribute.name == key)?
+        .value
+        .as_ref()?;
+    match value {
+        JsonValue::String(text) if text.is_empty() || text == "_OTHER" => None,
+        JsonValue::String(_) | JsonValue::Number(_) | JsonValue::Bool(_) => Some(value),
+        _ => None,
+    }
+}
 
 /// Trait to abstract over different attribute types for checking
 pub(crate) trait CheckableAttribute {
@@ -902,6 +949,26 @@ impl Advisor for TypeAdvisor {
                         signal_type: parent_signal.signal_type(),
                         signal_name: parent_signal.signal_name(),
                     });
+                }
+                if let Some((expected, template)) =
+                    expected_span_name(span, &sample_span.attributes)
+                {
+                    if expected != sample_span.name {
+                        advice_list.push(PolicyFinding {
+                            id: FindingId::SpanNameMismatch.into(),
+                            context: Some(json!({
+                                EXPECTED_VALUE_ADVICE_CONTEXT_KEY: expected,
+                                ACTUAL_VALUE_ADVICE_CONTEXT_KEY: sample_span.name,
+                            })),
+                            message: format!(
+                                "Span name '{}' does not match '{expected}', rendered from the name template '{template}'.",
+                                sample_span.name
+                            ),
+                            level: FindingLevel::Violation,
+                            signal_type: parent_signal.signal_type(),
+                            signal_name: parent_signal.signal_name(),
+                        });
+                    }
                 }
                 emit_findings(
                     &advice_list,

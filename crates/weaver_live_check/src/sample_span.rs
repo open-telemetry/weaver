@@ -755,3 +755,138 @@ signal = "myapp.checkout"
         assert_eq!(stats.seen_registry_spans["myapp.checkout"], 1);
     }
 }
+
+#[cfg(test)]
+mod name_tests {
+    use super::span_fixture::{check, ids, name, registry, span};
+    use crate::{
+        advice::type_advisor::expected_span_name, sample_attribute::SampleAttribute,
+        ACTUAL_VALUE_ADVICE_CONTEXT_KEY, EXPECTED_VALUE_ADVICE_CONTEXT_KEY,
+    };
+
+    const EXPRESS_MATCHER: &str = r#"
+[[live-check.matchers]]
+id = "match.express"
+sample_type = "span"
+when = '"myapp.checkout.express" in attributes'
+signal = "myapp.checkout.express"
+"#;
+
+    /// The name findings on a `myapp.checkout` span with these attributes,
+    /// as `(expected, actual)`.
+    fn mismatches(span_name: &str, attributes: &[&str], matchers: &str) -> Vec<(String, String)> {
+        let mut sample = span(span_name, Some("myapp.checkout"), attributes);
+        let (result, _) = check(&mut sample, matchers);
+        result
+            .all_advice
+            .iter()
+            .filter(|finding| finding.id == "span_name_mismatch")
+            .map(|finding| {
+                let context = finding.context.as_ref().expect("it has a context");
+                (
+                    context[EXPECTED_VALUE_ADVICE_CONTEXT_KEY]
+                        .as_str()
+                        .expect("a string")
+                        .to_owned(),
+                    context[ACTUAL_VALUE_ADVICE_CONTEXT_KEY]
+                        .as_str()
+                        .expect("a string")
+                        .to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    fn mismatch(expected: &str, actual: &str) -> Vec<(String, String)> {
+        vec![(expected.to_owned(), actual.to_owned())]
+    }
+
+    #[test]
+    fn a_name_rendered_from_the_first_template_passes() {
+        let found = mismatches(
+            "checkout payment",
+            &["myapp.checkout.id=a", "myapp.checkout.stage=payment"],
+            "",
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_name_that_differs_from_the_first_applicable_template_is_reported() {
+        let found = mismatches(
+            "checkout",
+            &["myapp.checkout.id=a", "myapp.checkout.stage=payment"],
+            "",
+        );
+        assert_eq!(found, mismatch("checkout payment", "checkout"));
+    }
+
+    #[test]
+    fn a_template_with_a_missing_attribute_is_skipped() {
+        let found = mismatches("checkout", &["myapp.checkout.id=a"], "");
+        assert!(found.is_empty(), "{found:?}");
+        let found = mismatches("checkout now", &["myapp.checkout.id=a"], "");
+        assert_eq!(found, mismatch("checkout", "checkout now"));
+    }
+
+    #[test]
+    fn an_empty_value_does_not_satisfy_a_template() {
+        let found = mismatches(
+            "checkout",
+            &["myapp.checkout.id=a", r#"myapp.checkout.stage="""#],
+            "",
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn the_other_catch_all_does_not_satisfy_a_template() {
+        let found = mismatches(
+            "checkout",
+            &["myapp.checkout.id=a", "myapp.checkout.stage=_OTHER"],
+            "",
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_refinement_is_checked_against_its_own_templates() {
+        let attributes = ["myapp.checkout.id=a", "myapp.checkout.express=true"];
+        assert!(mismatches("express a", &attributes, EXPRESS_MATCHER).is_empty());
+        assert_eq!(
+            mismatches("checkout", &attributes, EXPRESS_MATCHER),
+            mismatch("express a", "checkout")
+        );
+    }
+
+    #[test]
+    fn a_definition_without_templates_has_no_name_check() {
+        let mut sample = span("anything", Some("myapp.cart"), &[]);
+        sample.kind = weaver_semconv::v1::group::SpanKindSpec::Client;
+        let (result, _) = check(&mut sample, "");
+        assert!(ids(&result).is_empty(), "{:?}", ids(&result));
+    }
+
+    #[test]
+    fn a_span_without_a_definition_has_no_name_check() {
+        let mut sample = span("anything", None, &["myapp.checkout.stage=payment"]);
+        let (result, _) = check(&mut sample, "");
+        assert!(ids(&result).is_empty(), "{:?}", ids(&result));
+    }
+
+    #[test]
+    fn numbers_and_bools_render_as_text() {
+        let mut registry = registry();
+        let checkout = &mut registry.registry.spans[0];
+        checkout.name = name(&["{myapp.checkout.id} {myapp.checkout.attempt}"]);
+        let attributes: Vec<SampleAttribute> =
+            ["myapp.checkout.id=true", "myapp.checkout.attempt=3"]
+                .iter()
+                .map(|attribute| SampleAttribute::try_from(*attribute).expect("it parses"))
+                .collect();
+        let (expected, template) =
+            expected_span_name(checkout, &attributes).expect("the template applies");
+        assert_eq!(expected, "true 3");
+        assert_eq!(template, "{myapp.checkout.id} {myapp.checkout.attempt}");
+    }
+}

@@ -188,6 +188,25 @@ Matchers still apply to a span with a type. A span's type names a base span, nev
 
 A type that is not in the registry raises `missing_span`, as an unknown metric name raises `missing_metric`, unless a matcher names a signal for the span.
 
+A matcher's `signal` replaces the type's match, as it replaces a metric's name match, so a matcher can also map a span type onto another definition.
+
+
+## Span names
+
+Once a span is matched to a definition, by its `type` or by a matcher, live-check checks the span name against the definition's name templates. The first template whose attributes the span all sets is rendered with the span's values and compared with the span name. A difference raises `span_name_mismatch`, with the rendered name in `expected` and the span name in `actual`.
+
+An attribute satisfies a template when it is present and its value is neither empty nor `_OTHER`. When a definition has no templates, or none applies, the name is not checked. A refinement with its own `name` is checked against its own templates, so a matcher that names the refinement is what makes its name apply.
+
+With the `myapp.checkout` span named by `checkout {myapp.checkout.stage}`:
+
+```text
+Span checkout `internal`
+  none -> signal: myapp.checkout
+    - [violation] Span name 'checkout' does not match 'checkout payment', rendered from the name template 'checkout {myapp.checkout.stage}'.
+    myapp.checkout.id = 3f9a1c
+    myapp.checkout.stage = payment
+```
+
 ## Attributes the signal does not declare
 
 Real telemetry carries attributes from more than one source. Here the checkout span also sets the tenant:
@@ -586,3 +605,4 @@ Matcher coverage
 | `unexpected_attribute` | Improvement | A sample has an attribute that is not in the comparison set. A metric, a log or a span with a `type` has a comparison set as soon as its name or type resolves, so this is raised with no matchers configured. A span without a `type` needs a matcher. When a matcher sets `signal`, the comparison set comes from that signal, not from the natural match. |
 | `kind_mismatch`        | Violation   | A matched span has a different `kind` from the one on the span signal. A span is matched by its `type` or by a matcher. |
 | `missing_span`         | Violation   | A span reports a `type` that is not in the registry. |
+| `span_name_mismatch`   | Violation   | A matched span's name differs from the name rendered from the first applicable name template of its definition. Its context holds `expected` and `actual`. |
