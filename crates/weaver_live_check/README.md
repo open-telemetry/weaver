@@ -461,7 +461,8 @@ These should be self-explanatory, but:
 - `seen_non_registry_metrics` is a record of how many times each non-registry metric was seen in the samples
 - `seen_registry_events` is a record of how many times each event in the registry was seen in the samples. Only logs count toward events; span events do not (see [Matchers](docs/matchers.md#what-signal-can-name))
 - `seen_non_registry_events` is a record of how many times each non-registry event was seen in the samples
-- `seen_registry_spans` is a record of how many samples matched each span in the registry. A span counts only when a [matcher](docs/matchers.md) names it as the `signal`, because a span sample does not carry its type. v2 registries only
+- `seen_registry_spans` is a record of how many samples matched each span in the registry. A span counts when it reports that span's `type`, or when a [matcher](docs/matchers.md) names the span as the `signal`. v2 registries only
+- `seen_non_registry_spans` is a record of how many spans reported each span `type` that is not in the registry, when no matcher named a signal for them. Omitted when there are none
 - `registry_coverage` is the fraction of seen registry entities over the total registry entities. [Coverage](#coverage) settings limit which entities are counted
 
 This could be parsed for a more sophisticated way to determine pass/fail in CI for example.
