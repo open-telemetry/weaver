@@ -73,3 +73,32 @@ fn test_published_v2_registry_check() {
         String::from_utf8_lossy(&result.stderr)
     );
 }
+
+#[test]
+fn test_local_archive_without_writable_home() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home-is-a-file");
+    std::fs::write(&home, "").unwrap();
+    let scratch = tmp.path().join("scratch");
+    std::fs::create_dir(&scratch).unwrap();
+
+    let output = Command::cargo_bin("weaver")
+        .unwrap()
+        .args(["registry", "check", "--skip-policies=true", "-r"])
+        .arg("test_data/semantic-conventions-1.26.0.zip[model]")
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env("TMPDIR", &scratch)
+        .env("TMP", &scratch)
+        .env("TEMP", &scratch)
+        .timeout(std::time::Duration::from_secs(60))
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 0);
+}
