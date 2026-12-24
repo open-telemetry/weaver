@@ -2,11 +2,12 @@
 
 //! Check a semantic convention registry.
 
-use crate::registry::{load_config, PolicyArgs, RegistryArgs};
+use crate::registry::{cue_input, load_config, Error, PolicyArgs, RegistryArgs};
 use crate::weaver::WeaverEngine;
 use crate::{DiagnosticArgs, ExitDirectives};
 use clap::Args;
 use log::info;
+use std::path::PathBuf;
 use weaver_common::diagnostic::DiagnosticMessages;
 use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_config::{WeaverCommand, WeaverConfig};
@@ -26,6 +27,10 @@ pub struct RegistryCheckArgs {
     #[arg(long)]
     baseline_registry: Option<VirtualDirectoryPath>,
 
+    /// Local CUE 0.18.0 registry file. Repeat this option for more files.
+    #[arg(long, conflicts_with_all = ["registry", "baseline_registry"])]
+    cue_file: Vec<PathBuf>,
+
     /// Policy parameters
     #[command(flatten)]
     #[shared(policy)]
@@ -43,7 +48,25 @@ pub(crate) fn command(
     cfg: Option<&WeaverConfig>,
     vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
-    let cmd_config = load_config(args, cfg)?;
+    let mut cmd_config = load_config(args, cfg)?;
+    let _cue_registry = if args.cue_file.is_empty() {
+        None
+    } else {
+        cue_input::guard(
+            cmd_config.registry.v2,
+            cmd_config.policy.skip_policies,
+            args.registry.registry.is_some()
+                || cfg.is_some_and(|config| config.registry.path.is_some()),
+        )?;
+        let registry = cue_input::materialize(&args.cue_file)?;
+        let path = registry.path().to_str().ok_or_else(|| Error::Config {
+            error: "CUE registry temporary path is not valid UTF-8".into(),
+        })?;
+        cmd_config.registry.registry = VirtualDirectoryPath::LocalFolder {
+            path: path.to_owned(),
+        };
+        Some(registry)
+    };
     let mut diag_msgs = DiagnosticMessages::empty();
     info!("Weaver Registry Check");
     info!("Checking registry `{}`", cmd_config.registry.registry);
@@ -192,6 +215,7 @@ mod tests {
                         ..Default::default()
                     },
                     baseline_registry: None,
+                    cue_file: Vec::new(),
                     policy: PolicyArgs {
                         skip_policies: Some(true),
                         ..Default::default()
@@ -223,6 +247,7 @@ mod tests {
                         ..Default::default()
                     },
                     baseline_registry: None,
+                    cue_file: Vec::new(),
                     policy: PolicyArgs {
                         ..Default::default()
                     },
@@ -247,6 +272,7 @@ mod tests {
                     ..Default::default()
                 },
                 baseline_registry: None,
+                cue_file: Vec::new(),
                 policy: PolicyArgs {
                     ..Default::default()
                 },
@@ -283,6 +309,7 @@ mod tests {
                     ..Default::default()
                 },
                 baseline_registry: None,
+                cue_file: Vec::new(),
                 policy: PolicyArgs {
                     display_policy_coverage: Some(true),
                     ..Default::default()
@@ -319,6 +346,7 @@ mod tests {
                     ..Default::default()
                 },
                 baseline_registry: None,
+                cue_file: Vec::new(),
                 policy: PolicyArgs {
                     ..Default::default()
                 },
@@ -360,6 +388,7 @@ mod tests {
                 baseline_registry: Some(VirtualDirectoryPath::LocalFolder {
                     path: "tests/v2_check_baseline/base".to_owned(),
                 }),
+                cue_file: Vec::new(),
                 policy: PolicyArgs {
                     ..Default::default()
                 },
@@ -393,6 +422,7 @@ mod tests {
                     ..Default::default()
                 },
                 baseline_registry: None,
+                cue_file: Vec::new(),
                 policy: PolicyArgs {
                     ..Default::default()
                 },
@@ -425,6 +455,7 @@ mod tests {
                     ..Default::default()
                 },
                 baseline_registry: None,
+                cue_file: Vec::new(),
                 policy: PolicyArgs {
                     ..Default::default()
                 },
