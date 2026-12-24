@@ -472,18 +472,7 @@ impl VirtualDirectoryLoader {
                 refspec,
             } => Self::try_from_git_url(url, sub_folder, refspec, vdir_path_repr),
             LocalArchive { path, sub_folder } => {
-                // Local inputs should not require a writable home directory.
-                let mut builder = tempfile::Builder::new();
-                _ = builder.prefix("repo");
-                #[cfg(unix)]
-                {
-                    // The system temp directory may be shared with other users.
-                    use std::os::unix::fs::PermissionsExt;
-                    _ = builder.permissions(std::fs::Permissions::from_mode(0o700));
-                }
-                let tmp_dir = builder.tempdir().map_err(|e| Error::CacheDirNotCreated {
-                    message: e.to_string(),
-                })?;
+                let tmp_dir = Self::create_tmp_repo()?;
                 Self::try_from_local_archive(
                     path,
                     sub_folder.as_ref(),
@@ -1586,7 +1575,7 @@ impl VirtualDirectoryLoader {
     ///
     /// The archive can be in `.tar.gz` or `.zip` format.
     /// The sub_folder is used to filter the entries inside the archive to unpack.
-    /// The temporary directory is created in the `.weaver/vdir_cache`.
+    /// The temporary directory is created under the system temporary directory.
     /// The temporary directory is deleted when the [`VirtualDirectory`] goes out of scope.
     ///
     /// GitHub browser-style release archive URLs are automatically normalized to API
@@ -1670,29 +1659,25 @@ impl VirtualDirectoryLoader {
         })
     }
 
-    /// Creates and returns a new temporary directory within `.weaver/vdir_cache`.
+    /// Creates a private directory under the system temporary directory.
     ///
     /// The created directory and its contents are automatically deleted when dropped.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::HomeDirNotFound`] if the user's home directory cannot be determined.
     /// Returns [`Error::CacheDirNotCreated`] if the temporary directory cannot be created due to permission or filesystem errors.
     fn create_tmp_repo() -> Result<TempDir, Error> {
-        let home = std::env::home_dir().ok_or(Error::HomeDirNotFound)?;
-        let cache_path = home.join(".weaver/vdir_cache");
-
-        create_dir_all(cache_path.as_path()).map_err(|e| Error::CacheDirNotCreated {
+        let mut builder = tempfile::Builder::new();
+        _ = builder.prefix("repo");
+        #[cfg(unix)]
+        {
+            // The system temp directory may be shared with other users.
+            use std::os::unix::fs::PermissionsExt;
+            _ = builder.permissions(std::fs::Permissions::from_mode(0o700));
+        }
+        builder.tempdir().map_err(|e| Error::CacheDirNotCreated {
             message: e.to_string(),
-        })?;
-
-        let tmp_dir = tempfile::Builder::new()
-            .prefix("repo")
-            .tempdir_in(cache_path.as_path())
-            .map_err(|e| Error::CacheDirNotCreated {
-                message: e.to_string(),
-            })?;
-        Ok(tmp_dir)
+        })
     }
 }
 
@@ -2008,8 +1993,13 @@ mod tests {
             .open(&vdir_path)
             .unwrap();
         let repo_path = repo.path().to_path_buf();
-        if matches!(vdir_path, VirtualDirectoryPath::LocalArchive { .. }) {
-            assert_eq!(repo_path.parent(), Some(std::env::temp_dir().as_path()));
+        let scratch = repo.tmp_dir.as_ref().as_ref().unwrap().path();
+        assert_eq!(scratch.parent(), Some(std::env::temp_dir().as_path()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(scratch).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
         }
         // At this point, the repo should be cloned into a temporary directory.
         assert!(repo_path.exists());

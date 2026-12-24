@@ -83,7 +83,7 @@ Here's a quick reference for the virtual directory resolution rules:
 
 ## How Each Source Type Resolves
 
-For remote sources, Weaver creates a temporary directory under `$HOME/.weaver/vdir_cache/repo<random>` to store downloaded files, extracted archives, or cloned Git worktrees. This temporary directory is automatically removed when the command finishes (or when the `VirtualDirectory` handle is dropped).
+For local archives and all remote sources, Weaver creates a private directory in the system temporary directory (controlled by `TMPDIR` on Unix) to store downloaded files, extracted archives, or cloned Git worktrees. This temporary directory is automatically removed when the command finishes (or when the `VirtualDirectory` handle is dropped).
 
 ### Local Folder or File
 
@@ -95,8 +95,8 @@ For remote sources, Weaver creates a temporary directory under `$HOME/.weaver/vd
 ### Local and Remote Archives (`.zip`, `.tar.gz`)
 
 - **Resolution**:
-  - For **Local Archives**, Weaver opens the `.zip` or `.tar.gz` file from disk and extracts it into a temporary directory under the system temp directory (controlled by `TMPDIR` on Unix). Weaver removes it when the `VirtualDirectory` handle is dropped.
-  - For **Remote Archives**, Weaver first downloads the archive over HTTP(S) into the temporary cache directory and then extracts it.
+  - For **Local Archives**, Weaver opens the `.zip` or `.tar.gz` file from disk and extracts it into the temporary directory.
+  - For **Remote Archives**, Weaver first downloads the archive over HTTP(S) into the temporary directory and then extracts it.
 - **Top-level directory stripping**: Archive extraction is designed for release source archives (such as GitHub release `.zip` and `.tar.gz` archives), where all files are packaged inside a single top-level directory (for example, `semantic-conventions-1.28.0/model/...`). During extraction, Weaver **automatically strips the first path component** of every archive entry.
 - **Sub-folder extraction (`[<sub_folder>]`)**:
   - When `[<sub_folder>]` is **omitted**, all entries beneath the stripped top-level archive folder are extracted directly into the virtual directory root.
@@ -106,7 +106,7 @@ For remote sources, Weaver creates a temporary directory under `$HOME/.weaver/vd
 
 ### Git Repositories (`http://`, `https://`)
 
-- **Resolution**: Clones the repository over HTTP(S) into the temporary cache directory using Weaver's built-in pure-Rust Git client (`gix`).
+- **Resolution**: Clones the repository over HTTP(S) into the temporary directory using Weaver's built-in pure-Rust Git client (`gix`).
 - **Refspec behavior (`@<refspec>`)**:
   - **Omitted**: Performs a shallow clone (`--depth 1`) of the remote repository's default branch (`HEAD`).
   - **Branch or tag name** (e.g., `@main`, `@v1.28.0`): Fetches the matching branch (`refs/heads/<name>`) or tag (`refs/tags/<name>`) and checks out its worktree.
@@ -116,7 +116,7 @@ For remote sources, Weaver creates a temporary directory under `$HOME/.weaver/vd
 
 ### Remote Files (`http://`, `https://`)
 
-- **Resolution**: Downloads the single file over HTTP(S) into the temporary cache directory, preserving the filename from the URL path. The resulting virtual directory path points directly to the downloaded file on disk.
+- **Resolution**: Downloads the single file over HTTP(S) into the temporary directory, preserving the filename from the URL path. The resulting virtual directory path points directly to the downloaded file on disk.
 - **Common uses**:
   - Pointing to a published registry manifest (`manifest.yaml`) or resolved schema (`resolved.yaml`).
   - Loading a remote `.rego` policy file or advice data file.
