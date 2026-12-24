@@ -82,3 +82,11 @@ fn a_typed_span_is_checked_against_its_definition_without_a_matcher() {
     let untyped = span(&report, "untyped checkout");
     assert!(untyped["live_check_result"]["match_info"]["signal"].is_null());
 }
+
+#[test]
+fn a_span_type_that_is_not_in_the_registry_is_reported() {
+    let report = run(None);
+    let mystery = span(&report, "mystery");
+    assert_eq!(ids(mystery), ["missing_span"]);
+    assert!(mystery["live_check_result"]["match_info"]["signal"].is_null());
+}

@@ -61,6 +61,8 @@ pub enum FindingId {
     MissingMetric,
     /// An event is not defined in the semantic convention registry
     MissingEvent,
+    /// A span type is not defined in the semantic convention registry
+    MissingSpan,
     /// A deprecated attribute or signal is in use
     Deprecated,
     /// An attribute value type does not match the type defined in the registry

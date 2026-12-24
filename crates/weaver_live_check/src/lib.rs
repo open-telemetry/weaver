@@ -105,6 +105,8 @@ pub const INSTRUMENT_ADVICE_CONTEXT_KEY: &str = "instrument";
 pub const EXPECTED_VALUE_ADVICE_CONTEXT_KEY: &str = "expected";
 /// Span kind key in advice context
 pub const SPAN_KIND_ADVICE_CONTEXT_KEY: &str = "span_kind";
+/// Span type key in advice context
+pub const SPAN_TYPE_ADVICE_CONTEXT_KEY: &str = "span_type";
 /// Event name key in advice context
 pub const EVENT_NAME_ADVICE_CONTEXT_KEY: &str = "event_name";
 /// Metric name key in advice context
