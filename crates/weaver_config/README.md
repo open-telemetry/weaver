@@ -72,6 +72,12 @@ grpc_port = 4317
 [package]
 output = "output"
 
+# Built-in unfilterable keys (such as `dependency_resolution`) are always kept and cannot be denied.
+# All other annotations are stripped unless matched by `allow` and not matched by `deny`.
+[package.annotations]
+allow = ["value", "code_generation.*"]
+deny = ["code_generation.internal.*"]
+
 [update-markdown]
 markdown_dir = "docs"
 target = "markdown"

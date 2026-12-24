@@ -5,7 +5,9 @@
 use std::{
     borrow::Cow,
     collections::BTreeMap,
+    fmt,
     path::{Path, PathBuf},
+    str::from_utf8,
 };
 
 use crate::error::Error;
@@ -15,14 +17,33 @@ use jaq_core::{
     val::{ValR, ValX},
     Ctx, Vars,
 };
-use jaq_json::Val;
+use jaq_json::{Map, Num, Val};
 use serde::Serialize;
+use serde_json::{Map as JsonMap, Number, Value};
+use weaver_semconv::YamlValue;
 
 type JqFileType = PathBuf;
 
-/// Builtins omitted from `jaq_std` so filter evaluation remains hermetic and
-/// cannot inspect host environment variables or trigger abrupt halt exceptions.
+/// Builtins omitted from `jaq_std` so filter evaluation remains hermetic.
 const BLOCKED_STD_BUILTINS: &[&str] = &["env", "halt", "halt_error"];
+
+/// Additional non-deterministic or side-effecting builtins omitted from pure object filters.
+const PURE_EXTRA_BLOCKED_STD_BUILTINS: &[&str] = &[
+    "now",
+    "localtime",
+    "strflocaltime",
+    "debug",
+    "debug_empty",
+    "stderr",
+    "stderr_empty",
+];
+
+fn is_pure_blocked_builtin(name: &str) -> bool {
+    BLOCKED_STD_BUILTINS.contains(&name) || PURE_EXTRA_BLOCKED_STD_BUILTINS.contains(&name)
+}
+
+/// Maximum JSON nesting depth accepted when converting annotations to or from jaq values.
+pub(crate) const MAX_JSON_DEPTH: usize = 128;
 
 fn semconv_prelude() -> impl Iterator<Item = Def<&'static str>> {
     load::parse(crate::SEMCONV_JQ, |p| p.defs())
@@ -30,13 +51,13 @@ fn semconv_prelude() -> impl Iterator<Item = Def<&'static str>> {
         .into_iter()
 }
 
-fn serde_to_val(v: serde_json::Value) -> Result<Val, Error> {
+fn serde_to_val(v: Value) -> Result<Val, Error> {
     serde_json::from_value(v)
         .map_err(|e| Error::InternalError(format!("failed to convert JSON value to jaq Val: {e}")))
 }
 
-fn val_to_serde(v: Val) -> serde_json::Value {
-    serde_json::from_str(&v.to_string()).unwrap_or(serde_json::Value::Null)
+fn val_to_serde(v: Val) -> Value {
+    serde_json::from_str(&v.to_string()).unwrap_or(Value::Null)
 }
 
 fn unwrap_filter_result(result: ValX<'_, Val>) -> ValR<Val> {
@@ -46,9 +67,7 @@ fn unwrap_filter_result(result: ValX<'_, Val>) -> ValR<Val> {
     })
 }
 
-fn prepare_jq_context(
-    params: &BTreeMap<String, serde_json::Value>,
-) -> Result<(Vec<String>, Vec<Val>), Error> {
+fn prepare_jq_context(params: &BTreeMap<String, Value>) -> Result<(Vec<String>, Vec<Val>), Error> {
     params
         .iter()
         .map(|(k, v)| Ok((format!("${k}"), serde_to_val(v.clone())?)))
@@ -71,15 +90,254 @@ impl JqInput {
     }
 }
 
+/// A compiled, pure, deterministic jq filter that transforms one JSON object into one JSON object.
+pub(crate) struct CompiledObjectFilter {
+    filter: jaq_core::Filter<data::JustLut<Val>>,
+}
+
+impl fmt::Debug for CompiledObjectFilter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CompiledObjectFilter")
+            .finish_non_exhaustive()
+    }
+}
+
+impl CompiledObjectFilter {
+    /// Compiles `filter_expr` without module loading, template preludes, or side-effecting builtins.
+    pub(crate) fn compile(filter_expr: &str) -> Result<Self, Error> {
+        if filter_expr.trim().is_empty() {
+            return Err(single_filter_error(
+                filter_expr,
+                "filter expression must not be empty",
+            ));
+        }
+
+        let main_path = PathBuf::new();
+        let loader = Loader::new(
+            jaq_core::defs()
+                .chain(jaq_std::defs().filter(|def| !is_pure_blocked_builtin(def.name)))
+                .chain(jaq_json::defs()),
+        );
+        let arena = Arena::default();
+        let program: File<&str, JqFileType> = File {
+            code: filter_expr,
+            path: main_path.clone(),
+        };
+
+        let modules = loader
+            .load(&arena, program)
+            .map_err(|errs| load_errors(errs, &main_path, 0))
+            .map_err(|details| filter_error(filter_expr, details))?;
+        load::import(&modules, |_| {
+            Err("data imports are not supported".to_owned())
+        })
+        .map_err(|errs| load_errors(errs, &main_path, 0))
+        .map_err(|details| filter_error(filter_expr, details))?;
+
+        let funs = jaq_core::funs()
+            .chain(jaq_std::funs().filter(|(name, _, _)| !is_pure_blocked_builtin(name)))
+            .chain(jaq_json::funs());
+        let filter = jaq_core::Compiler::default()
+            .with_funs(funs)
+            .compile(modules)
+            .map_err(|errs| compile_errors(errs, &main_path, 0))
+            .map_err(|details| filter_error(filter_expr, details))?;
+
+        Ok(Self { filter })
+    }
+
+    /// Evaluates the filter on `annotations` and replaces it with the single returned JSON object.
+    ///
+    /// Runtime errors omit the compiled source expression so internal definitions and filter
+    /// policies are not leaked into diagnostics.
+    pub(crate) fn apply_annotations(
+        &self,
+        annotations: &mut BTreeMap<String, YamlValue>,
+    ) -> Result<(), Error> {
+        const RUNTIME_LABEL: &str = "<compiled object filter>";
+        let input =
+            annotations_to_val(annotations).map_err(|e| single_filter_error(RUNTIME_LABEL, e))?;
+        let ctx = Ctx::<data::JustLut<Val>>::new(&self.filter.lut, Vars::new([]));
+        let mut outputs = self.filter.id.run((ctx, input)).map(unwrap_filter_result);
+
+        let first = match (outputs.next(), outputs.next()) {
+            (None, _) => {
+                return Err(single_filter_error(
+                    RUNTIME_LABEL,
+                    "filter produced no output; expected a single JSON object",
+                ));
+            }
+            (Some(Err(e)), _) | (Some(Ok(_)), Some(Err(e))) => {
+                return Err(single_filter_error(RUNTIME_LABEL, e.to_string()));
+            }
+            (Some(Ok(_)), Some(Ok(_))) => {
+                return Err(single_filter_error(
+                    RUNTIME_LABEL,
+                    "filter produced multiple outputs; expected a single JSON object",
+                ));
+            }
+            (Some(Ok(val)), None) => val,
+        };
+
+        let Val::Obj(obj) = first else {
+            return Err(single_filter_error(
+                RUNTIME_LABEL,
+                format!(
+                    "filter must return a JSON object, got {}",
+                    val_type_name(&first)
+                ),
+            ));
+        };
+
+        *annotations =
+            try_obj_to_annotations(&obj).map_err(|e| single_filter_error(RUNTIME_LABEL, e))?;
+        Ok(())
+    }
+}
+
+fn single_filter_error(filter: &str, error: impl Into<String>) -> Error {
+    Error::FilterError {
+        filter: filter.to_owned(),
+        details: vec![FilterErrorDetail {
+            error: error.into(),
+            source: None,
+        }],
+    }
+}
+
+fn val_type_name(val: &Val) -> &'static str {
+    match val {
+        Val::Null => "null",
+        Val::Bool(_) => "boolean",
+        Val::Num(_) => "number",
+        Val::BStr(_) => "byte string",
+        Val::TStr(_) => "string",
+        Val::Arr(_) => "array",
+        Val::Obj(_) => "object",
+    }
+}
+
+fn annotations_to_val(annotations: &BTreeMap<String, YamlValue>) -> Result<Val, String> {
+    annotations
+        .iter()
+        .map(|(k, v)| Ok((Val::from(k.clone()), serde_value_to_val(&v.0, 1)?)))
+        .collect::<Result<Map, String>>()
+        .map(Val::obj)
+}
+
+fn serde_value_to_val(value: &Value, depth: usize) -> Result<Val, String> {
+    if depth > MAX_JSON_DEPTH {
+        return Err(format!(
+            "JSON nesting depth exceeds limit of {MAX_JSON_DEPTH}"
+        ));
+    }
+    match value {
+        Value::Null => Ok(Val::Null),
+        Value::Bool(b) => Ok(Val::Bool(*b)),
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                Ok(Val::Num(Num::from_integral(i)))
+            } else if let Some(u) = n.as_u64() {
+                Ok(Val::Num(Num::from_integral(u)))
+            } else if let Some(f) = n.as_f64() {
+                Ok(Val::Num(Num::Float(f)))
+            } else {
+                Err(format!("unsupported JSON number: {n}"))
+            }
+        }
+        Value::String(s) => Ok(Val::from(s.clone())),
+        Value::Array(arr) => arr
+            .iter()
+            .map(|item| serde_value_to_val(item, depth + 1))
+            .collect(),
+        Value::Object(obj) => obj
+            .iter()
+            .map(|(k, v)| Ok((Val::from(k.clone()), serde_value_to_val(v, depth + 1)?)))
+            .collect::<Result<Map, String>>()
+            .map(Val::obj),
+    }
+}
+
+fn try_key_to_string(key: &Val) -> Result<String, String> {
+    match key {
+        Val::TStr(bytes) => from_utf8(bytes)
+            .map(str::to_owned)
+            .map_err(|e| format!("invalid UTF-8 object key: {e}")),
+        other => Err(format!(
+            "object key must be a string, got {}",
+            val_type_name(other)
+        )),
+    }
+}
+
+fn try_num_to_serde(num: &Num) -> Result<Number, String> {
+    match num {
+        Num::Int(i) => i64::try_from(*i)
+            .map(Number::from)
+            .map_err(|_| format!("integer {i} is out of JSON range")),
+        Num::BigInt(bi) => {
+            if bi.bits() > 64 {
+                return Err("integer is out of JSON range".to_owned());
+            }
+            let s = bi.to_string();
+            if let Ok(i) = s.parse::<i64>() {
+                Ok(Number::from(i))
+            } else if let Ok(u) = s.parse::<u64>() {
+                Ok(Number::from(u))
+            } else {
+                Err(format!("integer {s} is out of JSON range"))
+            }
+        }
+        Num::Float(f) => {
+            Number::from_f64(*f).ok_or_else(|| format!("non-finite float {f} is not valid JSON"))
+        }
+        Num::Dec(s) => serde_json::from_str::<Number>(s)
+            .map_err(|e| format!("number {s} is not valid JSON: {e}")),
+    }
+}
+
+fn try_obj_to_annotations(obj: &Map) -> Result<BTreeMap<String, YamlValue>, String> {
+    obj.iter()
+        .map(|(k, v)| Ok((try_key_to_string(k)?, YamlValue(try_val_to_serde(v, 1)?))))
+        .collect()
+}
+
+fn try_val_to_serde(val: &Val, depth: usize) -> Result<Value, String> {
+    if depth > MAX_JSON_DEPTH {
+        return Err(format!(
+            "JSON nesting depth exceeds limit of {MAX_JSON_DEPTH}"
+        ));
+    }
+    match val {
+        Val::Null => Ok(Value::Null),
+        Val::Bool(b) => Ok(Value::Bool(*b)),
+        Val::Num(n) => try_num_to_serde(n).map(Value::Number),
+        Val::BStr(_) => Err("byte string is not valid JSON".to_owned()),
+        Val::TStr(bytes) => from_utf8(bytes)
+            .map(|s| Value::String(s.to_owned()))
+            .map_err(|e| format!("invalid UTF-8 string: {e}")),
+        Val::Arr(arr) => arr
+            .iter()
+            .map(|item| try_val_to_serde(item, depth + 1))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Value::Array),
+        Val::Obj(obj) => obj
+            .iter()
+            .map(|(k, v)| Ok((try_key_to_string(k)?, try_val_to_serde(v, depth + 1)?)))
+            .collect::<Result<JsonMap<String, Value>, String>>()
+            .map(Value::Object),
+    }
+}
+
 /// This is our single entry point for calling into the jaq library to run jq filters.
 pub fn execute_jq(
     // The JSON input to JQ.
-    input: &serde_json::Value,
+    input: &Value,
     // The JQ filter to compile.
     filter_expr: &str,
     // Note: This will be exposed with `${key}` as the variable name.
-    params: &BTreeMap<String, serde_json::Value>,
-) -> Result<serde_json::Value, Error> {
+    params: &BTreeMap<String, Value>,
+) -> Result<Value, Error> {
     execute_jq_with_modules(input, filter_expr, params, Path::new("."), &[])
 }
 
@@ -90,12 +348,12 @@ pub fn execute_jq(
 /// order, so a later module takes precedence when it defines the same filter
 /// as an earlier module or Weaver's built-in prelude.
 pub fn execute_jq_with_modules(
-    input: &serde_json::Value,
+    input: &Value,
     filter_expr: &str,
-    params: &BTreeMap<String, serde_json::Value>,
+    params: &BTreeMap<String, Value>,
     module_base: &Path,
     modules: &[PathBuf],
-) -> Result<serde_json::Value, Error> {
+) -> Result<Value, Error> {
     let input = JqInput(serde_to_val(input.clone())?);
     execute_jq_input(&input, filter_expr, params, module_base, modules)
 }
@@ -104,10 +362,10 @@ pub fn execute_jq_with_modules(
 pub fn execute_jq_input(
     input: &JqInput,
     filter_expr: &str,
-    params: &BTreeMap<String, serde_json::Value>,
+    params: &BTreeMap<String, Value>,
     module_base: &Path,
     modules: &[PathBuf],
-) -> Result<serde_json::Value, Error> {
+) -> Result<Value, Error> {
     if log::log_enabled!(log::Level::Trace) {
         log::trace!(
             "Executing JQ filter: {filter_expr} with params {params:#?}, input {}",
@@ -207,7 +465,7 @@ pub fn execute_jq_input(
         log::trace!(
             "JQ filter produced {} result(s): {}",
             values.len(),
-            serde_json::Value::from(values.clone())
+            Value::from(values.clone())
         );
     } else {
         log::debug!("JQ filter produced {} result(s)", values.len());
@@ -217,7 +475,7 @@ pub fn execute_jq_input(
         return Ok(values.pop().expect("values.len() == 1, should not happen"));
     }
 
-    Ok(serde_json::Value::Array(values))
+    Ok(Value::Array(values))
 }
 
 fn module_includes(filter_expr: &str, count: usize) -> String {
@@ -811,5 +1069,219 @@ mod tests {
                 .to_string(),
             "\"halt is not supported\""
         );
+    }
+
+    fn make_annotations(value: serde_json::Value) -> BTreeMap<String, weaver_semconv::YamlValue> {
+        let serde_json::Value::Object(map) = value else {
+            panic!("expected JSON object");
+        };
+        map.into_iter()
+            .map(|(k, v)| (k, weaver_semconv::YamlValue(v)))
+            .collect()
+    }
+
+    fn apply(expr: &str, input: serde_json::Value) -> Result<serde_json::Value, Error> {
+        let filter = super::CompiledObjectFilter::compile(expr)?;
+        let mut annotations = make_annotations(input);
+        filter.apply_annotations(&mut annotations)?;
+        Ok(serde_json::Value::Object(
+            annotations.into_iter().map(|(k, v)| (k, v.0)).collect(),
+        ))
+    }
+
+    #[test]
+    fn compiled_object_filter_supports_common_annotation_idioms() {
+        let input = json!({
+            "value": { "unbounded_size": true, "format": "uuid" },
+            "code_generation": { "exclude": true },
+            "markdown": { "omit_enum_table": true },
+            "enum_fallback": "other",
+            "naming_conventions": { "policy_exceptions": ["legacy"] }
+        });
+
+        assert_eq!(apply("{}", input.clone()).expect("strip all"), json!({}));
+        assert_eq!(apply(".", input.clone()).expect("keep all"), input);
+        assert_eq!(
+            apply(r#"with_entries(select(.key == "value"))"#, input.clone())
+                .expect("exact key allowlist"),
+            json!({ "value": { "unbounded_size": true, "format": "uuid" } })
+        );
+        assert_eq!(
+            apply(
+                r#"with_entries(select(.key | startswith("value")))"#,
+                json!({ "value": 1, "value_extra": 2, "markdown": 3 })
+            )
+            .expect("prefix allowlist"),
+            json!({ "value": 1, "value_extra": 2 })
+        );
+        assert_eq!(
+            apply(
+                r#"with_entries(select(.key | test("^(value|code_generation)$")))"#,
+                input.clone()
+            )
+            .expect("regex allowlist"),
+            json!({
+                "value": { "unbounded_size": true, "format": "uuid" },
+                "code_generation": { "exclude": true }
+            })
+        );
+        assert_eq!(
+            apply(
+                "pick((.value.unbounded_size?, .code_generation?) | values)",
+                input.clone()
+            )
+            .expect("nested pick"),
+            json!({
+                "value": { "unbounded_size": true },
+                "code_generation": { "exclude": true }
+            })
+        );
+        assert_eq!(
+            apply(
+                "pick((.value.unbounded_size?, .code_generation?) | values)",
+                json!({ "markdown": true })
+            )
+            .expect("pick with missing keys"),
+            json!({})
+        );
+        assert_eq!(
+            apply(
+                "pick((.value.unbounded_size?, .code_generation?) | values)",
+                json!({ "value": "scalar" })
+            )
+            .expect("pick with non-object value"),
+            json!({})
+        );
+        assert_eq!(
+            apply(
+                "del(.markdown, .enum_fallback, .naming_conventions.policy_exceptions)",
+                input
+            )
+            .expect("del denylist"),
+            json!({
+                "value": { "unbounded_size": true, "format": "uuid" },
+                "code_generation": { "exclude": true },
+                "naming_conventions": {}
+            })
+        );
+        assert_eq!(
+            apply("{import: 1, include: 2}", json!({})).expect("object keys named import/include"),
+            json!({ "import": 1, "include": 2 })
+        );
+    }
+
+    #[test]
+    fn compiled_object_filter_reuses_compiled_filter_and_round_trips_json_types() {
+        let filter =
+            super::CompiledObjectFilter::compile(r#"with_entries(select(.key != "drop"))"#)
+                .expect("compile filter");
+
+        let mut first = make_annotations(json!({
+            "null_val": null,
+            "bool_val": false,
+            "neg_int": -42,
+            "max_u64": u64::MAX,
+            "float_val": 3.5,
+            "str_val": "héllo 🌍",
+            "arr_val": [1, "two", true, null],
+            "nested": { "k": "v" },
+            "drop": "secret"
+        }));
+        filter.apply_annotations(&mut first).expect("first apply");
+        assert!(!first.contains_key("drop"));
+        assert_eq!(first["null_val"].0, json!(null));
+        assert_eq!(first["bool_val"].0, json!(false));
+        assert_eq!(first["neg_int"].0, json!(-42));
+        assert_eq!(first["max_u64"].0, json!(u64::MAX));
+        assert_eq!(first["float_val"].0, json!(3.5));
+        assert_eq!(first["str_val"].0, json!("héllo 🌍"));
+        assert_eq!(first["arr_val"].0, json!([1, "two", true, null]));
+        assert_eq!(first["nested"].0, json!({ "k": "v" }));
+
+        let mut second = make_annotations(json!({ "keep": 1, "drop": 2 }));
+        filter.apply_annotations(&mut second).expect("second apply");
+        assert_eq!(second.len(), 1);
+        assert_eq!(second["keep"].0, json!(1));
+    }
+
+    #[test]
+    fn compiled_object_filter_rejects_empty_and_blocked_or_import_expressions() {
+        for expr in ["", "   \n\t  "] {
+            let err = super::CompiledObjectFilter::compile(expr)
+                .expect_err("empty expression should fail");
+            assert!(
+                format!("{err}").contains("must not be empty"),
+                "unexpected error for {expr:?}: {err}"
+            );
+        }
+
+        for expr in [
+            "env",
+            "halt",
+            "halt(1)",
+            "halt_error",
+            "halt_error(1)",
+            "now",
+            "localtime",
+            r#"strflocaltime("%Y")"#,
+            "debug",
+            r#"debug("x")"#,
+            "stderr",
+            "semconv_attributes",
+        ] {
+            let err = super::CompiledObjectFilter::compile(expr)
+                .expect_err(&format!("{expr} should be rejected"));
+            assert!(
+                format!("{err}").contains("undefined filter"),
+                "unexpected error for `{expr}`: {err}"
+            );
+        }
+
+        for expr in [
+            r#"include "foo"; ."#,
+            r#"import "foo" as f; ."#,
+            r#"import "foo" as $x; $x"#,
+            r#"import "foo" as $x; {}"#,
+            r#"module {}; import "foo" as $x; {}"#,
+        ] {
+            let err = super::CompiledObjectFilter::compile(expr)
+                .expect_err(&format!("import expression `{expr}` should be rejected"));
+            assert!(
+                format!("{err}").contains("not supported"),
+                "unexpected error for `{expr}`: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn compiled_object_filter_rejects_invalid_output_cardinality_types_and_values() {
+        for (expr, expected) in [
+            ("repeat({})", "multiple outputs"),
+            ("., .", "multiple outputs"),
+            ("empty", "no output"),
+            ("select(false)", "no output"),
+            ("null", "got null"),
+            ("true", "got boolean"),
+            ("42", "got number"),
+            (r#""str""#, "got string"),
+            ("[]", "got array"),
+            (r#"{"a": (1 / 0)}"#, "non-finite"),
+            (r#"{"a": (0 / 0)}"#, "non-finite"),
+            (r#"{"a": ("x" | tobytes)}"#, "byte string"),
+            (r#"{(1): "a"}"#, "object key must be a string"),
+            (r#"{"a": 00.0}"#, "not valid JSON"),
+            (
+                "reduce range(200) as $_ ({}; {a: .})",
+                "nesting depth exceeds limit",
+            ),
+        ] {
+            let err = apply(expr, json!({"a": 1}))
+                .expect_err(&format!("expression `{expr}` should fail"));
+            let msg = format!("{err}");
+            assert!(
+                msg.contains(expected),
+                "expected error containing `{expected}` for `{expr}`, got: {msg}"
+            );
+        }
     }
 }

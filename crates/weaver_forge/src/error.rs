@@ -367,6 +367,30 @@ pub enum Error {
         error: String,
     },
 
+    /// Invalid annotation filter path syntax.
+    #[error("Invalid annotation path `{path}`: {error}")]
+    #[diagnostic(help(
+        "Use dot-separated segments with an optional trailing `*` wildcard (e.g. `value`, `code_generation.*`), or JSON-quoted literal keys (e.g. `\"com.example\".flag`)."
+    ))]
+    InvalidAnnotationPath {
+        /// The rejected path string.
+        path: String,
+        /// The validation error message.
+        error: String,
+    },
+
+    /// Attempted to deny a built-in unfilterable annotation key.
+    #[error("Cannot deny built-in unfilterable annotation key `{key}` (matched by `{path}`)")]
+    #[diagnostic(help(
+        "Remove `{path}` from `[package.annotations].deny`; `{key}` is required for dependency resolution and is always preserved."
+    ))]
+    UnfilterableAnnotationKey {
+        /// The path expression from the denylist.
+        path: String,
+        /// The protected root annotation key.
+        key: String,
+    },
+
     /// An internal logic error that should not occur in normal operation.
     #[error("Internal error: {0}")]
     InternalError(String),

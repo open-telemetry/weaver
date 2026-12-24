@@ -101,6 +101,17 @@ pub enum Error {
     #[error("{error}")]
     Config { error: String },
 
+    /// Annotation filter compilation or evaluation failed during packaging.
+    #[error(
+        "Annotation filter failed{target}: {error}",
+        target = .target.as_ref().map(|t| format!(" on {t}")).unwrap_or_default()
+    )]
+    InvalidAnnotationFilter {
+        target: Option<String>,
+        #[source]
+        error: Box<weaver_forge::error::Error>,
+    },
+
     /// Finding logs would go to the run's own OTLP listener.
     #[error(
         "--emit-otlp-logs would send findings to `{endpoint}`, which is this run's own OTLP \
