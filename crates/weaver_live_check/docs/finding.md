@@ -217,7 +217,8 @@ The name of the specific signal being validated
 
 For metrics, this is the metric name (e.g., `http.server.request.duration`).
 For log events, this is the event name (e.g., `exception`).
-For spans, this is the span name (e.g., `GET /api/users`).
+For spans, this is the span type when the span reports one (e.g., `http.server.request`),
+and the span name otherwise (e.g., `GET /api/users`).
 This field helps identify exactly which signal in the telemetry has the issue.
 
 

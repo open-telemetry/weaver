@@ -982,3 +982,36 @@ mod status_tests {
         assert!(ids(&found).is_empty(), "{found:?}");
     }
 }
+
+#[cfg(test)]
+mod signal_name_tests {
+    use super::span_fixture::{check, span};
+
+    #[test]
+    fn findings_on_a_typed_span_name_its_type() {
+        let mut sample = span("checkout payment", Some("myapp.checkout"), &[]);
+        let (result, _) = check(&mut sample, "");
+        assert!(!result.all_advice.is_empty());
+        for finding in &result.all_advice {
+            assert_eq!(finding.signal_name.as_deref(), Some("myapp.checkout"));
+        }
+    }
+
+    #[test]
+    fn findings_on_an_untyped_span_name_the_span() {
+        let mut sample = span("checkout payment", None, &["myapp.unknown=1"]);
+        let (result, _) = check(
+            &mut sample,
+            r#"
+[[live-check.matchers]]
+id = "match.checkout"
+sample_type = "span"
+signal = "myapp.checkout"
+"#,
+        );
+        assert!(!result.all_advice.is_empty());
+        for finding in &result.all_advice {
+            assert_eq!(finding.signal_name.as_deref(), Some("checkout payment"));
+        }
+    }
+}

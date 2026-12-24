@@ -600,8 +600,8 @@ impl Sample {
     #[must_use]
     pub fn signal_name(&self) -> Option<String> {
         match self {
-            Sample::Attribute(_) => None,                  // not a signal
-            Sample::Span(span) => Some(span.name.clone()), // TODO: update to type once added
+            Sample::Attribute(_) => None, // not a signal
+            Sample::Span(span) => Some(span.r#type.clone().unwrap_or_else(|| span.name.clone())),
             Sample::SpanEvent(_) => None,
             Sample::SpanLink(_) => None,
             Sample::Resource(_) => None,
