@@ -118,6 +118,8 @@ Custom Rego policies may emit additional finding IDs not listed here.
 | `invalid_format` | ![Development](https://img.shields.io/badge/-development-blue) | An attribute or metric name does not match the required naming format |
 | `illegal_namespace` | ![Development](https://img.shields.io/badge/-development-blue) | An attribute name uses a namespace that collides with an existing attribute |
 | `extends_namespace` | ![Development](https://img.shields.io/badge/-development-blue) | An attribute name shares a namespace prefix with existing registry attributes |
+| `span_status_ok` | ![Development](https://img.shields.io/badge/-development-blue) | A span status is 'ok', which is not recommended for generic instrumentations |
+| `error_type_status_mismatch` | ![Development](https://img.shields.io/badge/-development-blue) | A span has 'error.type' without status 'error', or status 'error' without 'error.type' |
 
 
 ---

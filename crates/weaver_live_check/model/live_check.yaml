@@ -118,6 +118,14 @@ attributes:
           value: "extends_namespace"
           brief: "An attribute name shares a namespace prefix with existing registry attributes"
           stability: development
+        - id: span_status_ok
+          value: "span_status_ok"
+          brief: "A span status is 'ok', which is not recommended for generic instrumentations"
+          stability: development
+        - id: error_type_status_mismatch
+          value: "error_type_status_mismatch"
+          brief: "A span has 'error.type' without status 'error', or status 'error' without 'error.type'"
+          stability: development
     brief: "Unique identifier for the type of finding detected by the policy engine"
     note: |
       The finding ID is a stable, machine-readable identifier that categorizes the issue.

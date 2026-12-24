@@ -107,6 +107,10 @@ pub enum FindingId {
     IllegalNamespace,
     /// An attribute name shares a namespace prefix with existing registry attributes
     ExtendsNamespace,
+    /// A span status is 'ok', which is not recommended for generic instrumentations
+    SpanStatusOk,
+    /// A span has 'error.type' without status 'error', or status 'error' without 'error.type'
+    ErrorTypeStatusMismatch,
     /// A value not defined in the known variants
     #[serde(untagged)]
     #[strum(default)]

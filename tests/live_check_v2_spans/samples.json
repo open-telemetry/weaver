@@ -11,5 +11,11 @@
   {"span": {"name": "checkout", "kind": "internal", "type": "shop.checkout",
     "attributes": [{"name": "shop.checkout.id", "value": "a"}, {"name": "shop.checkout.stage", "value": "confirm"}]}},
   {"span": {"name": "express wrong", "kind": "internal", "type": "shop.checkout",
-    "attributes": [{"name": "shop.checkout.id", "value": "b"}, {"name": "shop.checkout.stage", "value": "confirm"}]}}
+    "attributes": [{"name": "shop.checkout.id", "value": "b"}, {"name": "shop.checkout.stage", "value": "confirm"}]}},
+  {"span": {"name": "status ok", "kind": "internal", "status": {"code": "ok", "message": ""}}},
+  {"span": {"name": "failed quietly", "kind": "internal",
+    "attributes": [{"name": "error.type", "value": "timeout"}]}},
+  {"span": {"name": "failed loudly", "kind": "internal", "status": {"code": "error", "message": "timed out"},
+    "attributes": [{"name": "error.type", "value": "timeout"}]}},
+  {"span": {"name": "failed silently", "kind": "internal", "status": {"code": "error", "message": ""}}}
 ]
