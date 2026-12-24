@@ -15,7 +15,7 @@ use weaver_forge::file_loader::{FileLoader, FileSystemFileLoader};
 use weaver_forge::{OutputProcessor, OutputTarget};
 
 use crate::registry::{load_config, Error, PolicyArgs, RegistryArgs};
-use crate::weaver::WeaverEngine;
+use crate::weaver::{Resolved, WeaverEngine};
 use crate::{DiagnosticArgs, ExitDirectives};
 use weaver_common::vdir::{VirtualDirectory, VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_config::{WeaverCommand, WeaverConfig as ProjectWeaverConfig};
@@ -25,7 +25,8 @@ use weaver_macros::weaver_command;
 #[weaver_command(section = "generate")]
 #[derive(Debug, Args, WeaverCommand)]
 pub struct RegistryGenerateArgs {
-    /// Target to generate the artifacts for.
+    /// Target to generate the artifacts for. Built-in targets `json` and `yaml`
+    /// emit `resolved_registry.<ext>` when no matching template directory exists.
     #[config_only(default = "")]
     pub target: Option<String>,
 
@@ -53,6 +54,12 @@ pub struct RegistryGenerateArgs {
     /// Parameters, defined in a YAML file, to pass to the templates.
     #[arg(long)]
     pub params: Option<PathBuf>,
+
+    /// Write the built-in JSON or YAML output to stdout instead of a directory.
+    /// Requires a built-in target without a custom template override.
+    /// Conflicts with an explicit output directory and diagnostic stdout.
+    #[arg(long, conflicts_with = "output")]
+    pub stdout: bool,
 
     /// Parameters to specify the semantic convention registry
     #[command(flatten)]
@@ -95,6 +102,13 @@ pub(crate) fn command(
     vdir_loader: &VirtualDirectoryLoader,
 ) -> Result<ExitDirectives, DiagnosticMessages> {
     let cmd_config = load_config(args, cfg)?;
+    if args.stdout && args.diagnostic.to_effective(cfg).diagnostic_stdout {
+        return Err(Error::Config {
+            error: "`--stdout` cannot be used with diagnostic stdout".to_owned(),
+        }
+        .into());
+    }
+
     info!(
         "Generating artifacts for the registry `{}`",
         cmd_config.registry.registry
@@ -109,7 +123,7 @@ pub(crate) fn command(
     );
     let config = cmd_config.config;
     let resolved = weaver.load_and_resolve_main(&mut diag_msgs)?;
-    let params = generate_params(args)?;
+
     let templates: VirtualDirectoryPath = config
         .templates
         .parse::<VirtualDirectoryPath>()
@@ -120,34 +134,66 @@ pub(crate) fn command(
             })
         })?;
     let target = config.target;
-    let output_path = config.output;
     let templates_dir = vdir_loader
         .open(&templates)
         .map_err(|e| Error::InvalidParams {
             params_file: PathBuf::from(templates.to_string()),
             error: e.to_string(),
         })?;
-    let loader = FileSystemFileLoader::try_new(resolve_templates_root(&templates_dir), &target)?;
-    let mut config = if let Some(paths) = &args.config {
-        WeaverConfig::try_from_config_files(paths)
+    let templates_root = resolve_templates_root(&templates_dir);
+    let builtin = matches!(target.as_str(), "json" | "yaml")
+        && !templates_root
+            .join(&target)
+            .try_exists()
+            .map_err(|e| Error::InvalidParams {
+                params_file: templates_root.join(&target),
+                error: e.to_string(),
+            })?;
+    if args.stdout && !builtin {
+        return Err(Error::Config {
+            error: "`--stdout` requires a built-in json or yaml target without a custom template override".to_owned(),
+        }
+        .into());
+    }
+    let output_target = if args.stdout {
+        OutputTarget::Stdout
     } else {
-        WeaverConfig::try_from_path(loader.root())
-    }?;
-    crate::registry::apply_template_config(&mut config, cfg);
-    let mut output = OutputProcessor::from_template_config(
-        config,
-        loader,
-        params,
-        OutputTarget::Directory(output_path),
-    )?;
+        OutputTarget::Directory(config.output)
+    };
+    let mut output = if builtin {
+        if args.config.is_some() || args.param.is_some() || args.params.is_some() {
+            return Err(Error::Config {
+                error: "Built-in targets do not support --config, --param, or --params without a custom template".to_owned(),
+            }
+            .into());
+        }
+        OutputProcessor::new(
+            &target,
+            "resolved_registry",
+            None,
+            None,
+            output_target,
+            Params::default(),
+        )?
+    } else {
+        let params = generate_params(args)?;
+        let loader = FileSystemFileLoader::try_new(templates_root, &target)?;
+        let mut config = if let Some(paths) = &args.config {
+            WeaverConfig::try_from_config_files(paths)
+        } else {
+            WeaverConfig::try_from_path(loader.root())
+        }?;
+        crate::registry::apply_template_config(&mut config, cfg);
+        OutputProcessor::from_template_config(config, loader, params, output_target)?
+    };
     resolved.check_after_resolution_policy(&mut diag_msgs)?;
     match resolved {
         // A v2 registry goes through `generate_v2_registry`, so a template can
         // look up the entities that `entity_associations` names.
-        crate::weaver::Resolved::V2(v) => {
+        Resolved::V2(v) => {
             output.generate_v2_registry(v.into_template_schema())?;
         }
-        crate::weaver::Resolved::V1(v) => {
+        Resolved::V1(v) => {
             output.generate(v.template_schema())?;
         }
     }
@@ -156,7 +202,9 @@ pub(crate) fn command(
         return Err(diag_msgs);
     }
 
-    log_success("Artifacts generated successfully");
+    if !args.stdout {
+        log_success("Artifacts generated successfully");
+    }
     Ok(ExitDirectives {
         exit_code: 0,
         warnings: None,
@@ -253,6 +301,7 @@ mod tests {
                     config: None,
                     param: None,
                     params: None,
+                    stdout: false,
                     registry: RegistryArgs {
                         registry: Some(VirtualDirectoryPath::LocalFolder {
                             path: "crates/weaver_codegen_test/semconv_registry/".to_owned(),
@@ -331,6 +380,7 @@ mod tests {
                     config: None,
                     param: None,
                     params: None,
+                    stdout: false,
                     registry: RegistryArgs {
                         registry: Some(VirtualDirectoryPath::LocalFolder {
                             path: "crates/weaver_codegen_test/semconv_registry/".to_owned(),
@@ -379,6 +429,7 @@ mod tests {
                     ]),
                     param: None,
                     params: None,
+                    stdout: false,
                     registry: RegistryArgs {
                         registry: Some(VirtualDirectoryPath::LocalFolder {
                             path: "crates/weaver_codegen_test/semconv_registry/".to_owned(),
@@ -487,6 +538,7 @@ mod tests {
                         config: None,
                         param: None,
                         params: None,
+                        stdout: false,
                         registry: RegistryArgs {
                             registry: Some(VirtualDirectoryPath::LocalFolder {
                                 path: "data/symbolic_test/".to_owned(),
@@ -564,6 +616,7 @@ mod tests {
                     config: None,
                     param: None,
                     params: None,
+                    stdout: false,
                     registry: RegistryArgs {
                         registry: Some(VirtualDirectoryPath::LocalFolder {
                             path: "tests/v2_forge/model/".to_owned(),
@@ -588,5 +641,115 @@ mod tests {
         // validate expected = observed.
         let expected_output = Path::new("tests/v2_forge/expected_output");
         assert!(diff_dir(expected_output, temp_output).unwrap());
+    }
+
+    #[test]
+    fn test_registry_generate_builtin_v1_and_v2_to_dir() {
+        let registries = [
+            ("crates/weaver_codegen_test/semconv_registry/", false),
+            ("tests/v2_forge/model/", true),
+        ];
+        let formats = [
+            ("json", "resolved_registry.json"),
+            ("yaml", "resolved_registry.yaml"),
+        ];
+
+        for (registry_path, v2) in registries {
+            for (format, file_name) in formats {
+                let temp_output = TempDir::new().expect("Failed to create temporary directory");
+                let out_path = temp_output.path().join("out");
+                let cli = Cli {
+                    debug: 0,
+                    quiet: false,
+                    future: false,
+                    allow_git_credentials: false,
+                    config: None,
+                    vdir_max_size: None,
+                    vdir_max_archive_files: None,
+                    command: Some(Commands::Registry(RegistryCommand {
+                        command: RegistrySubCommand::Generate(RegistryGenerateArgs {
+                            target: Some(format.to_owned()),
+                            output: Some(out_path.clone()),
+                            templates: None,
+                            config: None,
+                            param: None,
+                            params: None,
+                            stdout: false,
+                            registry: RegistryArgs {
+                                registry: Some(VirtualDirectoryPath::LocalFolder {
+                                    path: registry_path.to_owned(),
+                                }),
+                                v2: v2.then_some(true),
+                                ..Default::default()
+                            },
+                            policy: PolicyArgs {
+                                skip_policies: Some(true),
+                                ..Default::default()
+                            },
+                            future: false,
+                            diagnostic: Default::default(),
+                        }),
+                    })),
+                };
+
+                let exit_directive = run_command(&cli);
+                assert_eq!(
+                    exit_directive.exit_code, 0,
+                    "failed for {registry_path} (v2={v2}, format={format:?})"
+                );
+
+                let written = out_path.join(file_name);
+                let content = std::fs::read_to_string(&written)
+                    .unwrap_or_else(|e| panic!("failed to read {}: {e}", written.display()));
+                match format {
+                    "json" => {
+                        let _: serde_json::Value =
+                            serde_json::from_str(&content).expect("valid JSON");
+                    }
+                    "yaml" => {
+                        let _: serde_json::Value =
+                            serde_saphyr::from_str(&content).expect("valid YAML");
+                    }
+                    _ => unreachable!(),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_registry_generate_builtin_enforces_policies() {
+        let temp_output = TempDir::new().expect("Failed to create temporary directory");
+        let cli = Cli {
+            debug: 0,
+            quiet: false,
+            future: false,
+            allow_git_credentials: false,
+            config: None,
+            vdir_max_size: None,
+            vdir_max_archive_files: None,
+            command: Some(Commands::Registry(RegistryCommand {
+                command: RegistrySubCommand::Generate(RegistryGenerateArgs {
+                    target: Some("json".to_owned()),
+                    output: Some(temp_output.path().to_path_buf()),
+                    templates: None,
+                    config: None,
+                    param: None,
+                    params: None,
+                    stdout: false,
+                    registry: RegistryArgs {
+                        registry: Some(VirtualDirectoryPath::LocalFolder {
+                            path: "crates/weaver_codegen_test/semconv_registry/".to_owned(),
+                        }),
+                        ..Default::default()
+                    },
+                    policy: PolicyArgs::default(),
+                    future: false,
+                    diagnostic: Default::default(),
+                }),
+            })),
+        };
+
+        let exit_directive = run_command(&cli);
+        assert_eq!(exit_directive.exit_code, 1);
     }
 }
