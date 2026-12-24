@@ -76,7 +76,7 @@ fn a_typed_span_is_checked_against_its_definition_without_a_matcher() {
     assert!(ids(typed).is_empty(), "{typed}");
     assert_eq!(
         statistics(&report)["seen_registry_spans"]["shop.checkout"],
-        1
+        4
     );
 
     let untyped = span(&report, "untyped checkout");
@@ -89,4 +89,48 @@ fn a_span_type_that_is_not_in_the_registry_is_reported() {
     let mystery = span(&report, "mystery");
     assert_eq!(ids(mystery), ["missing_span"]);
     assert!(mystery["live_check_result"]["match_info"]["signal"].is_null());
+}
+
+#[test]
+fn a_matcher_can_pick_a_refinement_of_the_span_type() {
+    let report = run(Some("matchers.toml"));
+    let express = span(&report, "express a");
+    assert_eq!(
+        express["live_check_result"]["match_info"]["signal"],
+        "shop.checkout.express"
+    );
+    assert_eq!(ids(express), ["recommended_attribute_not_present"]);
+}
+
+/// The `(expected, actual)` of a span's `span_name_mismatch` findings.
+fn name_mismatches(span: &Value) -> Vec<(&str, &str)> {
+    span["live_check_result"]["all_advice"]
+        .as_array()
+        .expect("the span has findings")
+        .iter()
+        .filter(|finding| finding["id"] == "span_name_mismatch")
+        .map(|finding| {
+            (
+                finding["context"]["expected"].as_str().expect("a string"),
+                finding["context"]["actual"].as_str().expect("a string"),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_span_name_is_checked_against_the_name_templates() {
+    let report = run(Some("matchers.toml"));
+    for name in ["checkout payment", "express a", "cart 3"] {
+        assert!(name_mismatches(span(&report, name)).is_empty(), "{name}");
+    }
+    assert_eq!(
+        name_mismatches(span(&report, "checkout")),
+        [("checkout confirm", "checkout")]
+    );
+    // The refinement's template replaces the base span's.
+    assert_eq!(
+        name_mismatches(span(&report, "express wrong")),
+        [("express b", "express wrong")]
+    );
 }

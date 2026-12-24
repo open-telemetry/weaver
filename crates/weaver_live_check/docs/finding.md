@@ -104,6 +104,7 @@ Custom Rego policies may emit additional finding IDs not listed here.
 | `undefined_enum_variant` | ![Development](https://img.shields.io/badge/-development-blue) | An enum attribute value is not in the set of allowed members |
 | `unexpected_attribute` | ![Development](https://img.shields.io/badge/-development-blue) | A matched sample has an attribute that is not on its signal or attribute groups |
 | `kind_mismatch` | ![Development](https://img.shields.io/badge/-development-blue) | A span kind does not match the kind defined in the registry |
+| `span_name_mismatch` | ![Development](https://img.shields.io/badge/-development-blue) | A span name does not match the name rendered from the registry's span name templates |
 | `required_attribute_not_present` | ![Development](https://img.shields.io/badge/-development-blue) | A required attribute is absent from the sample |
 | `recommended_attribute_not_present` | ![Development](https://img.shields.io/badge/-development-blue) | A recommended attribute is absent from the sample |
 | `opt_in_attribute_not_present` | ![Development](https://img.shields.io/badge/-development-blue) | An opt-in attribute is absent from the sample |

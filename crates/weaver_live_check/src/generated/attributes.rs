@@ -79,6 +79,8 @@ pub enum FindingId {
     UnexpectedAttribute,
     /// A span kind does not match the kind defined in the registry
     KindMismatch,
+    /// A span name does not match the name rendered from the registry's span name templates
+    SpanNameMismatch,
     /// A required attribute is absent from the sample
     RequiredAttributeNotPresent,
     /// A recommended attribute is absent from the sample
