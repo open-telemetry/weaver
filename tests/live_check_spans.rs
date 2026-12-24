@@ -88,6 +88,10 @@ fn a_span_type_that_is_not_in_the_registry_is_reported() {
     let report = run(None);
     let mystery = span(&report, "mystery");
     assert_eq!(ids(mystery), ["missing_span"]);
+    assert_eq!(
+        mystery["live_check_result"]["all_advice"][0]["signal_name"],
+        "shop.mystery"
+    );
     assert!(mystery["live_check_result"]["match_info"]["signal"].is_null());
     let statistics = statistics(&report);
     assert_eq!(statistics["seen_non_registry_spans"]["shop.mystery"], 1);
