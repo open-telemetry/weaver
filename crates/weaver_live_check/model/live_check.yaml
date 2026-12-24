@@ -22,6 +22,10 @@ attributes:
           value: "missing_event"
           brief: "An event is not defined in the semantic convention registry"
           stability: development
+        - id: missing_span
+          value: "missing_span"
+          brief: "A span type is not defined in the semantic convention registry"
+          stability: development
         - id: deprecated
           value: "deprecated"
           brief: "A deprecated attribute or signal is in use"

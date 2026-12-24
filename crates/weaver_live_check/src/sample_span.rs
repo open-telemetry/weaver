@@ -7,18 +7,21 @@ use std::rc::Rc;
 use cel::{Context, SerializationError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
+use weaver_checker::FindingLevel;
 use weaver_semconv::v1::group::SpanKindSpec;
 
 use crate::{
-    advice::add_entity_association_findings,
+    advice::{add_entity_association_findings, FindingBuilder},
     cel::{attribute_map, bind_signal_context, Matchable},
+    generated::attributes::FindingId,
     live_checker::LiveChecker,
     matcher::{SampleMatch, SignalKind},
     sample_attribute::SampleAttribute,
     sample_instrumentation_scope::SampleInstrumentationScope,
     sample_resource::SampleResource,
     Advisable, Error, LiveCheckResult, LiveCheckRunner, LiveCheckStatistics, MatchedSignalV2,
-    Sample, SampleRef, SampleType, VersionedSignal,
+    Sample, SampleRef, SampleType, VersionedSignal, SPAN_TYPE_ADVICE_CONTEXT_KEY,
 };
 
 /// The status code of the span
@@ -124,6 +127,27 @@ impl LiveCheckRunner for SampleSpan {
             Some(Rc::clone(&sample_match)),
             parent_signal,
         )?;
+        if let Some(span_type) = self.r#type.as_deref() {
+            if live_checker.is_v2() && sample_match.signal.is_none() {
+                let finding = FindingBuilder::new(FindingId::MissingSpan)
+                    .context(json!({ SPAN_TYPE_ADVICE_CONTEXT_KEY: span_type }))
+                    .message(format!(
+                        "Span type '{span_type}' does not exist in the registry."
+                    ))
+                    .level(FindingLevel::Violation)
+                    .signal(parent_signal)
+                    .build_and_emit(
+                        &SampleRef::Span(self),
+                        live_checker.otlp_emitter.as_deref(),
+                        parent_signal,
+                    );
+                result.add_advice(
+                    finding,
+                    live_checker.finding_modifier.as_ref(),
+                    &SampleRef::Span(self),
+                );
+            }
+        }
         add_entity_association_findings(
             sample_match.signal.as_deref(),
             &SampleRef::Span(self),
@@ -615,7 +639,15 @@ pub(crate) mod span_fixture {
 
 #[cfg(test)]
 mod resolution_tests {
+    use std::sync::Arc;
+
+    use weaver_checker::FindingLevel;
+
     use super::span_fixture::{check, ids, span, EXPRESS};
+    use crate::{
+        live_checker::LiveChecker, CumulativeStatistics, LiveCheckRunner, LiveCheckStatistics,
+        Sample, VersionedRegistry, SPAN_TYPE_ADVICE_CONTEXT_KEY,
+    };
 
     const EXPRESS_MATCHER: &str = r#"
 [[live-check.matchers]]
@@ -655,6 +687,57 @@ signal = "myapp.checkout.express"
         assert_eq!(match_info.signal, None);
         assert!(ids(&result).is_empty(), "{:?}", ids(&result));
         assert_eq!(stats.seen_registry_spans["myapp.checkout"], 0);
+    }
+
+    #[test]
+    fn an_unknown_span_type_is_reported() {
+        let mut sample = span("mystery", Some("myapp.mystery"), &[]);
+        let (result, _) = check(&mut sample, "");
+        assert_eq!(ids(&result), ["missing_span"]);
+        let finding = &result.all_advice[0];
+        assert_eq!(finding.level, FindingLevel::Violation);
+        assert_eq!(
+            finding.context.as_ref().expect("it has a context")[SPAN_TYPE_ADVICE_CONTEXT_KEY],
+            "myapp.mystery"
+        );
+    }
+
+    #[test]
+    fn a_matcher_that_maps_an_unknown_type_raises_no_missing_span() {
+        let mut sample = span("mystery", Some("myapp.mystery"), &[]);
+        let (result, stats) = check(
+            &mut sample,
+            r#"
+[[live-check.matchers]]
+id = "match.mystery"
+sample_type = "span"
+when = 'type == "myapp.mystery"'
+signal = "myapp.checkout"
+"#,
+        );
+        assert!(!ids(&result).iter().any(|id| id == "missing_span"));
+        assert_eq!(stats.seen_registry_spans["myapp.checkout"], 1);
+    }
+
+    #[test]
+    fn a_v1_registry_has_no_span_types_to_miss() {
+        let registry = weaver_forge::v1::registry::ResolvedRegistry {
+            registry_url: "TEST".to_owned(),
+            groups: Vec::new(),
+        };
+        let mut live_checker = LiveChecker::new(
+            Arc::new(VersionedRegistry::V1(Box::new(registry))),
+            Vec::new(),
+        );
+        let mut stats =
+            LiveCheckStatistics::Cumulative(CumulativeStatistics::new(&live_checker.registry));
+        let mut sample = span("mystery", Some("myapp.mystery"), &[]);
+        let parent = Sample::Span(sample.clone());
+        sample
+            .run_live_check(&mut live_checker, &mut stats, None, &parent)
+            .expect("the check runs");
+        let result = sample.live_check_result.expect("it has a result");
+        assert!(ids(&result).is_empty(), "{:?}", ids(&result));
     }
 
     #[test]

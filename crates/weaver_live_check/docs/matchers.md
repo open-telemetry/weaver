@@ -186,6 +186,8 @@ Span checkout payment `internal`
 
 Matchers still apply to a span with a type. A span's type names a base span, never a refinement, so a matcher is how a typed span is checked against a refinement. `when` can read the type as `type`.
 
+A type that is not in the registry raises `missing_span`, as an unknown metric name raises `missing_metric`, unless a matcher names a signal for the span.
+
 ## Attributes the signal does not declare
 
 Real telemetry carries attributes from more than one source. Here the checkout span also sets the tenant:
@@ -581,5 +583,6 @@ Matcher coverage
 
 | Finding                | Level       | When it is raised                                                                                                                                                                                                                                                                                      |
 | ---------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `unexpected_attribute` | Improvement | A sample has an attribute that is not in the comparison set. A metric or a log has a comparison set as soon as its name resolves, so this is raised with no matchers configured. A span needs a matcher. When a matcher sets `signal`, the comparison set comes from that signal, not from the natural match. |
-| `kind_mismatch`        | Violation   | A matched span has a different `kind` from the one on the span signal. This check is only possible once a span has a matcher.                                                                                                                                                                                 |
+| `unexpected_attribute` | Improvement | A sample has an attribute that is not in the comparison set. A metric, a log or a span with a `type` has a comparison set as soon as its name or type resolves, so this is raised with no matchers configured. A span without a `type` needs a matcher. When a matcher sets `signal`, the comparison set comes from that signal, not from the natural match. |
+| `kind_mismatch`        | Violation   | A matched span has a different `kind` from the one on the span signal. A span is matched by its `type` or by a matcher. |
+| `missing_span`         | Violation   | A span reports a `type` that is not in the registry. |

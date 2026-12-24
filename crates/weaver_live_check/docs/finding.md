@@ -95,6 +95,7 @@ Custom Rego policies may emit additional finding IDs not listed here.
 | `template_attribute` | ![Development](https://img.shields.io/badge/-development-blue) | An attribute matched a template definition in the registry |
 | `missing_metric` | ![Development](https://img.shields.io/badge/-development-blue) | A metric is not defined in the semantic convention registry |
 | `missing_event` | ![Development](https://img.shields.io/badge/-development-blue) | An event is not defined in the semantic convention registry |
+| `missing_span` | ![Development](https://img.shields.io/badge/-development-blue) | A span type is not defined in the semantic convention registry |
 | `deprecated` | ![Development](https://img.shields.io/badge/-development-blue) | A deprecated attribute or signal is in use |
 | `type_mismatch` | ![Development](https://img.shields.io/badge/-development-blue) | An attribute value type does not match the type defined in the registry |
 | `not_stable` | ![Development](https://img.shields.io/badge/-development-blue) | An attribute or signal has not reached stable status |
