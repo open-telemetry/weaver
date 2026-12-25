@@ -2,13 +2,12 @@
 file_format: definition/2
 
 attributes:
-  # Single example -> bare scalar (the shape that broke exception.stacktrace).
   - key: render.attr.string_single_example
     type: string
-    brief: A string attribute whose single example serializes as a bare scalar.
+    brief: A string attribute with a single example.
     note: This mirrors `exception.stacktrace`, which has one string example.
     stability: stable
-    examples: "a single scalar string example"
+    examples: ["a single string example"]
 
   - key: render.attr.string_multi_example
     type: string
@@ -18,9 +17,9 @@ attributes:
 
   - key: render.attr.int_single_example
     type: int
-    brief: An int attribute whose single example serializes as a bare scalar.
+    brief: An int attribute with a single example.
     stability: alpha
-    examples: 42
+    examples: [42]
 
   - key: render.attr.int_multi_example
     type: int
@@ -30,15 +29,15 @@ attributes:
 
   - key: render.attr.double_example
     type: double
-    brief: A double attribute with a single scalar example.
+    brief: A double attribute with a single example.
     stability: release_candidate
-    examples: 3.14159
+    examples: [3.14159]
 
   - key: render.attr.boolean_example
     type: boolean
-    brief: A boolean attribute with a single scalar example.
+    brief: A boolean attribute with a single example.
     stability: stable
-    examples: true
+    examples: [true]
 
   - key: render.attr.string_array
     type: string[]
@@ -89,7 +88,7 @@ attributes:
     type: string
     brief: A deprecated attribute that was renamed (renders a link to the successor).
     stability: stable
-    examples: "old value"
+    examples: ["old value"]
     deprecated:
       reason: renamed
       renamed_to: render.attr.string_single_example
@@ -98,7 +97,7 @@ attributes:
     type: string
     brief: A deprecated attribute that was obsoleted (no successor link).
     stability: development
-    examples: "gone"
+    examples: ["gone"]
     deprecated:
       reason: obsoleted
       note: This attribute no longer exists and has no replacement.
@@ -135,7 +134,6 @@ attributes:
 
 metrics:
   - name: render.metric.counter
-    requirement_level: recommended
     brief: A counter that exercises every requirement level.
     note: This metric carries attributes at each requirement level.
     instrument: counter
@@ -156,7 +154,6 @@ metrics:
       - ref: render.attr.enum_type
 
   - name: render.metric.histogram
-    requirement_level: recommended
     brief: A histogram instrument.
     instrument: histogram
     unit: "s"
@@ -166,21 +163,18 @@ metrics:
         requirement_level: recommended
 
   - name: render.metric.gauge
-    requirement_level: recommended
     brief: A gauge instrument.
     instrument: gauge
     unit: "By"
     stability: development
 
   - name: render.metric.updowncounter
-    requirement_level: recommended
     brief: An up-down counter instrument.
     instrument: updowncounter
     unit: "1"
     stability: stable
 
   - name: render.metric.nested_association
-    requirement_level: recommended
     brief: A metric with a nested one_of / all_of entity association.
     instrument: counter
     unit: "1"
@@ -193,7 +187,6 @@ metrics:
               - render.entity.container
 
   - name: render.metric.deprecated
-    requirement_level: recommended
     brief: A deprecated metric.
     instrument: counter
     unit: "1"
@@ -204,7 +197,6 @@ metrics:
 
 spans:
   - type: render.span.client
-    requirement_level: recommended
     brief: A client span with a sampling-relevant attribute.
     note: Exercises the sampling badge and requirement badges.
     kind: client
@@ -224,7 +216,6 @@ spans:
           conditionally_required: When an enum dimension applies.
 
   - type: render.span.server
-    requirement_level: recommended
     brief: A server span.
     kind: server
     name:
@@ -232,7 +223,6 @@ spans:
     stability: stable
 
   - type: render.span.internal
-    requirement_level: recommended
     brief: An internal span.
     kind: internal
     name:
@@ -240,7 +230,6 @@ spans:
     stability: development
 
   - type: render.span.producer
-    requirement_level: recommended
     brief: A producer span.
     kind: producer
     name:
@@ -248,7 +237,6 @@ spans:
     stability: stable
 
   - type: render.span.consumer
-    requirement_level: recommended
     brief: A consumer span.
     kind: consumer
     name:
@@ -256,7 +244,6 @@ spans:
     stability: stable
 
   - type: render.span.deprecated
-    requirement_level: recommended
     brief: A deprecated span.
     kind: internal
     name:
@@ -268,7 +255,6 @@ spans:
 
 events:
   - name: render.event.thing
-    requirement_level: recommended
     brief: An event with attributes and an entity association.
     note: Exercises the event attribute table and entity associations.
     stability: stable
@@ -282,7 +268,6 @@ events:
         requirement_level: opt_in
 
   - name: render.event.deprecated
-    requirement_level: recommended
     brief: A deprecated event.
     stability: stable
     deprecated:
@@ -291,7 +276,6 @@ events:
       note: Replaced by `render.event.thing`.
 
   - name: render.attr
-    requirement_level: recommended
     brief: An event whose full name coincides with the `render.attr` attribute namespace.
     note: |
       Regression fixture for the tree view nesting this event inside the
@@ -301,7 +285,6 @@ events:
     stability: stable
 
   - name: render.coordinator
-    requirement_level: recommended
     brief: An event alphabetically between the `render.container` and `render.entity` namespace folders.
     note: |
       Regression fixture for tree view ordering - folders and items are
@@ -311,7 +294,6 @@ events:
 
 entities:
   - type: render.entity.host
-    requirement_level: recommended
     brief: A host entity with identity and description attributes.
     note: Exercises both the identity and description attribute tables.
     stability: stable
@@ -321,7 +303,6 @@ entities:
       - ref: render.host.name
 
   - type: render.entity.container
-    requirement_level: recommended
     brief: A container entity.
     stability: stable
     identity:
@@ -330,14 +311,12 @@ entities:
       - ref: render.container.name
 
   - type: render.entity.tenant
-    requirement_level: recommended
     brief: A tenant entity with only identity attributes.
     stability: stable
     identity:
       - ref: render.tenant.id
 
   - type: render.entity.deprecated
-    requirement_level: recommended
     brief: A deprecated entity.
     stability: stable
     identity:

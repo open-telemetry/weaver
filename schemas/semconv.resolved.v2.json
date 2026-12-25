@@ -73,7 +73,7 @@
           ]
         },
         "examples": {
-          "description": "Sequence of example values for the attribute or single example\nvalue. They are required only for string and string array\nattributes. Example values must be of the same type of the\nattribute. If only a single example is provided, it can directly\nbe reported without encapsulating it into a sequence/dictionary.",
+          "description": "Sequence of example values for the attribute. They are required only\nfor string and string array attributes. Example values must be of the\nsame type as the attribute.",
           "anyOf": [
             {
               "$ref": "#/$defs/Examples"
@@ -364,17 +364,6 @@
           "description": "The provenance of the Entity.",
           "$ref": "#/$defs/Provenance"
         },
-        "requirement_level": {
-          "description": "The requirement level of the entity. Defaults to 'recommended' when omitted.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SignalRequirementLevel"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "stability": {
           "description": "Specifies the stability of the attribute or signal.",
           "$ref": "#/$defs/Stability"
@@ -522,17 +511,6 @@
           "description": "The provenance of the Entity.",
           "$ref": "#/$defs/Provenance"
         },
-        "requirement_level": {
-          "description": "The requirement level of the entity. Defaults to 'recommended' when omitted.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SignalRequirementLevel"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "stability": {
           "description": "Specifies the stability of the attribute or signal.",
           "$ref": "#/$defs/Stability"
@@ -667,17 +645,6 @@
           "description": "The provenance of the Event.",
           "$ref": "#/$defs/Provenance"
         },
-        "requirement_level": {
-          "description": "The requirement level of the event. Defaults to 'recommended' when omitted.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SignalRequirementLevel"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "stability": {
           "description": "Specifies the stability of the attribute or signal.",
           "$ref": "#/$defs/Stability"
@@ -765,17 +732,6 @@
           "description": "The provenance of the Event.",
           "$ref": "#/$defs/Provenance"
         },
-        "requirement_level": {
-          "description": "The requirement level of the event. Defaults to 'recommended' when omitted.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SignalRequirementLevel"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "stability": {
           "description": "Specifies the stability of the attribute or signal.",
           "$ref": "#/$defs/Stability"
@@ -792,29 +748,7 @@
       "description": "The different types of examples.",
       "anyOf": [
         {
-          "description": "A boolean example.",
-          "type": "boolean"
-        },
-        {
-          "description": "A integer example.",
-          "type": "integer",
-          "format": "int64"
-        },
-        {
-          "description": "A double example.",
-          "type": "number",
-          "format": "double"
-        },
-        {
-          "description": "A string example.",
-          "type": "string"
-        },
-        {
-          "description": "A any example.",
-          "$ref": "#/$defs/ValueSpec"
-        },
-        {
-          "description": "A array of integers example.",
+          "description": "An array of integers example.",
           "type": "array",
           "items": {
             "type": "integer",
@@ -822,7 +756,7 @@
           }
         },
         {
-          "description": "A array of doubles example.",
+          "description": "An array of doubles example.",
           "type": "array",
           "items": {
             "type": "number",
@@ -830,21 +764,21 @@
           }
         },
         {
-          "description": "A array of bools example.",
+          "description": "An array of bools example.",
           "type": "array",
           "items": {
             "type": "boolean"
           }
         },
         {
-          "description": "A array of strings example.",
+          "description": "An array of strings example.",
           "type": "array",
           "items": {
             "type": "string"
           }
         },
         {
-          "description": "A array of anys example.",
+          "description": "An array of anys example.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/ValueSpec"
@@ -994,17 +928,6 @@
           "description": "The provenance of this metric.",
           "$ref": "#/$defs/Provenance"
         },
-        "requirement_level": {
-          "description": "The requirement level of the metric. Defaults to 'recommended' when omitted.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SignalRequirementLevel"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "stability": {
           "description": "Specifies the stability of the attribute or signal.",
           "$ref": "#/$defs/Stability"
@@ -1101,17 +1024,6 @@
         "provenance": {
           "description": "The provenance of this metric.",
           "$ref": "#/$defs/Provenance"
-        },
-        "requirement_level": {
-          "description": "The requirement level of the metric. Defaults to 'recommended' when omitted.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SignalRequirementLevel"
-            },
-            {
-              "type": "null"
-            }
-          ]
         },
         "stability": {
           "description": "Specifies the stability of the attribute or signal.",
@@ -1352,21 +1264,6 @@
       "description": "An identifier for a signal.  Should be `.` separated namespaces and names.",
       "type": "string"
     },
-    "SignalRequirementLevel": {
-      "description": "The requirement level of a signal (metric, span, event, entity). It is\nguidance for instrumentation authors about what should be emitted by default\nversus what should be opt-in. Unlike attribute requirement levels, signals\nonly support these two levels.",
-      "oneOf": [
-        {
-          "description": "Instrumentations should implement and emit the signal by default.\nThis is the default for signals that do not specify a requirement level.",
-          "type": "string",
-          "const": "recommended"
-        },
-        {
-          "description": "Disabled by default; instrumentations MAY implement the signal.",
-          "type": "string",
-          "const": "opt_in"
-        }
-      ]
-    },
     "Span": {
       "description": "The definition of a Span signal.",
       "type": "object",
@@ -1429,17 +1326,6 @@
         "provenance": {
           "description": "The provenance of the Span.",
           "$ref": "#/$defs/Provenance"
-        },
-        "requirement_level": {
-          "description": "The requirement level of the span. Defaults to 'recommended' when omitted.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SignalRequirementLevel"
-            },
-            {
-              "type": "null"
-            }
-          ]
         },
         "stability": {
           "description": "Specifies the stability of the attribute or signal.",
@@ -1668,17 +1554,6 @@
         "provenance": {
           "description": "The provenance of the Span.",
           "$ref": "#/$defs/Provenance"
-        },
-        "requirement_level": {
-          "description": "The requirement level of the span. Defaults to 'recommended' when omitted.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SignalRequirementLevel"
-            },
-            {
-              "type": "null"
-            }
-          ]
         },
         "stability": {
           "description": "Specifies the stability of the attribute or signal.",

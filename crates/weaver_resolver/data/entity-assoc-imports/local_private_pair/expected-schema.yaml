@@ -18,7 +18,6 @@ registry:
     unit: "{request}"
     entity_associations:
     - type: host
-    requirement_level: recommended
     brief: Count of requests, kept private to this registry.
     stability: stable
     annotations:
@@ -29,7 +28,6 @@ registry:
   - type: host
     identity:
     - 0
-    requirement_level: recommended
     brief: A host, kept private to this registry.
     stability: stable
     annotations:
@@ -44,7 +42,6 @@ refinements:
     unit: "{request}"
     entity_associations:
     - type: host
-    requirement_level: recommended
     brief: Count of requests, kept private to this registry.
     stability: stable
     annotations:
@@ -56,7 +53,6 @@ refinements:
     type: host
     identity:
     - 0
-    requirement_level: recommended
     brief: A host, kept private to this registry.
     stability: stable
     annotations:

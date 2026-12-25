@@ -15,12 +15,12 @@ use crate::{
     advice::{add_entity_association_findings, FindingBuilder},
     cel::{bind_signal_context, AttributeMap, Matchable},
     live_checker::LiveChecker,
-    matcher::SampleMatch,
+    matcher::{SampleMatch, SignalKind},
     sample_attribute::SampleAttribute,
     sample_instrumentation_scope::SampleInstrumentationScope,
     sample_resource::SampleResource,
-    Advisable, Error, FindingId, LiveCheckResult, LiveCheckRunner, LiveCheckStatistics, Sample,
-    SampleRef, SampleType, VersionedSignal,
+    Advisable, Error, FindingId, LiveCheckResult, LiveCheckRunner, LiveCheckStatistics,
+    MatchedSignalV2, Sample, SampleRef, SampleType, VersionedSignal,
 };
 
 /// Represents the instrument type of a metric
@@ -364,12 +364,20 @@ impl LiveCheckRunner for SampleMetric {
         let natural = live_checker.find_metric(&self.name);
         let sample_match = live_checker.match_for(self, natural);
         live_checker.record_match(&sample_match);
+        // A refinement match counts toward the refinement and its base, not the
+        // metric name.
+        let refinement = sample_match.refinement();
+        if let Some((id, base_id)) = refinement {
+            stats.add_refinement_to_coverage(SignalKind::Metric, id, base_id);
+        }
+        let counted_as_refinement = refinement.is_some();
         let semconv_metric = sample_match.signal.clone();
         // Coverage counts against the signal the match resolved, which a
         // matcher can change. A v1 group is the exception: its id is not the
         // metric name.
+        let matched = semconv_metric.is_some();
         let coverage_name = match semconv_metric.as_deref() {
-            Some(VersionedSignal::Metric(metric)) => metric.name.to_string(),
+            Some(VersionedSignal::V2(MatchedSignalV2::Metric(metric))) => metric.name.to_string(),
             _ => self.name.clone(),
         };
         // Raised only when no matcher named a signal.
@@ -447,7 +455,9 @@ impl LiveCheckRunner for SampleMetric {
         self.live_check_result = Some(result);
         stats.inc_entity_count("metric");
         stats.maybe_add_live_check_result(self.live_check_result.as_ref());
-        stats.add_metric_name_to_coverage(coverage_name);
+        if !counted_as_refinement {
+            stats.add_metric_name_to_coverage(coverage_name, matched);
+        }
         Ok(())
     }
 }

@@ -18,10 +18,11 @@ use crate::{
     },
     cel::{execute, stdlib_context, Matchable},
     generated::attributes::FindingId,
-    live_checker::LiveChecker,
+    live_checker::{FoundSignal, LiveChecker},
     sample_attribute::SampleAttribute,
-    Error, LiveCheckResult, Sample, SampleRef, SampleType, VersionedAttribute, VersionedRegistry,
-    VersionedSignal, ATTRIBUTE_KEY_ADVICE_CONTEXT_KEY, SCHEMA_URL_ADVICE_CONTEXT_KEY,
+    Error, LiveCheckResult, MatchedSignalV2, Sample, SampleRef, SampleType, VersionedAttribute,
+    VersionedRegistry, VersionedSignal, ATTRIBUTE_KEY_ADVICE_CONTEXT_KEY,
+    SCHEMA_URL_ADVICE_CONTEXT_KEY,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -56,7 +57,7 @@ pub struct Matcher {
     /// every sample of its type.
     pub when: Option<Program>,
 
-    /// The name of the registry signal to check the sample against.
+    /// The id of the registry signal or refinement to check the sample against.
     pub signal: Option<String>,
 
     /// Names of attribute groups allowed on the sample, in priority order.
@@ -65,8 +66,16 @@ pub struct Matcher {
     /// Names of attribute groups whose requirement levels are also enforced.
     pub strict_attribute_groups: Vec<String>,
 
-    /// The registry signal that `signal` names.
+    /// The registry signal or refinement that the `signal` id names.
     resolved_signal: Option<Rc<VersionedSignal>>,
+
+    /// The signal id `resolved_signal` is indexed under, shared with every
+    /// match this matcher sets.
+    signal_id: Option<Rc<str>>,
+
+    /// When `resolved_signal` is a refinement, the id of the base signal it
+    /// refines.
+    base_id: Option<Rc<str>>,
 
     /// The registry groups that `strict_attribute_groups` and
     /// `attribute_groups` name, in that order.
@@ -128,6 +137,8 @@ impl Matchers {
                 attribute_groups: config.attribute_groups.clone(),
                 strict_attribute_groups: config.strict_attribute_groups.clone(),
                 resolved_signal: None,
+                signal_id: None,
+                base_id: None,
                 groups: Vec::new(),
                 matched: 0,
                 errors: 0,
@@ -198,6 +209,8 @@ impl Matchers {
             if let Some(signal) = &matcher.resolved_signal {
                 if sample_match.signal_matcher.is_none() {
                     sample_match.signal = Some(Rc::clone(signal));
+                    sample_match.signal_id = matcher.signal_id.clone();
+                    sample_match.base_id = matcher.base_id.clone();
                     sample_match.signal_matcher = Some(matcher.id.clone());
                 } else {
                     sample_match.conflicts.push(matcher.id.clone());
@@ -221,10 +234,7 @@ impl Matchers {
     #[must_use]
     pub fn match_info(&self, sample_match: &SampleMatch, signal_expected: bool) -> MatchInfo {
         MatchInfo {
-            signal: sample_match
-                .signal
-                .as_deref()
-                .map(|signal| signal.name().to_owned()),
+            signal: sample_match.signal_with_id().map(|(_, id)| id.to_owned()),
             signal_matcher: sample_match.signal_matcher.clone(),
             attribute_groups: sample_match
                 .attribute_groups
@@ -284,7 +294,11 @@ impl Matchers {
 impl Matcher {
     /// Looks up `signal` and the attribute groups in the registry.
     fn resolve(&mut self, live_checker: &LiveChecker) -> Result<(), Error> {
-        self.resolved_signal = self.resolve_signal(live_checker)?;
+        if let Some(found) = self.resolve_signal(live_checker)? {
+            self.signal_id = Some(Rc::from(found.id));
+            self.base_id = found.base_id.map(Rc::from);
+            self.resolved_signal = Some(found.signal);
+        }
         self.groups = self
             .named_attribute_groups()
             .map(|(attribute_group, strict)| {
@@ -309,12 +323,12 @@ impl Matcher {
             .chain(self.attribute_groups.iter().map(|id| (id, false)))
     }
 
-    /// Looks up `signal` in the registry. Returns `None` when the matcher
-    /// names no signal.
-    fn resolve_signal(
+    /// Looks up `signal` in the registry. Returns `None` when the matcher names
+    /// no signal.
+    fn resolve_signal<'l>(
         &self,
-        live_checker: &LiveChecker,
-    ) -> Result<Option<Rc<VersionedSignal>>, Error> {
+        live_checker: &'l LiveChecker,
+    ) -> Result<Option<FoundSignal<'l>>, Error> {
         let Some(signal) = &self.signal else {
             return Ok(None);
         };
@@ -384,6 +398,13 @@ pub struct SampleMatch {
     /// The signal the sample is compared with.
     pub signal: Option<Rc<VersionedSignal>>,
 
+    /// The signal id named by the matcher that set `signal`. `None` for the
+    /// natural match, whose id is the signal's own name.
+    pub signal_id: Option<Rc<str>>,
+
+    /// When `signal` is a refinement, the id of the base signal it refines.
+    pub base_id: Option<Rc<str>>,
+
     /// The attribute groups added to the match, in priority order.
     pub attribute_groups: Vec<MatchedGroup>,
 
@@ -414,6 +435,20 @@ impl SampleMatch {
         self.targeted && self.applied.is_empty() && self.signal.is_none()
     }
 
+    /// The matched signal and its signal id.
+    #[must_use]
+    pub fn signal_with_id(&self) -> Option<(&VersionedSignal, &str)> {
+        let signal = self.signal.as_deref()?;
+        Some((signal, self.signal_id.as_deref().unwrap_or(signal.name())))
+    }
+
+    /// The signal ids of the matched refinement and of the base signal it
+    /// refines. `None` when the match is a base signal or nothing.
+    #[must_use]
+    pub fn refinement(&self) -> Option<(&str, &str)> {
+        Some((self.signal_id.as_deref()?, self.base_id.as_deref()?))
+    }
+
     /// The definition of an attribute in this match, from the signal or one
     /// of the attribute groups.
     ///
@@ -425,18 +460,16 @@ impl SampleMatch {
         live_checker: &LiveChecker,
         key: &str,
     ) -> Option<Rc<VersionedAttribute>> {
-        self.signal
-            .as_deref()
-            .and_then(|signal| live_checker.find_refined_attribute(signal, key))
+        self.signal_with_id()
+            .and_then(|(signal, id)| live_checker.find_refined_attribute(signal, id, key))
             .or_else(|| {
                 self.attribute_groups.iter().find_map(|matched| {
                     live_checker.find_attribute_group_attribute(&matched.group.id, key)
                 })
             })
             .or_else(|| {
-                self.signal
-                    .as_deref()
-                    .and_then(|signal| live_checker.find_refined_template(signal, key))
+                self.signal_with_id()
+                    .and_then(|(signal, id)| live_checker.find_refined_template(signal, id, key))
             })
             .or_else(|| {
                 self.attribute_groups.iter().find_map(|matched| {
@@ -461,9 +494,9 @@ impl SampleMatch {
             || matches!(
                 self.signal.as_deref(),
                 Some(
-                    VersionedSignal::Span(_)
-                        | VersionedSignal::Metric(_)
-                        | VersionedSignal::Event(_)
+                    VersionedSignal::V2(MatchedSignalV2::Span(_))
+                        | VersionedSignal::V2(MatchedSignalV2::Metric(_))
+                        | VersionedSignal::V2(MatchedSignalV2::Event(_))
                 )
             )
     }
@@ -572,9 +605,8 @@ impl SampleMatch {
     /// A template that the signal declares does not count. An exact key wins
     /// over a template, so the group's copy is the one that applies.
     fn signal_declares(&self, live_checker: &LiveChecker, key: &str) -> bool {
-        self.signal
-            .as_deref()
-            .and_then(|signal| live_checker.find_refined_attribute(signal, key))
+        self.signal_with_id()
+            .and_then(|(signal, id)| live_checker.find_refined_attribute(signal, id, key))
             .is_some()
     }
 
@@ -620,7 +652,8 @@ pub struct MatchEntry {
 /// What a sample was compared with.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct MatchInfo {
-    /// The signal, by span type, metric name, event name or v1 group id.
+    /// The signal, by span type, metric name, event name, v2 refinement id or
+    /// v1 group id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signal: Option<String>,
     /// The matcher whose `signal` won. Absent when the sample's own name
@@ -653,15 +686,19 @@ impl MatchInfo {
     }
 }
 
-/// What a matcher's `signal` names, if its sample type has one.
+/// The kind of signal a matcher's `signal` id names, if its sample type has
+/// one.
+///
+/// A signal id is a span's `type`, a metric's or event's `name`, or a
+/// refinement's `id`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignalKind {
-    /// The `type` of a span.
-    SpanType,
-    /// The `name` of an event.
-    EventName,
-    /// The `name` of a metric.
-    MetricName,
+    /// A span or span refinement.
+    Span,
+    /// An event or event refinement.
+    Event,
+    /// A metric or metric refinement.
+    Metric,
 }
 
 impl SignalKind {
@@ -675,9 +712,9 @@ impl SignalKind {
     #[must_use]
     pub fn for_sample_type(sample_type: SampleType) -> Option<Self> {
         match sample_type {
-            SampleType::Span => Some(Self::SpanType),
-            SampleType::Log => Some(Self::EventName),
-            SampleType::Metric => Some(Self::MetricName),
+            SampleType::Span => Some(Self::Span),
+            SampleType::Log => Some(Self::Event),
+            SampleType::Metric => Some(Self::Metric),
             _ => None,
         }
     }
@@ -685,9 +722,9 @@ impl SignalKind {
     /// The words for this kind in an error message.
     fn described(self) -> &'static str {
         match self {
-            Self::SpanType => "a span type",
-            Self::EventName => "an event name",
-            Self::MetricName => "a metric name",
+            Self::Span => "a span or span refinement",
+            Self::Event => "an event or event refinement",
+            Self::Metric => "a metric or metric refinement",
         }
     }
 }
@@ -1106,7 +1143,7 @@ signal = "myapp.absent"
         };
         assert_eq!(id, "myapp.checkout");
         assert_eq!(signal, "myapp.absent");
-        assert_eq!(expected, "a span type");
+        assert_eq!(expected, "a span or span refinement");
     }
 
     /// A span type is not an event name, so the kind of `signal` matters.
@@ -1122,7 +1159,7 @@ signal = "myapp.checkout"
         )
         .expect_err("a span type is not an event name");
         assert!(
-            matches!(&error, Error::UnknownMatcherSignal { expected, .. } if expected == "an event name"),
+            matches!(&error, Error::UnknownMatcherSignal { expected, .. } if expected == "an event or event refinement"),
             "{error}"
         );
     }
@@ -1325,7 +1362,10 @@ signal = "myapp.checkout"
                 Some("myapp.override")
             );
             let signal = sample_match.signal.expect("a signal");
-            assert!(matches!(signal.as_ref(), VersionedSignal::Span(_)));
+            assert!(matches!(
+                signal.as_ref(),
+                VersionedSignal::V2(MatchedSignalV2::Span(_))
+            ));
         }
 
         #[test]
@@ -1775,7 +1815,6 @@ signal = "myapp.checkout"
                 body: None,
                 annotations: None,
                 lineage: None,
-                requirement_level: None,
             }
         }
 
@@ -1784,7 +1823,7 @@ signal = "myapp.checkout"
             let live_checker = v1_live_checker();
             let group = VersionedSignal::Group(Box::new(v1_group()));
             assert!(live_checker
-                .find_refined_attribute(&group, "myapp.checkout.stage")
+                .find_refined_attribute(&group, group.name(), "myapp.checkout.stage")
                 .is_none());
         }
 

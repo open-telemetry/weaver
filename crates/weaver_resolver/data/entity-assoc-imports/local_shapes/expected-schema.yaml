@@ -34,7 +34,6 @@ registry:
     - one_of:
       - type: service
       - type: host
-    requirement_level: recommended
     brief: A span carries associations too.
     stability: stable
   metrics:
@@ -47,27 +46,23 @@ registry:
       - one_of:
         - type: host
         - type: host.windows
-    requirement_level: recommended
     brief: A nested expression over local entities.
     stability: stable
   events:
   - name: shapes.started
     entity_associations:
     - type: service
-    requirement_level: recommended
     brief: An event carries associations too.
     stability: stable
   entities:
   - type: host
     identity:
     - 0
-    requirement_level: recommended
     brief: A host.
     stability: stable
   - type: service
     identity:
     - 2
-    requirement_level: recommended
     brief: A service.
     stability: stable
 refinements:
@@ -81,7 +76,6 @@ refinements:
     - one_of:
       - type: service
       - type: host
-    requirement_level: recommended
     brief: A span carries associations too.
     stability: stable
   metrics:
@@ -95,7 +89,6 @@ refinements:
       - one_of:
         - type: host
         - type: host.windows
-    requirement_level: recommended
     brief: A nested expression over local entities.
     stability: stable
   events:
@@ -103,7 +96,6 @@ refinements:
     name: shapes.started
     entity_associations:
     - type: service
-    requirement_level: recommended
     brief: An event carries associations too.
     stability: stable
   entities:
@@ -111,7 +103,6 @@ refinements:
     type: host
     identity:
     - 0
-    requirement_level: recommended
     brief: A host.
     stability: stable
   - id: host.windows
@@ -121,13 +112,11 @@ refinements:
     description:
     - base: 1
       requirement_level: recommended
-    requirement_level: recommended
     brief: A host running Windows.
     stability: stable
   - id: service
     type: service
     identity:
     - 2
-    requirement_level: recommended
     brief: A service.
     stability: stable

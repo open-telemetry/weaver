@@ -7,10 +7,15 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use weaver_common::vdir::VirtualDirectoryPath;
+use weaver_common::vdir::{ByteSizeLimit, VirtualDirectoryPath};
+use weaver_common::DurationLimit;
 use weaver_semconv::schema_url::SchemaUrl;
+use weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES;
 
-use crate::registry::{DiagnosticsConfig, PolicyConfig, PolicyFindingFilter, RegistryConfig};
+use crate::registry::{
+    DiagnosticsConfig, PolicyConfig, PolicyFindingFilter, RegistryConfig,
+    DEFAULT_MAX_DEPENDENCY_WARNINGS,
+};
 use crate::resolve::ResolveConfig;
 
 /// Default registry URL used when no registry is specified.
@@ -36,6 +41,10 @@ pub struct EffectiveRegistryConfig {
     pub include_unreferenced: bool,
     /// Whether to use v2 schema.
     pub v2: bool,
+    /// Maximum size in bytes accepted when reading a single semantic convention YAML file (`None` disables the limit).
+    pub max_yaml_file_size: ByteSizeLimit,
+    /// Maximum number of warnings propagated across dependency loading (`None` = unlimited).
+    pub max_dependency_warnings: Option<usize>,
 }
 
 impl Default for EffectiveRegistryConfig {
@@ -47,6 +56,8 @@ impl Default for EffectiveRegistryConfig {
             follow_symlinks: false,
             include_unreferenced: false,
             v2: false,
+            max_yaml_file_size: ByteSizeLimit(Some(DEFAULT_MAX_YAML_FILE_BYTES)),
+            max_dependency_warnings: Some(DEFAULT_MAX_DEPENDENCY_WARNINGS),
         }
     }
 }
@@ -68,6 +79,12 @@ impl EffectiveRegistryConfig {
         if let Some(v) = cfg.v2 {
             self.v2 = v;
         }
+        if let Some(limit) = cfg.max_yaml_file_size {
+            self.max_yaml_file_size = limit;
+        }
+        if let Some(limit) = cfg.max_dependency_warnings {
+            self.max_dependency_warnings = limit.as_count();
+        }
     }
 }
 
@@ -82,6 +99,8 @@ pub struct EffectivePolicyConfig {
     pub skip_policies: bool,
     /// Whether to display the policy coverage report.
     pub display_policy_coverage: bool,
+    /// Maximum wall-clock execution duration for Rego policy evaluation (`None` disables the limit).
+    pub timeout: DurationLimit,
     /// Finding filters scoped by signal type, signal name, or context.
     pub finding_filters: Vec<PolicyFindingFilter>,
 }
@@ -109,6 +128,9 @@ impl EffectivePolicyConfig {
         }
         if let Some(v) = cfg.display_policy_coverage {
             self.display_policy_coverage = v;
+        }
+        if let Some(timeout) = cfg.timeout {
+            self.timeout = timeout;
         }
     }
 }
@@ -153,7 +175,7 @@ impl EffectiveDiagnosticConfig {
 
 /// Effective resolution settings — every field has a concrete value.
 ///
-/// Built by layering: defaults → `.weaver.toml`.
+/// Built by layering: defaults → `.weaver.toml` → CLI overrides.
 #[derive(Debug, Clone, Default)]
 pub struct EffectiveResolveConfig {
     /// Explicit overrides mapping a requested SchemaUrl to an alternative VirtualDirectoryPath.
@@ -236,6 +258,10 @@ mod tests {
         assert!(!cfg.follow_symlinks);
         assert!(!cfg.include_unreferenced);
         assert!(!cfg.v2);
+        assert_eq!(
+            cfg.max_dependency_warnings,
+            Some(DEFAULT_MAX_DEPENDENCY_WARNINGS)
+        );
         // Verify the default registry URL parses correctly (smoke-check).
         assert!(
             format!("{cfg:?}").contains("GitRepo"),
@@ -251,10 +277,13 @@ mod tests {
             follow_symlinks: Some(true),
             include_unreferenced: Some(true),
             v2: Some(true),
+            max_dependency_warnings: Some("unlimited".parse().unwrap()),
+            ..Default::default()
         });
         assert!(cfg.follow_symlinks);
         assert!(cfg.include_unreferenced);
         assert!(cfg.v2);
+        assert_eq!(cfg.max_dependency_warnings, None);
     }
 
     #[test]
@@ -276,13 +305,25 @@ mod tests {
     #[test]
     fn test_registry_layer_config_partial() {
         let mut cfg = EffectiveRegistryConfig::default();
+        assert_eq!(
+            cfg.max_yaml_file_size.as_bytes(),
+            Some(DEFAULT_MAX_YAML_FILE_BYTES)
+        );
         cfg.layer_config(&RegistryConfig {
             follow_symlinks: Some(true),
+            max_yaml_file_size: Some(ByteSizeLimit(Some(1024))),
             ..Default::default()
         });
         assert!(cfg.follow_symlinks);
         assert!(!cfg.include_unreferenced);
         assert!(!cfg.v2);
+        assert_eq!(cfg.max_yaml_file_size.as_bytes(), Some(1024));
+
+        cfg.layer_config(&RegistryConfig {
+            max_yaml_file_size: Some(ByteSizeLimit(None)),
+            ..Default::default()
+        });
+        assert_eq!(cfg.max_yaml_file_size.as_bytes(), None);
     }
 
     // ── EffectivePolicyConfig ─────────────────────────────────────────────────
@@ -366,12 +407,27 @@ mod tests {
     #[test]
     fn test_policy_layer_config_partial() {
         let mut cfg = EffectivePolicyConfig::default();
+        assert_eq!(
+            cfg.timeout.as_duration(),
+            Some(weaver_checker::DEFAULT_EXECUTION_TIME_LIMIT)
+        );
         cfg.layer_config(&PolicyConfig {
             skip: Some(true),
+            timeout: Some(DurationLimit(Some(std::time::Duration::from_secs(120)))),
             ..Default::default()
         });
         assert!(cfg.skip_policies);
         assert!(!cfg.display_policy_coverage);
+        assert_eq!(
+            cfg.timeout.as_duration(),
+            Some(std::time::Duration::from_secs(120))
+        );
+
+        cfg.layer_config(&PolicyConfig {
+            timeout: Some(DurationLimit(None)),
+            ..Default::default()
+        });
+        assert_eq!(cfg.timeout.as_duration(), None);
     }
 
     // ── EffectiveDiagnosticConfig ─────────────────────────────────────────────

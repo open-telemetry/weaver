@@ -75,10 +75,21 @@ pub(crate) fn command(
     info!("Checking registry `{}`", cmd_config.registry.registry);
 
     let registry_path = cmd_config.registry.registry.clone();
-    let main_registry_repo =
-        RegistryRepo::try_new_with_loader(None, &registry_path, &mut vec![], vdir_loader)?;
-    let baseline_registry_repo =
-        RegistryRepo::try_new_with_loader(None, &args.baseline_registry, &mut vec![], vdir_loader)?;
+    let max_yaml_file_size = cmd_config.registry.max_yaml_file_size.as_bytes();
+    let main_registry_repo = RegistryRepo::try_new_with_loader_and_limit(
+        None,
+        &registry_path,
+        &mut vec![],
+        vdir_loader,
+        max_yaml_file_size,
+    )?;
+    let baseline_registry_repo = RegistryRepo::try_new_with_loader_and_limit(
+        None,
+        &args.baseline_registry,
+        &mut vec![],
+        vdir_loader,
+        max_yaml_file_size,
+    )?;
 
     let main_resolved = weaver.load_and_resolve_repo(main_registry_repo, &mut diag_msgs)?;
     let baseline_resolved = weaver.load_and_resolve_repo(baseline_registry_repo, &mut diag_msgs)?;

@@ -13,6 +13,7 @@ use super::dependency::{DepImportedAttributeGroup, V2Dependencies};
 use super::groups::GroupAttributeItem;
 use super::index::Index;
 use super::rules;
+use super::signals::UsedIn;
 use crate::error::Error;
 use crate::graph::chosen_versions::{upgrade_if_superseded, SchemaCacheLookup};
 use crate::graph::exclusion::is_excluded;
@@ -72,7 +73,7 @@ impl<'a, C: SchemaCacheLookup> Catalog<'a, C> {
     pub fn resolve_group_item(
         &mut self,
         item: &GroupAttributeItem,
-        consumer_id: &str,
+        consumer: UsedIn<'_>,
         consumer_excluded: bool,
         provenance: Option<&SemconvProvenance>,
     ) -> Result<Attribute, Error> {
@@ -82,7 +83,37 @@ impl<'a, C: SchemaCacheLookup> Catalog<'a, C> {
             self.register_attribute(resolved.clone());
             return Ok(resolved);
         }
-        self.resolve_attribute_ref(&item.aref, consumer_id, consumer_excluded, provenance)
+        self.resolve_attribute_ref(&item.aref, consumer, consumer_excluded, provenance)
+    }
+
+    /// Checks that an expanded group attribute item resolves without adding it to the catalog or
+    /// checking exclusion.
+    pub fn check_group_item(
+        &self,
+        item: &GroupAttributeItem,
+        consumer: UsedIn<'_>,
+        provenance: Option<&SemconvProvenance>,
+    ) -> Result<(), Error> {
+        if let Some((dep_attr, dep_origin)) = &item.dep_base {
+            let mut attr = dep_attr.clone();
+            _ = upgrade_attribute_content(&mut attr, dep_origin, self.deps, self.cache_lookup)?;
+            return Ok(());
+        }
+        let key = &item.aref.r#ref;
+        if self.local_defs.contains_key(key)
+            || self
+                .deps
+                .lookup_attribute(key, self.cache_lookup)?
+                .is_some()
+        {
+            return Ok(());
+        }
+        Err(Error::UnresolvedSignalAttributeRef {
+            signal_type: consumer.signal_type.to_owned(),
+            signal_name: consumer.signal_name.to_owned(),
+            attribute_key: key.clone(),
+            provenance: provenance.cloned().map(Box::new),
+        })
     }
 
     /// Registers all local attribute definitions from the symbol table.
@@ -116,7 +147,7 @@ impl<'a, C: SchemaCacheLookup> Catalog<'a, C> {
     pub fn resolve_attribute_ref(
         &mut self,
         aref: &AttributeRef,
-        consumer_id: &str,
+        consumer: UsedIn<'_>,
         consumer_excluded: bool,
         provenance: Option<&SemconvProvenance>,
     ) -> Result<Attribute, Error> {
@@ -124,10 +155,10 @@ impl<'a, C: SchemaCacheLookup> Catalog<'a, C> {
 
         if let Some(local_def) = self.local_defs.get(key) {
             if local_def.excluded && !consumer_excluded {
-                return Err(Error::ExcludedFromDependencyResolution {
-                    id: key.clone(),
-                    r#type: "Attribute".to_owned(),
-                    used_in: consumer_id.to_owned(),
+                return Err(Error::ReferencesExcludedAttribute {
+                    attribute_key: key.clone(),
+                    signal_type: consumer.signal_type.to_owned(),
+                    signal_name: consumer.signal_name.to_owned(),
                     provenance: provenance.map(|p| Box::new(p.clone())),
                 });
             }
@@ -152,9 +183,10 @@ impl<'a, C: SchemaCacheLookup> Catalog<'a, C> {
             return Ok(resolved);
         }
 
-        Err(Error::UnresolvedAttributeRef {
-            group_id: consumer_id.to_owned(),
-            attribute_ref: key.clone(),
+        Err(Error::UnresolvedSignalAttributeRef {
+            signal_type: consumer.signal_type.to_owned(),
+            signal_name: consumer.signal_name.to_owned(),
+            attribute_key: key.clone(),
             provenance: provenance.cloned().map(Box::new),
         })
     }
@@ -261,7 +293,7 @@ pub(crate) fn upgrade_attribute_content<C: SchemaCacheLookup>(
                 .filter(|a| !a.excluded))
         },
         |orig, chosen| Error::AttributeNotFoundInUpgradedSchema {
-            attribute_name: attr.key.clone(),
+            attribute_key: attr.key.clone(),
             original_url: orig.to_string(),
             upgraded_url: chosen.to_string(),
         },
@@ -424,7 +456,7 @@ mod tests {
             .register_inherited_dep_attribute(attr, &s1_url)
             .unwrap_err();
         assert!(
-            matches!(err, Error::AttributeNotFoundInUpgradedSchema { ref attribute_name, .. } if attribute_name == "missing.in.upgraded"),
+            matches!(err, Error::AttributeNotFoundInUpgradedSchema { ref attribute_key, .. } if attribute_key == "missing.in.upgraded"),
             "Expected AttributeNotFoundInUpgradedSchema, got: {err:?}"
         );
     }

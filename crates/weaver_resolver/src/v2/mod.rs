@@ -3,6 +3,7 @@
 //! Resolves pure V2 semantic convention definitions directly into V2 schemas.
 
 use globset::Glob;
+use std::sync::Arc;
 use weaver_common::result::WResult;
 use weaver_resolved_schema::v2::ResolvedTelemetrySchema as V2Schema;
 use weaver_semconv::registry_repo::RegistryRepo;
@@ -49,7 +50,7 @@ pub(crate) fn resolve(
     resolver: &mut WeaverResolver,
     repo: RegistryRepo,
     specs: Vec<SemConvSpecWithProvenance>,
-    dependencies: Vec<LoadedSemconvRegistry>,
+    dependencies: Vec<Arc<LoadedSemconvRegistry>>,
 ) -> WResult<V2Schema, Error> {
     let mut local_index = match index::build(&specs) {
         Ok(idx) => idx,
@@ -112,7 +113,7 @@ pub(crate) fn resolve(
         return WResult::FatalErr(e);
     }
 
-    let expanded_groups = match groups::expand(&local_index, &mut catalog, &mut non_fatal_errors) {
+    let expanded_groups = match groups::expand(&local_index, &mut catalog) {
         Ok(g) => g,
         Err(e) => return WResult::FatalErr(e),
     };
@@ -130,7 +131,6 @@ pub(crate) fn resolve(
         &expanded_groups,
         &mut catalog,
         &lookup_ctx,
-        &mut non_fatal_errors,
     ) {
         Ok(r) => r,
         Err(e) => return WResult::FatalErr(e),

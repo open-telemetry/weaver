@@ -196,6 +196,8 @@ deny contains builtin.make_advice("contains_test", "violation", {}, "Attribute n
 > **Warning**
 > Every policy shares the `live_check_advice` package, so a function defined in two files is one function with two definitions. When the definitions differ, policy evaluation fails, and when the files come from different `--advice-policies` sources, live-check panics. Define each helper in one file only, or give it a unique name or its own package.
 
+The [v2 `input` JSON schema](/schemas/live-check.advice-input.v2.json) defines every field of `input`, except the `attributes_by_key` and `filtered_attributes_by_key` maps below. Generate it with `weaver registry json-schema -j live-check-advice-input-v2`, or `-j live-check-advice-input` for a v1 registry.
+
 `input.sample` contains the sample entity for assessment wrapped in a type e.g. `input.sample.attribute` or `input.sample.span`.
 
 `input.resource` contains the resource associated with the signal being assessed, or `null` when no resource is available.
@@ -210,13 +212,15 @@ input.sample.span.attributes_by_key["error.type"] == "timeout"
 
 The maps exist only in the policy input. They are not in the report.
 
-`input.registry_attribute`, when present, contains the matching attribute definition from the supplied registry. For a v2 registry it is the definition from the matched signal or attribute groups, which can come from a dependency.
+`input.registry_attribute`, when present, contains the matching attribute definition from the supplied registry. For a v2 registry it is a [materialized](/schemas/semconv-schemas.md#materialized-resolved-schema) base attribute definition, taken from the matched signal, attribute groups, or top-level registry attributes, including dependencies. Because it is the base definition, signal-level fields such as `requirement_level` are not present. For a v1 registry it is a resolved attribute.
 
-`input.registry_group`, when present, contains the matching group definition from the supplied registry.
+`input.registry_group`, when present, contains the matching group definition from the supplied registry. For a v2 registry it is a [materialized](/schemas/semconv-schemas.md#materialized-resolved-schema) metric, span or event, or the refinement a [matcher](docs/matchers.md#refinements) names, which `input.registry_attribute` then also comes from. For a v1 registry it is a resolved group.
+
+#### Policy `data`
 
 `data` contains a structure derived from the supplied `Registry`. A jq preprocessor takes the `Registry` (and maps for attributes and templates) to produce the `data` for the policy. With `search_all_attributes`, the attribute and template maps also hold the attributes of every dependency of a v2 registry. If the jq is simply `.` this will passthrough as-is. Preprocessing is used to improve Rego performance and to simplify policy definitions. With this model `data` is processed once whereas the Rego policy runs for every sample entity as it arrives in the stream.
 
-The default preprocessor produces these keys:
+The default preprocessor produces these keys. A custom `--advice-preprocessor` replaces them with its own output.
 
 - `data.attributes_set`: every attribute name in the registry, as a map from name to `true`. With `search_all_attributes`, it also holds the attribute names of every dependency of a v2 registry.
 - `data.deprecated_attributes_set`: the deprecated subset of those names, in the same shape.
@@ -333,7 +337,7 @@ sample_names = ["http.*"]
 
 ### Coverage
 
-`registry_coverage` in the [statistics](#statistics) is the fraction of the names the registry declares that the samples used: attributes, metrics and events, and for a v2 registry also spans. Against a large registry a focused test uses only a small part of it, so `[live-check.coverage]` sets which names are counted:
+`registry_coverage` in the [statistics](#statistics) is the fraction of the names the registry declares that the samples used: attributes, metrics and events, and for a v2 registry also spans and the refinements of metrics, events and spans. Against a large registry a focused test uses only a small part of it, so `[live-check.coverage]` sets which names are counted:
 
 ```toml
 [live-check.coverage]
@@ -342,7 +346,7 @@ exclude = ["http.response.*"]     # then leave these out
 fail_below = 0.8                  # exit non-zero when coverage is below this fraction
 ```
 
-`include` and `exclude` match attribute keys, metric names, event names and span types, and support glob wildcards. They change only what `registry_coverage` counts; samples outside the scope are still checked.
+`include` and `exclude` match attribute keys, metric names, event names, span types and refinement ids, and support glob wildcards. They change only what `registry_coverage` counts; samples outside the scope are still checked.
 
 `fail_below` can also be set with `--fail-on-coverage-below`. When the coverage is below it, live-check exits non-zero and lists the names that were not seen. `fail_below = 1.0` requires every name in scope to be seen at least once.
 
@@ -447,7 +451,7 @@ These should be self-explanatory, but:
 - `no_advice_count` is the number of samples that received no advice
 - `seen_registry_attributes` is a record of how many times each attribute in the registry was seen in the samples
 - `seen_non_registry_attributes` is a record of how many times each non-registry attribute was seen in the samples
-- `seen_registry_metrics` is a record of how many times each metric in the registry was seen in the samples
+- `seen_registry_metrics` is a record of how many times each metric in the registry was seen in the samples. For a v2 registry it also holds each metric refinement, by id. A refinement counts only when a [matcher](docs/matchers.md#refinements) names it, and that sample counts toward its base metric too. The same applies to event and span refinements in `seen_registry_events` and `seen_registry_spans`
 - `seen_non_registry_metrics` is a record of how many times each non-registry metric was seen in the samples
 - `seen_registry_events` is a record of how many times each event in the registry was seen in the samples. Only logs count toward events; span events do not (see [Matchers](docs/matchers.md#what-signal-can-name))
 - `seen_non_registry_events` is a record of how many times each non-registry event was seen in the samples

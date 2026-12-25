@@ -42,13 +42,15 @@ attribute_catalog:
   stability: stable
 - key: db.cassandra.coordinator.dc
   type: string
-  examples: us-west-2
+  examples:
+  - us-west-2
   brief: |
     The data center of the coordinating node for a query.
   stability: stable
 - key: db.cassandra.coordinator.id
   type: string
-  examples: be13faa2-8574-4d71-926d-27f16cf8a7af
+  examples:
+  - be13faa2-8574-4d71-926d-27f16cf8a7af
   brief: |
     The ID of the coordinating node for a query.
   stability: stable
@@ -74,7 +76,8 @@ attribute_catalog:
   stability: stable
 - key: db.cassandra.table
   type: string
-  examples: mytable
+  examples:
+  - mytable
   brief: >-
     The name of the primary Cassandra table that the operation is acting upon,
     including the keyspace name (if applicable).
@@ -83,13 +86,15 @@ attribute_catalog:
   stability: stable
 - key: db.connection_string
   type: string
-  examples: Server=(localdb)\v11.0;Integrated Security=true;
+  examples:
+  - Server=(localdb)\v11.0;Integrated Security=true;
   brief: |
     The connection string used to connect to the database. It is recommended to remove embedded credentials.
   stability: stable
 - key: db.cosmosdb.client_id
   type: string
-  examples: 3ba4827d-4422-483f-b59f-85b74211c11d
+  examples:
+  - 3ba4827d-4422-483f-b59f-85b74211c11d
   brief: Unique Cosmos client instance id.
   stability: stable
 - key: db.cosmosdb.connection_mode
@@ -107,7 +112,8 @@ attribute_catalog:
   stability: stable
 - key: db.cosmosdb.container
   type: string
-  examples: anystring
+  examples:
+  - anystring
   brief: Cosmos DB container name.
   stability: stable
 - key: db.cosmosdb.operation_type
@@ -211,7 +217,8 @@ attribute_catalog:
   stability: stable
 - key: db.instance.id
   type: string
-  examples: mysql-e26b99z.example.com
+  examples:
+  - mysql-e26b99z.example.com
   brief: |
     An identifier (address, unique name, or any other identifier) of the database instance that is executing queries or mutations on the current connection. This is useful in cases where the database is running in a clustered environment and the instrumentation is able to record the node executing the query. The client may obtain this value in databases like MySQL using queries like `select @@hostname`.
   stability: stable
@@ -233,7 +240,8 @@ attribute_catalog:
   stability: stable
 - key: db.mssql.instance_name
   type: string
-  examples: MSSQLSERVER
+  examples:
+  - MSSQLSERVER
   brief: |
     The Microsoft SQL Server [instance name](https://docs.microsoft.com/sql/connect/jdbc/building-the-connection-url?view=sql-server-ver15) connecting to. This name is used to determine the port of a named instance.
   note: |
@@ -565,7 +573,8 @@ attribute_catalog:
   stability: stable
 - key: http.request.body.size
   type: int
-  examples: 3495
+  examples:
+  - 3495
   brief: |
     The size of the request payload body in bytes. This is the number of bytes transferred excluding headers and is often, but not always, present as the [Content-Length](https://www.rfc-editor.org/rfc/rfc9110.html#field.content-length) header. For requests using transport encoding, this should be the compressed size.
   stability: development
@@ -656,7 +665,8 @@ attribute_catalog:
   stability: stable
 - key: http.request.resend_count
   type: int
-  examples: 3
+  examples:
+  - 3
   brief: |
     The ordinal number of request resending attempt (for any reason, including redirects).
   note: |
@@ -664,7 +674,8 @@ attribute_catalog:
   stability: stable
 - key: http.response.body.size
   type: int
-  examples: 3495
+  examples:
+  - 3495
   brief: |
     The size of the response payload body in bytes. This is the number of bytes transferred excluding headers and is often, but not always, present as the [Content-Length](https://www.rfc-editor.org/rfc/rfc9110.html#field.content-length) header. For requests using transport encoding, this should be the compressed size.
   stability: development
@@ -700,24 +711,28 @@ attribute_catalog:
   stability: stable
 - key: network.carrier.icc
   type: string
-  examples: DE
+  examples:
+  - DE
   brief: >-
     The ISO 3166-1 alpha-2 2-character country code associated with the mobile
     carrier network.
   stability: stable
 - key: network.carrier.mcc
   type: string
-  examples: "310"
+  examples:
+  - "310"
   brief: The mobile carrier country code.
   stability: stable
 - key: network.carrier.mnc
   type: string
-  examples: "001"
+  examples:
+  - "001"
   brief: The mobile carrier network code.
   stability: stable
 - key: network.carrier.name
   type: string
-  examples: sprint
+  examples:
+  - sprint
   brief: The name of the mobile carrier.
   stability: stable
 - key: network.connection.subtype
@@ -807,7 +822,8 @@ attribute_catalog:
       value: lte_ca
       brief: LTE CA
       stability: stable
-  examples: LTE
+  examples:
+  - LTE
   brief: >-
     This describes more details regarding the connection.type. It may be the type
     of cell technology connection, but it could be used for describing details about a
@@ -831,7 +847,8 @@ attribute_catalog:
     - id: unknown
       value: unknown
       stability: stable
-  examples: wifi
+  examples:
+  - wifi
   brief: The internet connection type.
   stability: stable
 - key: network.io.direction
@@ -884,7 +901,8 @@ attribute_catalog:
   stability: stable
 - key: network.protocol.version
   type: string
-  examples: "3.1.1"
+  examples:
+  - "3.1.1"
   brief: Version of the protocol specified in `network.protocol.name`.
   note: |
     `network.protocol.version` refers to the version of the protocol used and might be different from the protocol client's version. If the HTTP client has a version of `0.27.2`, but sends HTTP version `1.1`, this attribute should be set to `1.1`.

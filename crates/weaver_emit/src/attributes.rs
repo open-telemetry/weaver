@@ -728,7 +728,7 @@ mod tests {
         let attr = V2Attribute {
             key: "test.v2.string".to_owned(),
             r#type: AttributeType::PrimitiveOrArray(PrimitiveOrArrayTypeSpec::String),
-            examples: Some(Examples::String("v2_example".to_owned())),
+            examples: Some(Examples::Strings(vec!["v2_example".to_owned()])),
             common: CommonFields {
                 brief: "Test v2 attribute".to_owned(),
                 note: None,

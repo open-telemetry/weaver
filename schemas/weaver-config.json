@@ -399,6 +399,18 @@
             "null"
           ],
           "default": null
+        },
+        "timeout": {
+          "description": "Maximum wall-clock execution duration for Rego policy evaluation.\nAccepts duration strings (e.g. `\"30s\"`, `\"500ms\"`, `\"2m\"`), integer seconds,\nor `\"unlimited\"` / `0` to disable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DurationLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       }
     },
@@ -419,6 +431,30 @@
           "type": [
             "boolean",
             "null"
+          ],
+          "default": null
+        },
+        "max_dependency_warnings": {
+          "description": "Maximum number of warnings propagated across dependency loading.\nAccepts a positive integer or `\"unlimited\"` / `\"none\"` / `0` to disable.\nDefaults to `10000`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CountLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "max_yaml_file_size": {
+          "description": "Maximum size in bytes accepted when reading a single semantic convention YAML file.\nAccepts non-negative integers, byte-size strings (e.g. `\"64MiB\"`, `\"128MiB\"`),\nor `\"unlimited\"` / `0` to disable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ByteSizeLimit"
+            },
+            {
+              "type": "null"
+            }
           ],
           "default": null
         },
@@ -634,6 +670,32 @@
         }
       ]
     },
+    "CountLimit": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string",
+          "enum": [
+            "unlimited",
+            "none"
+          ]
+        }
+      ]
+    },
+    "DurationLimit": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
     "FailOnLevel": {
       "description": "Severity gate controlling when `registry live-check` exits non-zero.\n\nSupported thresholds (highest → lowest severity): `Violation`,\n`Improvement`, `Information`, `None`. A finding whose level is at or above\nthe chosen threshold causes a non-zero exit code. `None` disables the gate.",
       "oneOf": [
@@ -806,6 +868,11 @@
           "format": "uint64",
           "default": 60,
           "minimum": 0
+        },
+        "max_message_size": {
+          "description": "Maximum OTLP message size for gRPC (decoding/encoding) and HTTP (request body),\ndefaulting to `4MiB`. Accepts integer bytes, byte-size strings (e.g. `\"4MiB\"`,\n`\"16MiB\"`), or `\"unlimited\"` / `\"none\"` / `0` to disable.\n\nConfigured via `[infer.otlp].max_message_size` in `.weaver.toml`.\nWarning: disabling this limit allows any reachable client to send arbitrarily large\nmessages into memory, especially when bound to non-loopback addresses (e.g. `0.0.0.0`).",
+          "$ref": "#/$defs/ByteSizeLimit",
+          "default": 4194304
         }
       },
       "additionalProperties": false
@@ -906,6 +973,11 @@
           "format": "uint64",
           "default": 10,
           "minimum": 0
+        },
+        "max_message_size": {
+          "description": "Maximum OTLP message size for gRPC (decoding/encoding) and HTTP (request body),\ndefaulting to `4MiB`. Accepts integer bytes, byte-size strings (e.g. `\"4MiB\"`,\n`\"16MiB\"`), or `\"unlimited\"` / `\"none\"` / `0` to disable.\n\nConfigured via `[live-check.otlp].max_message_size` in `.weaver.toml`.\nWarning: disabling this limit allows any reachable client to send arbitrarily large\nmessages into memory, especially when bound to non-loopback addresses (e.g. `0.0.0.0`).",
+          "$ref": "#/$defs/ByteSizeLimit",
+          "default": 4194304
         }
       },
       "additionalProperties": false
@@ -931,7 +1003,7 @@
           "$ref": "#/$defs/MatcherSampleType"
         },
         "signal": {
-          "description": "The registry signal the sample is checked against. When unset, the\nsample is checked against the signal its name resolves to.",
+          "description": "The id of the registry signal or refinement the sample is checked\nagainst: a metric or event name, a span type, or a refinement id. When\nunset, the sample is checked against the signal its name resolves to.",
           "type": [
             "string",
             "null"

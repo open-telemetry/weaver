@@ -25,7 +25,6 @@ use crate::v1::{
         RegistryManifest as V1RegistryManifest,
     },
     semconv::{Imports as V1Imports, SemConvSpecV1},
-    signal_requirement_level::SignalRequirementLevel as V1SignalRequirementLevel,
     stability::Stability as V1Stability,
 };
 use crate::v2::deprecated::Deprecated as V2Deprecated;
@@ -47,7 +46,6 @@ use crate::v2::{
         RegistryManifest as V2RegistryManifest,
     },
     metric::{InstrumentSpec as V2InstrumentSpec, Metric, MetricRefinement},
-    signal_requirement_level::SignalRequirementLevel as V2SignalRequirementLevel,
     span::{
         LinkAttributeRef as V2LinkAttributeRef, Span, SpanAttributeOrGroupRef, SpanAttributeRef,
         SpanKindSpec as V2SpanKindSpec, SpanLink as V2SpanLink, SpanName as V2SpanName,
@@ -136,11 +134,6 @@ pub fn v2_attribute_type_to_v1(t: V2AttributeType) -> V1AttributeType {
 #[must_use]
 pub fn v2_examples_to_v1(e: V2Examples) -> V1Examples {
     match e {
-        V2Examples::Bool(b) => V1Examples::Bool(b),
-        V2Examples::Int(i) => V1Examples::Int(i),
-        V2Examples::Double(d) => V1Examples::Double(d),
-        V2Examples::String(s) => V1Examples::String(s),
-        V2Examples::Any(a) => V1Examples::Any(v2_value_to_v1(a)),
         V2Examples::Ints(ints) => V1Examples::Ints(ints),
         V2Examples::Doubles(d) => V1Examples::Doubles(d),
         V2Examples::Bools(b) => V1Examples::Bools(b),
@@ -490,23 +483,6 @@ impl From<V2Stability> for V1Stability {
     }
 }
 
-/// Converts a V2 signal requirement level to V1.
-#[must_use]
-pub(crate) fn v2_signal_requirement_level_to_v1(
-    s: V2SignalRequirementLevel,
-) -> V1SignalRequirementLevel {
-    match s {
-        V2SignalRequirementLevel::Recommended => V1SignalRequirementLevel::Recommended,
-        V2SignalRequirementLevel::OptIn => V1SignalRequirementLevel::OptIn,
-    }
-}
-
-impl From<V2SignalRequirementLevel> for V1SignalRequirementLevel {
-    fn from(s: V2SignalRequirementLevel) -> Self {
-        v2_signal_requirement_level_to_v1(s)
-    }
-}
-
 /// Converts a V2 entity association to V1.
 #[must_use]
 pub(crate) fn v2_entity_association_to_v1(e: V2EntityAssociation) -> V1EntityAssociation {
@@ -604,6 +580,7 @@ impl From<V2RegistryManifest> for V1RegistryManifest {
 pub(crate) fn v2_metric_to_v1(metric: Metric) -> V1GroupSpec {
     let (attribute_refs, include_groups) = split_attributes_and_groups_to_v1(metric.attributes);
     V1GroupSpec {
+        requirement_level: None,
         id: format!("metric.{}", metric.name),
         r#type: V1GroupType::Metric,
         brief: metric.common.brief,
@@ -637,9 +614,6 @@ pub(crate) fn v2_metric_to_v1(metric: Metric) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: metric
-            .requirement_level
-            .map(v2_signal_requirement_level_to_v1),
     }
 }
 
@@ -649,6 +623,7 @@ pub(crate) fn v2_metric_refinement_to_v1(r: MetricRefinement) -> V1GroupSpec {
     let (attribute_refs, include_groups, attribute_unrefs) =
         split_attribute_refinements_to_v1(r.attributes);
     V1GroupSpec {
+        requirement_level: None,
         id: r.id.to_string(),
         r#type: V1GroupType::Metric,
         brief: r.brief.unwrap_or_default(),
@@ -683,7 +658,6 @@ pub(crate) fn v2_metric_refinement_to_v1(r: MetricRefinement) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: None,
     }
 }
 
@@ -692,6 +666,7 @@ pub(crate) fn v2_metric_refinement_to_v1(r: MetricRefinement) -> V1GroupSpec {
 pub(crate) fn v2_span_to_v1(span: Span) -> V1GroupSpec {
     let (attribute_refs, include_groups) = split_span_attributes_and_groups_to_v1(span.attributes);
     V1GroupSpec {
+        requirement_level: None,
         id: format!("span.{}", span.r#type),
         r#type: V1GroupType::Span,
         brief: span.common.brief,
@@ -725,9 +700,6 @@ pub(crate) fn v2_span_to_v1(span: Span) -> V1GroupSpec {
         is_v2: true,
         span_name: Some(v2_span_name_to_v1(span.name)),
         span_links: span.links.into_iter().map(v2_span_link_to_v1).collect(),
-        requirement_level: span
-            .requirement_level
-            .map(v2_signal_requirement_level_to_v1),
     }
 }
 
@@ -737,6 +709,7 @@ pub(crate) fn v2_span_refinement_to_v1(r: SpanRefinement) -> V1GroupSpec {
     let (attribute_refs, include_groups, attribute_unrefs) =
         split_span_attribute_refinements_to_v1(r.attributes);
     V1GroupSpec {
+        requirement_level: None,
         id: r.id.to_string(),
         r#type: V1GroupType::Span,
         brief: r.brief.unwrap_or_default(),
@@ -771,7 +744,6 @@ pub(crate) fn v2_span_refinement_to_v1(r: SpanRefinement) -> V1GroupSpec {
         is_v2: true,
         span_name: r.name.map(v2_span_name_to_v1),
         span_links: Vec::new(),
-        requirement_level: None,
     }
 }
 
@@ -780,6 +752,7 @@ pub(crate) fn v2_span_refinement_to_v1(r: SpanRefinement) -> V1GroupSpec {
 pub(crate) fn v2_event_to_v1(event: Event) -> V1GroupSpec {
     let (attribute_refs, include_groups) = split_attributes_and_groups_to_v1(event.attributes);
     V1GroupSpec {
+        requirement_level: None,
         id: format!("event.{}", event.name),
         r#type: V1GroupType::Event,
         brief: event.common.brief,
@@ -813,9 +786,6 @@ pub(crate) fn v2_event_to_v1(event: Event) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: event
-            .requirement_level
-            .map(v2_signal_requirement_level_to_v1),
     }
 }
 
@@ -825,6 +795,7 @@ pub(crate) fn v2_event_refinement_to_v1(r: EventRefinement) -> V1GroupSpec {
     let (attribute_refs, include_groups, attribute_unrefs) =
         split_attribute_refinements_to_v1(r.attributes);
     V1GroupSpec {
+        requirement_level: None,
         id: r.id.to_string(),
         r#type: V1GroupType::Event,
         brief: r.brief.unwrap_or_default(),
@@ -859,7 +830,6 @@ pub(crate) fn v2_event_refinement_to_v1(r: EventRefinement) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: None,
     }
 }
 
@@ -879,6 +849,7 @@ pub(crate) fn v2_entity_to_v1(entity: Entity) -> V1GroupSpec {
         .collect();
 
     V1GroupSpec {
+        requirement_level: None,
         id: format!("entity.{}", entity.r#type),
         r#type: V1GroupType::Entity,
         brief: entity.common.brief,
@@ -908,9 +879,6 @@ pub(crate) fn v2_entity_to_v1(entity: Entity) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: entity
-            .requirement_level
-            .map(v2_signal_requirement_level_to_v1),
     }
 }
 
@@ -933,6 +901,7 @@ pub(crate) fn v2_entity_refinement_to_v1(r: EntityRefinement) -> V1GroupSpec {
     }
 
     V1GroupSpec {
+        requirement_level: None,
         id: r.id.to_string(),
         r#type: V1GroupType::Entity,
         brief: r.brief.unwrap_or_default(),
@@ -962,7 +931,6 @@ pub(crate) fn v2_entity_refinement_to_v1(r: EntityRefinement) -> V1GroupSpec {
         is_v2: true,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: None,
     }
 }
 
@@ -975,6 +943,7 @@ pub(crate) fn v2_attribute_group_to_v1(ag: AttributeGroup) -> V1GroupSpec {
                 split_attributes_and_groups_to_v1(internal.attributes);
 
             V1GroupSpec {
+                requirement_level: None,
                 id: format!("{}", internal.id),
                 r#type: V1GroupType::AttributeGroup,
                 brief: format!("{}", internal.id),
@@ -991,7 +960,6 @@ pub(crate) fn v2_attribute_group_to_v1(ag: AttributeGroup) -> V1GroupSpec {
                 metric_name: None,
                 instrument: None,
                 unit: None,
-                requirement_level: None,
                 name: None,
                 display_name: None,
                 body: None,
@@ -1007,6 +975,7 @@ pub(crate) fn v2_attribute_group_to_v1(ag: AttributeGroup) -> V1GroupSpec {
             let (attributes, include_groups) = split_attributes_and_groups_to_v1(public.attributes);
 
             V1GroupSpec {
+                requirement_level: None,
                 id: format!("{}", public.id),
                 r#type: V1GroupType::AttributeGroup,
                 brief: public.common.brief,
@@ -1023,7 +992,6 @@ pub(crate) fn v2_attribute_group_to_v1(ag: AttributeGroup) -> V1GroupSpec {
                 metric_name: None,
                 instrument: None,
                 unit: None,
-                requirement_level: None,
                 name: None,
                 display_name: None,
                 body: None,
@@ -1198,15 +1166,15 @@ pub fn v1_attribute_type_to_v2(t: V1AttributeType) -> V2AttributeType {
     }
 }
 
-/// Converts V1 examples to V2 examples.
+/// Converts V1 examples to V2 examples, normalizing scalar examples into single-element arrays.
 #[must_use]
 pub fn v1_examples_to_v2(e: V1Examples) -> V2Examples {
     match e {
-        V1Examples::Bool(b) => V2Examples::Bool(b),
-        V1Examples::Int(i) => V2Examples::Int(i),
-        V1Examples::Double(d) => V2Examples::Double(d),
-        V1Examples::String(s) => V2Examples::String(s),
-        V1Examples::Any(a) => V2Examples::Any(v1_value_to_v2(a)),
+        V1Examples::Bool(b) => V2Examples::Bools(vec![b]),
+        V1Examples::Int(i) => V2Examples::Ints(vec![i]),
+        V1Examples::Double(d) => V2Examples::Doubles(vec![d]),
+        V1Examples::String(s) => V2Examples::Strings(vec![s]),
+        V1Examples::Any(a) => V2Examples::Anys(vec![v1_value_to_v2(a)]),
         V1Examples::Ints(ints) => V2Examples::Ints(ints),
         V1Examples::Doubles(d) => V2Examples::Doubles(d),
         V1Examples::Bools(b) => V2Examples::Bools(b),
@@ -1358,23 +1326,6 @@ impl TryFrom<V1Stability> for V2Stability {
 
     fn try_from(s: V1Stability) -> Result<Self, Self::Error> {
         v1_stability_to_v2(s)
-    }
-}
-
-/// Converts a V1 signal requirement level to V2.
-#[must_use]
-pub(crate) fn v1_signal_requirement_level_to_v2(
-    s: V1SignalRequirementLevel,
-) -> V2SignalRequirementLevel {
-    match s {
-        V1SignalRequirementLevel::Recommended => V2SignalRequirementLevel::Recommended,
-        V1SignalRequirementLevel::OptIn => V2SignalRequirementLevel::OptIn,
-    }
-}
-
-impl From<V1SignalRequirementLevel> for V2SignalRequirementLevel {
-    fn from(s: V1SignalRequirementLevel) -> Self {
-        v1_signal_requirement_level_to_v2(s)
     }
 }
 
@@ -1641,20 +1592,6 @@ mod tests {
     #[test]
     fn test_examples_conversions() {
         let examples_cases = [
-            (V2Examples::Bool(true), V1Examples::Bool(true)),
-            (V2Examples::Int(42), V1Examples::Int(42)),
-            (
-                V2Examples::Double(2.5.into()),
-                V1Examples::Double(2.5.into()),
-            ),
-            (
-                V2Examples::String("example".to_owned()),
-                V1Examples::String("example".to_owned()),
-            ),
-            (
-                V2Examples::Any(V2ValueSpec::Int(10)),
-                V1Examples::Any(V1ValueSpec::Int(10)),
-            ),
             (
                 V2Examples::Ints(vec![1, 2, 3]),
                 V1Examples::Ints(vec![1, 2, 3]),
@@ -1703,6 +1640,28 @@ mod tests {
             assert_eq!(v2_examples_to_v1(v2.clone()), v1.clone());
             assert_eq!(v1_examples_to_v2(v1.clone()), v2.clone());
         }
+
+        // V1 scalar examples normalize to single-element V2 arrays.
+        assert_eq!(
+            v1_examples_to_v2(V1Examples::Bool(true)),
+            V2Examples::Bools(vec![true])
+        );
+        assert_eq!(
+            v1_examples_to_v2(V1Examples::Int(42)),
+            V2Examples::Ints(vec![42])
+        );
+        assert_eq!(
+            v1_examples_to_v2(V1Examples::Double(2.5.into())),
+            V2Examples::Doubles(vec![2.5.into()])
+        );
+        assert_eq!(
+            v1_examples_to_v2(V1Examples::String("example".to_owned())),
+            V2Examples::Strings(vec!["example".to_owned()])
+        );
+        assert_eq!(
+            v1_examples_to_v2(V1Examples::Any(V1ValueSpec::Int(10))),
+            V2Examples::Anys(vec![V2ValueSpec::Int(10)])
+        );
     }
 
     #[test]
@@ -1808,7 +1767,7 @@ mod tests {
         let attr_def = AttributeDef {
             key: "http.status_code".to_owned(),
             r#type: V2AttributeType::PrimitiveOrArray(V2PrimitiveOrArrayTypeSpec::Int),
-            examples: Some(V2Examples::Int(200)),
+            examples: Some(V2Examples::Ints(vec![200])),
             common: CommonFields {
                 brief: "HTTP response status code".to_owned(),
                 note: Some("Note text".to_owned()),
@@ -1839,7 +1798,7 @@ mod tests {
                     V1AttributeType::PrimitiveOrArray(V1PrimitiveOrArrayTypeSpec::Int)
                 );
                 assert_eq!(brief, Some("HTTP response status code".to_owned()));
-                assert_eq!(examples, Some(V1Examples::Int(200)));
+                assert_eq!(examples, Some(V1Examples::Ints(vec![200])));
                 assert_eq!(stability, Some(V1Stability::Stable));
                 assert!(deprecated.is_some());
                 assert_eq!(ans, Some(annotations.clone()));
@@ -1850,7 +1809,7 @@ mod tests {
         let attr_ref = AttributeRef {
             r#ref: "http.status_code".to_owned(),
             brief: Some("Override brief".to_owned()),
-            examples: Some(V2Examples::Int(404)),
+            examples: Some(V2Examples::Ints(vec![404])),
             requirement_level: Some(V2RequirementLevel::Basic(
                 V2BasicRequirementLevelSpec::Required,
             )),
@@ -1872,7 +1831,7 @@ mod tests {
             } => {
                 assert_eq!(r#ref, "http.status_code");
                 assert_eq!(brief, Some("Override brief".to_owned()));
-                assert_eq!(examples, Some(V1Examples::Int(404)));
+                assert_eq!(examples, Some(V1Examples::Ints(vec![404])));
                 assert_eq!(
                     requirement_level,
                     Some(V1RequirementLevel::Basic(
@@ -1958,7 +1917,6 @@ note: Metric note
 stability: stable
 instrument: histogram
 unit: s
-requirement_level: opt_in
 annotations:
   custom: val
 attributes:
@@ -2012,6 +1970,7 @@ attributes:
     #[test]
     fn test_span_translation() {
         let span = Span {
+            requirement_level: None,
             r#type: SignalId::from("http.client"),
             kind: V2SpanKindSpec::Client,
             name: SpanName {
@@ -2038,7 +1997,6 @@ attributes:
             })],
             entity_associations: vec![],
             links: vec![],
-            requirement_level: None,
         };
 
         let v1_group = v2_span_to_v1(span);
@@ -2117,6 +2075,7 @@ attributes:
     #[test]
     fn test_event_translation() {
         let event = Event {
+            requirement_level: None,
             name: SignalId::from("exception"),
             common: CommonFields {
                 brief: "An exception occurred".to_owned(),
@@ -2134,7 +2093,6 @@ attributes:
                 annotations: Default::default(),
             })],
             entity_associations: vec![],
-            requirement_level: None,
         };
 
         let v1_group = v2_event_to_v1(event);
@@ -2344,7 +2302,7 @@ stability: stable
             attributes: vec![AttributeDef {
                 key: "http.method".to_owned(),
                 r#type: V2AttributeType::PrimitiveOrArray(V2PrimitiveOrArrayTypeSpec::String),
-                examples: Some(V2Examples::String("GET".to_owned())),
+                examples: Some(V2Examples::Strings(vec!["GET".to_owned()])),
                 common: CommonFields {
                     brief: "HTTP method".to_owned(),
                     note: None,
@@ -2354,6 +2312,7 @@ stability: stable
                 },
             }],
             metrics: vec![Metric {
+                requirement_level: None,
                 name: SignalId::from("http.server.duration"),
                 instrument: V2InstrumentSpec::Histogram,
                 unit: "ms".to_owned(),
@@ -2366,7 +2325,6 @@ stability: stable
                 },
                 attributes: vec![],
                 entity_associations: vec![],
-                requirement_level: None,
             }],
             events: vec![],
             entities: vec![],
@@ -2468,33 +2426,6 @@ stability: stable
                 note: "converted from no-note legacy V1 deprecation".to_owned()
             })
         );
-    }
-
-    #[test]
-    fn test_signal_requirement_level_conversions() {
-        use crate::v1::signal_requirement_level::SignalRequirementLevel as V1SigReq;
-        use crate::v2::signal_requirement_level::SignalRequirementLevel as V2SigReq;
-
-        assert_eq!(
-            v2_signal_requirement_level_to_v1(V2SigReq::Recommended),
-            V1SigReq::Recommended
-        );
-        assert_eq!(
-            v2_signal_requirement_level_to_v1(V2SigReq::OptIn),
-            V1SigReq::OptIn
-        );
-
-        assert_eq!(
-            v1_signal_requirement_level_to_v2(V1SigReq::Recommended),
-            V2SigReq::Recommended
-        );
-        assert_eq!(
-            v1_signal_requirement_level_to_v2(V1SigReq::OptIn),
-            V2SigReq::OptIn
-        );
-
-        assert_eq!(V1SigReq::from(V2SigReq::Recommended), V1SigReq::Recommended);
-        assert_eq!(V2SigReq::from(V1SigReq::Recommended), V2SigReq::Recommended);
     }
 
     #[test]

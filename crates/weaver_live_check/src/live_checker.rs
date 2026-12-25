@@ -5,7 +5,7 @@
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use weaver_semconv::v1::{attribute::AttributeType, group::GroupType};
@@ -17,13 +17,17 @@ use crate::{
     finding_modifier::FindingModifier,
     matcher::{Matchers, SampleMatch, SignalKind},
     otlp_logger::OtlpEmitter,
-    CoverageScope, Error, SampleType, VersionedAttribute, VersionedEntity, VersionedRegistry,
-    VersionedSignal,
+    CoverageScope, Error, MatchedSignalV2, SampleType, VersionedAttribute, VersionedEntity,
+    VersionedRegistry, VersionedSignal,
 };
 use weaver_config::live_check::{LiveCheckCoverageConfig, MatcherConfig};
 use weaver_forge::v2::attribute::Attribute as V2Attribute;
 use weaver_forge::v2::attribute_group::AttributeGroup;
 use weaver_forge::v2::entity::{Entity as V2Entity, EntityRef};
+use weaver_forge::v2::event::EventRefinement;
+use weaver_forge::v2::metric::MetricRefinement;
+use weaver_forge::v2::registry::ForgeResolvedRegistry;
+use weaver_forge::v2::span::SpanRefinement;
 
 use crate::CumulativeStatistics;
 
@@ -95,6 +99,91 @@ fn index_attributes<'a>(
         .collect()
 }
 
+/// The id of the base signal a refinement refines, following refinements of
+/// refinements, which a v1 registry can hold.
+fn root_base<'a>(
+    refinement: &'a VersionedSignal,
+    refinements: &'a HashMap<String, Rc<VersionedSignal>>,
+) -> &'a str {
+    let mut base = refinement.name();
+    for _ in 0..refinements.len() {
+        match refinements.get(base) {
+            Some(parent) => base = parent.name(),
+            None => break,
+        }
+    }
+    base
+}
+
+/// Indexes a v2 signal or refinement, and the attributes it declares, under
+/// its signal id.
+fn index_signal<'a>(
+    id: &str,
+    attributes: impl Iterator<Item = &'a V2Attribute>,
+    signal: MatchedSignalV2,
+    signals: &mut HashMap<String, Rc<VersionedSignal>>,
+    signal_attributes: &mut RefinedAttributes,
+) {
+    let _ = signal_attributes.insert(id.to_owned(), index_attributes(attributes));
+    let _ = signals.insert(id.to_owned(), Rc::new(VersionedSignal::V2(signal)));
+}
+
+/// The metric, event and span refinements of a v2 registry, without the
+/// resolver's entries for its base signals.
+///
+/// An entry is a base signal's own entry when the registry declares a base
+/// signal of that kind with the entry's id.
+pub(crate) struct V2Refinements<'a> {
+    pub(crate) metrics: Vec<&'a MetricRefinement>,
+    pub(crate) events: Vec<&'a EventRefinement>,
+    pub(crate) spans: Vec<&'a SpanRefinement>,
+}
+
+impl<'a> From<&'a ForgeResolvedRegistry> for V2Refinements<'a> {
+    fn from(registry: &'a ForgeResolvedRegistry) -> Self {
+        fn without_bases<'a, R>(
+            refinements: &'a [R],
+            id: fn(&R) -> &str,
+            bases: HashSet<&str>,
+        ) -> Vec<&'a R> {
+            refinements
+                .iter()
+                .filter(|refinement| !bases.contains(id(refinement)))
+                .collect()
+        }
+        let signals = &registry.registry;
+        let refinements = &registry.refinements;
+        Self {
+            metrics: without_bases(
+                &refinements.metrics,
+                |r| &r.id,
+                signals.metrics.iter().map(|m| &*m.name).collect(),
+            ),
+            events: without_bases(
+                &refinements.events,
+                |r| &r.id,
+                signals.events.iter().map(|e| &*e.name).collect(),
+            ),
+            spans: without_bases(
+                &refinements.spans,
+                |r| &r.id,
+                signals.spans.iter().map(|s| &*s.r#type).collect(),
+            ),
+        }
+    }
+}
+
+/// A signal or refinement that a matcher's `signal` id names.
+pub struct FoundSignal<'a> {
+    /// The signal id it is indexed under.
+    pub id: &'a str,
+    /// The definition.
+    pub signal: Rc<VersionedSignal>,
+    /// For a refinement, the id of the base signal it refines, through any
+    /// refinements in between. `None` for a base signal.
+    pub base_id: Option<&'a str>,
+}
+
 /// Holds the registry, helper structs, and the advisors for the live check
 pub struct LiveChecker {
     /// The resolved registry
@@ -107,8 +196,13 @@ pub struct LiveChecker {
     /// empty for a v1 registry, which has neither.
     semconv_spans: HashMap<String, Rc<VersionedSignal>>,
     semconv_attribute_groups: HashMap<String, Rc<AttributeGroup>>,
-    /// The attributes each v2 signal declares, which hold its refinements.
+    /// v2 refinements keyed by signal id, as [`V2Refinements`] lists them.
     /// Empty for a v1 registry.
+    metric_refinements: HashMap<String, Rc<VersionedSignal>>,
+    event_refinements: HashMap<String, Rc<VersionedSignal>>,
+    span_refinements: HashMap<String, Rc<VersionedSignal>>,
+    /// The attributes each v2 signal and refinement declares, keyed by signal
+    /// id. Empty for a v1 registry.
     refined_span_attributes: RefinedAttributes,
     refined_metric_attributes: RefinedAttributes,
     refined_event_attributes: RefinedAttributes,
@@ -177,6 +271,9 @@ impl LiveChecker {
         let mut refined_span_attributes = RefinedAttributes::new();
         let mut refined_metric_attributes = RefinedAttributes::new();
         let mut refined_event_attributes = RefinedAttributes::new();
+        let mut metric_refinements = HashMap::new();
+        let mut event_refinements = HashMap::new();
+        let mut span_refinements = HashMap::new();
         let mut attribute_group_attributes = RefinedAttributes::new();
 
         match registry.as_ref() {
@@ -221,31 +318,59 @@ impl LiveChecker {
             }
             VersionedRegistry::V2(registry) => {
                 for metric in &registry.registry.metrics {
-                    let metric_name = metric.name.to_string();
-                    let _ = refined_metric_attributes.insert(
-                        metric_name.clone(),
-                        index_attributes(metric.attributes.iter().map(|a| &a.base)),
+                    index_signal(
+                        &metric.name,
+                        metric.attributes.iter().map(|a| &a.base),
+                        MatchedSignalV2::Metric(metric.clone()),
+                        &mut semconv_metrics,
+                        &mut refined_metric_attributes,
                     );
-                    let metric_rc = Rc::new(VersionedSignal::Metric(metric.clone()));
-                    let _ = semconv_metrics.insert(metric_name, metric_rc);
                 }
                 for event in &registry.registry.events {
-                    let event_name = event.name.to_string();
-                    let _ = refined_event_attributes.insert(
-                        event_name.clone(),
-                        index_attributes(event.attributes.iter().map(|a| &a.base)),
+                    index_signal(
+                        &event.name,
+                        event.attributes.iter().map(|a| &a.base),
+                        MatchedSignalV2::Event(event.clone()),
+                        &mut semconv_events,
+                        &mut refined_event_attributes,
                     );
-                    let event_rc = Rc::new(VersionedSignal::Event(event.clone()));
-                    let _ = semconv_events.insert(event_name, event_rc);
                 }
                 for span in &registry.registry.spans {
-                    let span_type = span.r#type.to_string();
-                    let _ = refined_span_attributes.insert(
-                        span_type.clone(),
-                        index_attributes(span.attributes.iter().map(|a| &a.base)),
+                    index_signal(
+                        &span.r#type,
+                        span.attributes.iter().map(|a| &a.base),
+                        MatchedSignalV2::Span(span.clone()),
+                        &mut semconv_spans,
+                        &mut refined_span_attributes,
                     );
-                    let span_rc = Rc::new(VersionedSignal::Span(span.clone()));
-                    let _ = semconv_spans.insert(span_type, span_rc);
+                }
+                let refinements = V2Refinements::from(registry.as_ref());
+                for refinement in refinements.metrics {
+                    index_signal(
+                        &refinement.id,
+                        refinement.metric.attributes.iter().map(|a| &a.base),
+                        MatchedSignalV2::Metric(refinement.metric.clone()),
+                        &mut metric_refinements,
+                        &mut refined_metric_attributes,
+                    );
+                }
+                for refinement in refinements.events {
+                    index_signal(
+                        &refinement.id,
+                        refinement.event.attributes.iter().map(|a| &a.base),
+                        MatchedSignalV2::Event(refinement.event.clone()),
+                        &mut event_refinements,
+                        &mut refined_event_attributes,
+                    );
+                }
+                for refinement in refinements.spans {
+                    index_signal(
+                        &refinement.id,
+                        refinement.span.attributes.iter().map(|a| &a.base),
+                        MatchedSignalV2::Span(refinement.span.clone()),
+                        &mut span_refinements,
+                        &mut refined_span_attributes,
+                    );
                 }
                 for attribute_group in &registry.registry.attribute_groups {
                     let attribute_group_id = attribute_group.id.to_string();
@@ -287,6 +412,9 @@ impl LiveChecker {
             semconv_events,
             semconv_spans,
             semconv_attribute_groups,
+            metric_refinements,
+            event_refinements,
+            span_refinements,
             refined_span_attributes,
             refined_metric_attributes,
             refined_event_attributes,
@@ -355,20 +483,30 @@ impl LiveChecker {
         &self.coverage_scope
     }
 
-    /// Find the signal a matcher's `signal` names for this sample type
+    /// Find the signal or refinement a matcher's `signal` id names for this
+    /// sample type
     ///
     /// Returns `None` for a sample type that has no signal.
     #[must_use]
-    pub fn find_signal(
-        &self,
-        signal: &str,
-        sample_type: SampleType,
-    ) -> Option<Rc<VersionedSignal>> {
-        match SignalKind::for_sample_type(sample_type)? {
-            SignalKind::SpanType => self.find_span(signal),
-            SignalKind::EventName => self.find_event(signal),
-            SignalKind::MetricName => self.find_metric(signal),
+    pub fn find_signal(&self, signal: &str, sample_type: SampleType) -> Option<FoundSignal<'_>> {
+        let (signals, refinements) = match SignalKind::for_sample_type(sample_type)? {
+            SignalKind::Span => (&self.semconv_spans, &self.span_refinements),
+            SignalKind::Event => (&self.semconv_events, &self.event_refinements),
+            SignalKind::Metric => (&self.semconv_metrics, &self.metric_refinements),
+        };
+        if let Some((id, found)) = signals.get_key_value(signal) {
+            return Some(FoundSignal {
+                id,
+                signal: Rc::clone(found),
+                base_id: None,
+            });
         }
+        let (id, found) = refinements.get_key_value(signal)?;
+        Some(FoundSignal {
+            id,
+            signal: Rc::clone(found),
+            base_id: Some(root_base(found, refinements)),
+        })
     }
 
     /// Adds a match to the counts of the matchers that produced it
@@ -409,35 +547,38 @@ impl LiveChecker {
         self.semconv_events.get(name).map(Rc::clone)
     }
 
-    /// Find an attribute as a v2 signal declares it, with its refinements
+    /// Find an attribute as a v2 signal or refinement declares it
     ///
-    /// Returns `None` for a v1 group, and for an attribute the signal does not
-    /// declare.
+    /// `id` is the signal id of `signal`. Returns `None` for a v1 group, and for
+    /// an attribute the signal does not declare.
     #[must_use]
     pub fn find_refined_attribute(
         &self,
         signal: &VersionedSignal,
+        id: &str,
         key: &str,
     ) -> Option<Rc<VersionedAttribute>> {
-        self.refined_index(signal)?.get(key).map(Rc::clone)
+        self.refined_index(signal, id)?.get(key).map(Rc::clone)
     }
 
-    /// Find a template attribute of a signal that this key extends
+    /// Find a template attribute of a signal or refinement that this key
+    /// extends
     #[must_use]
     pub fn find_refined_template(
         &self,
         signal: &VersionedSignal,
+        id: &str,
         key: &str,
     ) -> Option<Rc<VersionedAttribute>> {
-        find_template_in(self.refined_index(signal)?, key)
+        find_template_in(self.refined_index(signal, id)?, key)
     }
 
-    /// The attributes a signal declares, keyed by attribute key
-    fn refined_index(&self, signal: &VersionedSignal) -> Option<&AttributeIndex> {
-        let (index, id) = match signal {
-            VersionedSignal::Span(span) => (&self.refined_span_attributes, &*span.r#type),
-            VersionedSignal::Metric(metric) => (&self.refined_metric_attributes, &*metric.name),
-            VersionedSignal::Event(event) => (&self.refined_event_attributes, &*event.name),
+    /// The attributes a signal or refinement declares, keyed by attribute key
+    fn refined_index(&self, signal: &VersionedSignal, id: &str) -> Option<&AttributeIndex> {
+        let index = match signal {
+            VersionedSignal::V2(MatchedSignalV2::Span(_)) => &self.refined_span_attributes,
+            VersionedSignal::V2(MatchedSignalV2::Metric(_)) => &self.refined_metric_attributes,
+            VersionedSignal::V2(MatchedSignalV2::Event(_)) => &self.refined_event_attributes,
             VersionedSignal::Group(_) => return None,
         };
         index.get(id)
@@ -661,7 +802,6 @@ mod tests {
     };
     use weaver_resolved_schema::v1::attribute::Attribute;
     use weaver_semconv::v1::entity_association::EntityAssociation;
-    use weaver_semconv::v1::signal_requirement_level::SignalRequirementLevel as V1SignalRequirementLevel;
     use weaver_semconv::v1::stability::Stability as V1Stability;
     use weaver_semconv::v1::{
         attribute::{
@@ -679,7 +819,6 @@ mod tests {
     };
     use weaver_semconv::v2::metric::InstrumentSpec as V2InstrumentSpec;
     use weaver_semconv::v2::signal_id::SignalId;
-    use weaver_semconv::v2::signal_requirement_level::SignalRequirementLevel;
     use weaver_semconv::v2::span::SpanKindSpec as V2SpanKindSpec;
     use weaver_semconv::v2::stability::Stability;
     use weaver_semconv::v2::{span::SpanName, CommonFields};
@@ -1304,7 +1443,6 @@ mod tests {
                     metric_name: None,
                     instrument: None,
                     unit: None,
-                    requirement_level: None,
                     name: None,
                     lineage: None,
                     display_name: None,
@@ -1367,7 +1505,6 @@ mod tests {
                             name: "system.uptime".to_owned().into(),
                             instrument: V2InstrumentSpec::Gauge,
                             unit: "s".to_owned(),
-                            requirement_level: Some(SignalRequirementLevel::OptIn),
                             attributes: vec![],
                             entity_associations: vec![],
                             common: CommonFields {
@@ -1383,7 +1520,6 @@ mod tests {
                             name: "system.memory.usage".to_owned().into(),
                             instrument: V2InstrumentSpec::UpDownCounter,
                             unit: "By".to_owned(),
-                            requirement_level: Some(SignalRequirementLevel::OptIn),
                             attributes: vec![MetricAttribute {
                                 base: memory_state_attr.clone(),
                                 requirement_level: V2RequirementLevel::Recommended {
@@ -1477,7 +1613,6 @@ mod tests {
                         metric_name: None,
                         instrument: None,
                         unit: None,
-                        requirement_level: None,
                         name: None,
                         lineage: None,
                         display_name: Some("System Memory Attributes".to_owned()),
@@ -1501,7 +1636,6 @@ mod tests {
                         metric_name: Some("system.uptime".to_owned()),
                         instrument: Some(InstrumentSpec::Gauge),
                         unit: Some("s".to_owned()),
-                        requirement_level: Some(V1SignalRequirementLevel::Recommended),
                         name: None,
                         lineage: None,
                         display_name: None,
@@ -1545,7 +1679,6 @@ mod tests {
                         metric_name: Some("system.memory.usage".to_owned()),
                         instrument: Some(InstrumentSpec::UpDownCounter),
                         unit: Some("By".to_owned()),
-                        requirement_level: Some(V1SignalRequirementLevel::Recommended),
                         name: None,
                         lineage: None,
                         display_name: None,
@@ -1585,7 +1718,6 @@ mod tests {
                     attribute_groups: vec![],
                     metrics: vec![],
                     spans: vec![V2Span {
-                        requirement_level: None,
                         r#type: "custom.comprehensive.internal".to_owned().into(),
                         kind: V2SpanKindSpec::Internal,
                         name: SpanName {
@@ -1661,7 +1793,6 @@ mod tests {
                     metric_name: None,
                     instrument: None,
                     unit: None,
-                    requirement_level: None,
                     name: None,
                     lineage: None,
                     display_name: None,
@@ -2146,7 +2277,6 @@ mod tests {
                     spans: vec![],
                     events: vec![
                         V2Event {
-                            requirement_level: None,
                             name: "session.start".to_owned().into(),
                             attributes: vec![
                                 EventAttribute {
@@ -2186,7 +2316,6 @@ mod tests {
                             provenance: Default::default(),
                         },
                         V2Event {
-                            requirement_level: None,
                             name: "example.event".to_owned().into(),
                             attributes: vec![],
                             entity_associations: vec![],
@@ -2289,7 +2418,6 @@ mod tests {
                         metric_name: None,
                         instrument: None,
                         unit: None,
-                        requirement_level: None,
                         name: Some("session.start".to_owned()),
                         lineage: None,
                         display_name: Some("Session Start Event".to_owned()),
@@ -2319,7 +2447,6 @@ mod tests {
                         metric_name: None,
                         instrument: None,
                         unit: None,
-                        requirement_level: None,
                         name: Some("example.event".to_owned()),
                         lineage: None,
                         display_name: Some("Example Event".to_owned()),
@@ -2787,7 +2914,6 @@ mod tests {
                     metrics: vec![],
                     spans: vec![],
                     events: vec![V2Event {
-                        requirement_level: None,
                         name: "deployment.started".to_owned().into(),
                         attributes: vec![],
                         entity_associations: vec![V2EntityAssociation::Ref(EntityRef::local(
@@ -2803,7 +2929,6 @@ mod tests {
                         provenance: Default::default(),
                     }],
                     entities: vec![V2Entity {
-                        requirement_level: None,
                         r#type: SignalId::from("deployment".to_owned()),
                         identity: vec![deployment_name_attr],
                         description: vec![
@@ -2951,7 +3076,6 @@ mod tests {
                         metric_name: None,
                         instrument: None,
                         unit: None,
-                        requirement_level: None,
                         name: Some("deployment".to_owned()),
                         lineage: None,
                         display_name: None,
@@ -2975,7 +3099,6 @@ mod tests {
                         metric_name: None,
                         instrument: None,
                         unit: None,
-                        requirement_level: None,
                         name: Some("deployment.started".to_owned()),
                         lineage: None,
                         display_name: None,
@@ -3421,7 +3544,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: Some(type_name.to_owned()),
             lineage: None,
             display_name: None,
@@ -3448,7 +3570,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: Some(name.to_owned()),
             lineage: None,
             display_name: None,
@@ -3701,7 +3822,6 @@ mod tests {
     /// Builds a v2 entity with a single required identity attribute.
     fn v2_entity(entity_type: &str, attr_key: &str) -> V2Entity {
         V2Entity {
-            requirement_level: None,
             r#type: SignalId::from(entity_type.to_owned()),
             identity: vec![V2Attribute {
                 key: attr_key.to_owned(),
@@ -3728,7 +3848,6 @@ mod tests {
     /// Builds a v2 event with the given entity associations.
     fn v2_assoc_event(name: &str, associations: Vec<V2EntityAssociation>) -> V2Event {
         V2Event {
-            requirement_level: None,
             name: name.to_owned().into(),
             attributes: vec![],
             entity_associations: associations,
@@ -4376,7 +4495,6 @@ mod tests {
                         name: "system.uptime".to_owned().into(),
                         instrument: V2InstrumentSpec::Gauge,
                         unit: "s".to_owned(),
-                        requirement_level: None,
                         attributes: vec![],
                         entity_associations: vec![V2EntityAssociation::Ref(EntityRef::local(
                             "host".to_owned().into(),
@@ -4393,7 +4511,6 @@ mod tests {
                     spans: vec![],
                     events: vec![],
                     entities: vec![V2Entity {
-                        requirement_level: None,
                         r#type: SignalId::from("host".to_owned()),
                         identity: vec![host_name_attr],
                         description: vec![],
@@ -4456,7 +4573,6 @@ mod tests {
                         metric_name: None,
                         instrument: None,
                         unit: None,
-                        requirement_level: None,
                         name: Some("host".to_owned()),
                         lineage: None,
                         display_name: None,
@@ -4479,7 +4595,6 @@ mod tests {
                         metric_name: Some("system.uptime".to_owned()),
                         instrument: Some(InstrumentSpec::Gauge),
                         unit: Some("s".to_owned()),
-                        requirement_level: None,
                         name: None,
                         lineage: None,
                         display_name: None,

@@ -80,7 +80,7 @@ use std::fmt::Display;
 use std::fs::{create_dir_all, File};
 use std::io;
 use std::num::NonZeroU32;
-use std::path::{Path, PathBuf};
+use std::path::{absolute, Path, PathBuf};
 use std::str::FromStr;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -107,6 +107,20 @@ pub fn enable_git_credentials() {
 #[must_use]
 pub fn is_git_credentials_enabled() -> bool {
     ALLOW_GIT_CREDENTIALS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Returns `cause` for a missing local `path`, followed, when `path` is relative, by the
+/// absolute path it was expanded to.
+#[must_use]
+pub fn explain_missing_path(path: &Path, cause: impl Display) -> String {
+    // `absolute` also resolves a Windows drive-relative path such as `C:dir`.
+    match absolute(path) {
+        Ok(resolved) if path.is_relative() => {
+            let resolved = resolved.display();
+            format!("{cause}. The relative path was expanded to `{resolved}`.")
+        }
+        _ => cause.to_string(),
+    }
 }
 
 /// Default maximum size in bytes for HTTP downloads and total uncompressed archive extraction (512 MiB).
@@ -1067,21 +1081,9 @@ enum CheckoutError {
     #[error("repository has no worktree")]
     NoWorktree,
     #[error(transparent)]
-    DecodeSha(#[from] gix::hash::decode::Error),
-    #[error(transparent)]
-    FindObject(#[from] gix::object::find::existing::Error),
-    #[error(transparent)]
-    PeelToTree(#[from] gix::object::peel::to_kind::Error),
-    #[error(transparent)]
-    IndexFromTree(#[from] gix::repository::index_from_tree::Error),
-    #[error(transparent)]
-    CheckoutOptions(#[from] gix::config::checkout_options::Error),
+    Git(#[from] gix::Error),
     #[error(transparent)]
     OpenObjectStore(#[from] io::Error),
-    #[error(transparent)]
-    Checkout(#[from] gix::worktree::state::checkout::Error),
-    #[error(transparent)]
-    WriteIndex(#[from] gix::index::file::write::Error),
 }
 impl VirtualDirectoryLoader {
     /// Clones a Git repository from the specified URL into a temporary directory.
@@ -1255,10 +1257,11 @@ impl VirtualDirectoryLoader {
         limits: VdirLimits,
     ) -> Result<VirtualDirectory, Error> {
         let archive_path = Path::new(archive_filename);
-        if !archive_path.exists() {
+        // Any other error, such as a denied permission, is left for `File::open` to report.
+        if let Ok(false) = archive_path.try_exists() {
             return Err(InvalidRegistryArchive {
                 archive: archive_filename.to_owned(),
-                error: "This archive file doesn't exist".to_owned(),
+                error: explain_missing_path(archive_path, "This archive file doesn't exist"),
             });
         }
         let archive_file = File::open(archive_path).map_err(|e| InvalidRegistryArchive {
@@ -1668,7 +1671,7 @@ impl VirtualDirectoryLoader {
     /// Returns [`Error::HomeDirNotFound`] if the user's home directory cannot be determined.
     /// Returns [`Error::CacheDirNotCreated`] if the temporary directory cannot be created due to permission or filesystem errors.
     fn create_tmp_repo() -> Result<TempDir, Error> {
-        let home = dirs::home_dir().ok_or(Error::HomeDirNotFound)?;
+        let home = std::env::home_dir().ok_or(Error::HomeDirNotFound)?;
         let cache_path = home.join(".weaver/vdir_cache");
 
         create_dir_all(cache_path.as_path()).map_err(|e| Error::CacheDirNotCreated {
@@ -1738,7 +1741,8 @@ impl VirtualDirectory {
 mod tests {
     use crate::test::ServeStaticFiles;
     use crate::vdir::{VirtualDirectory, VirtualDirectoryLoader, VirtualDirectoryPath};
-    use crate::Error::{GitError, InvalidVirtualDirectory};
+    use crate::Error::{GitError, InvalidRegistryArchive, InvalidVirtualDirectory};
+    use std::env::current_dir;
     use std::path::{Path, PathBuf};
 
     #[test]
@@ -1754,6 +1758,49 @@ mod tests {
         assert_eq!(vdir.path(), Path::new("path/to/registry"));
         assert_eq!(vdir.path_buf(), PathBuf::from("path/to/registry"));
         assert_eq!(vdir.path_str().unwrap(), "path/to/registry");
+    }
+
+    /// Returns the `error` reported for the missing local archive at `path`.
+    fn missing_archive_error(path: &str) -> String {
+        let vdir_path = VirtualDirectoryPath::LocalArchive {
+            path: path.to_owned(),
+            sub_folder: None,
+        };
+        let Err(InvalidRegistryArchive { archive, error }) =
+            VirtualDirectoryLoader::new().open(&vdir_path)
+        else {
+            panic!("a missing local archive must be reported as invalid");
+        };
+        assert_eq!(archive, path);
+        error
+    }
+
+    #[test]
+    fn test_missing_relative_archive_names_resolved_path() {
+        // Joined one segment at a time, so the separators match the platform's.
+        let resolved = ["does", "not", "exist.zip"]
+            .iter()
+            .fold(current_dir().unwrap(), |dir, segment| dir.join(segment))
+            .display()
+            .to_string();
+        let error = missing_archive_error("does/not/exist.zip");
+        assert_eq!(
+            error,
+            format!(
+                "This archive file doesn't exist. The relative path was expanded to `{resolved}`."
+            )
+        );
+    }
+
+    #[test]
+    fn test_missing_absolute_archive_names_no_working_directory() {
+        // Absolute and missing on every platform.
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.zip").display().to_string();
+        assert_eq!(
+            missing_archive_error(&missing),
+            "This archive file doesn't exist"
+        );
     }
 
     #[cfg(unix)]
@@ -2582,7 +2629,7 @@ mod tests {
             .parse()
             .expect("failed to parse archive vdir path");
 
-        if let Some(home) = dirs::home_dir() {
+        if let Some(home) = std::env::home_dir() {
             _ = std::fs::remove_file(home.join(".weaver/vdir_cache/escaped.yaml"));
         }
 

@@ -2,6 +2,7 @@
 
 //! The new way we want to define entities going forward.
 
+use crate::v2::Ignored;
 use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
@@ -12,7 +13,6 @@ use crate::{
     v2::{
         attribute::{AttributeRef, AttributeUnref, Examples, RequirementLevel},
         signal_id::SignalId,
-        signal_requirement_level::SignalRequirementLevel,
         stability::Stability,
         CommonFields,
     },
@@ -31,11 +31,9 @@ pub struct IdentityAttributeRef {
     /// Refines the brief description of the attribute.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brief: Option<String>,
-    /// Refined sequence of example values for the attribute or single example
-    /// value. They are required only for string and string array
-    /// attributes. Example values must be of the same type of the
-    /// attribute. If only a single example is provided, it can directly
-    /// be reported without encapsulating it into a sequence/dictionary.
+    /// Refined sequence of example values for the attribute. They are required
+    /// only for string and string array attributes. Example values must be of
+    /// the same type as the attribute.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub examples: Option<Examples>,
     /// Deprecated: Identity attributes are always required and should not specify `requirement_level`.
@@ -64,9 +62,10 @@ pub struct Entity {
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub description: Vec<AttributeRef>,
-    /// The requirement level of the entity. Defaults to 'recommended' when omitted.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub requirement_level: Option<SignalRequirementLevel>,
+    /// Deprecated: ignored. Signal-level `requirement_level` is no longer supported.
+    #[serde(default, skip_serializing)]
+    #[schemars(with = "Option<String>", extend("deprecated" = true))]
+    pub requirement_level: Option<Ignored>,
     /// Common fields (like brief, note, annotations).
     #[serde(flatten)]
     pub common: CommonFields,

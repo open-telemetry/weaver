@@ -28,15 +28,17 @@ pub use effective::{
 pub use infer::{InferConfig, InferOtlpConfig};
 pub use live_check::{
     FailOnLevel, FindingFilter, FindingLevelOverride, LiveCheckConfig, LiveCheckCoverageConfig,
-    LiveCheckEmitConfig, LiveCheckOtlpConfig,
+    LiveCheckEmitConfig, LiveCheckOtlpConfig, DEFAULT_MAX_OTLP_MESSAGE_BYTES,
 };
 pub use overrides::{CliOverrides, CommandConfig, FieldMapping};
 pub use registry::{
     DiagnosticsConfig, PolicyConfig, PolicyFindingFilter, RegistryConfig, VdirConfig,
+    DEFAULT_MAX_DEPENDENCY_WARNINGS,
 };
 pub use resolve::ResolveConfig;
 pub use template::TemplateConfig;
 pub use weaver_common::http_auth::TokenSource;
+pub use weaver_common::{CountLimit, DurationLimit};
 // Re-export the WeaverCommand derive macro and the weaver_command attribute
 // macro so command files only need `use weaver_config::{WeaverCommand, weaver_command}`.
 pub use weaver_macros::weaver_command;

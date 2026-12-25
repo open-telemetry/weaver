@@ -143,8 +143,7 @@ export interface AttributeResponse {
   brief?: string;
   note?: string;
   type: string | { members: EnumMember[] };
-  // A single example is a bare scalar; multiple is an array.
-  examples?: unknown[] | unknown;
+  examples?: unknown[];
 }
 
 /**

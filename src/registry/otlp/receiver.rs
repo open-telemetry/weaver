@@ -15,6 +15,7 @@ use axum::Router;
 use prost::Message;
 use tonic::service::Routes;
 use tonic::{Code, Request, Response, Status};
+use weaver_common::vdir::ByteSizeLimit;
 
 use super::admin::AppState;
 use super::grpc_stubs::proto::collector::logs::v1::logs_service_server::{
@@ -48,24 +49,54 @@ use super::OtlpRequest;
 /// An export is acknowledged only after it is queued, so an exporter that waits
 /// for the acknowledgement knows its data is ahead of any later `Stop`.
 #[derive(Clone)]
-pub struct OtlpReceiver(Arc<AppState>);
+pub struct OtlpReceiver {
+    state: Arc<AppState>,
+    max_message_bytes: Option<usize>,
+}
 
 impl OtlpReceiver {
-    pub fn new(state: Arc<AppState>) -> Self {
-        Self(state)
+    pub fn new(state: Arc<AppState>, max_message_size: ByteSizeLimit) -> Self {
+        let max_message_bytes = max_message_size
+            .as_bytes()
+            .map(|bytes| usize::try_from(bytes).unwrap_or(usize::MAX));
+        Self {
+            state,
+            max_message_bytes,
+        }
     }
 
     /// The four OTLP/gRPC services as an axum router, ready to merge or serve.
     pub fn grpc_router(&self) -> Router {
-        Routes::new(LogsServiceServer::new(self.clone()))
-            .add_service(MetricsServiceServer::new(self.clone()))
-            .add_service(TraceServiceServer::new(self.clone()))
-            .add_service(ProfilesServiceServer::new(self.clone()))
-            .into_axum_router()
+        let limit = self.max_message_bytes.unwrap_or(usize::MAX);
+        Routes::new(
+            LogsServiceServer::new(self.clone())
+                .max_decoding_message_size(limit)
+                .max_encoding_message_size(limit),
+        )
+        .add_service(
+            MetricsServiceServer::new(self.clone())
+                .max_decoding_message_size(limit)
+                .max_encoding_message_size(limit),
+        )
+        .add_service(
+            TraceServiceServer::new(self.clone())
+                .max_decoding_message_size(limit)
+                .max_encoding_message_size(limit),
+        )
+        .add_service(
+            ProfilesServiceServer::new(self.clone())
+                .max_decoding_message_size(limit)
+                .max_encoding_message_size(limit),
+        )
+        .into_axum_router()
     }
 
     /// The OTLP/HTTP endpoints as an axum router. They accept binary protobuf.
     pub fn http_router(&self) -> Router {
+        let body_limit = match self.max_message_bytes {
+            Some(limit) => DefaultBodyLimit::max(limit),
+            None => DefaultBodyLimit::disable(),
+        };
         Router::new()
             .route("/v1/logs", post(export_http::<ExportLogsServiceRequest>))
             .route(
@@ -77,14 +108,14 @@ impl OtlpReceiver {
                 "/v1development/profiles",
                 post(export_http::<ExportProfilesServiceRequest>),
             )
-            .layer(DefaultBodyLimit::max(MAX_HTTP_BODY_BYTES))
+            .layer(body_limit)
             .with_state(self.clone())
     }
 
     /// Queues one export. Fails once the checker has stopped reading.
     async fn forward(&self, request: OtlpRequest) -> Result<(), Status> {
-        self.0.touch();
-        self.0
+        self.state.touch();
+        self.state
             .exports
             .send(request)
             .await
@@ -147,9 +178,6 @@ impl ProfilesService for OtlpReceiver {
         }))
     }
 }
-
-/// The largest OTLP/HTTP request body accepted.
-const MAX_HTTP_BODY_BYTES: usize = 20 * 1024 * 1024;
 
 /// The content type of a binary protobuf OTLP/HTTP body.
 const PROTOBUF: &str = "application/x-protobuf";

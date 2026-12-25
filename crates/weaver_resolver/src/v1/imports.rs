@@ -464,7 +464,6 @@ fn upgrade_imported_group_v2<C: SchemaCacheLookup>(
             upgraded.instrument = Some(v2_instrument_to_v1(m.instrument));
             upgraded.unit = Some(m.unit.clone());
             upgraded.entity_associations = to_named_associations(&m.entity_associations);
-            upgraded.requirement_level = m.requirement_level.clone().map(Into::into);
             Ok(upgraded)
         }
         GroupType::Event => {
@@ -499,7 +498,6 @@ fn upgrade_imported_group_v2<C: SchemaCacheLookup>(
             );
             upgraded.name = Some(e.name.to_string());
             upgraded.entity_associations = to_named_associations(&e.entity_associations);
-            upgraded.requirement_level = e.requirement_level.clone().map(Into::into);
             Ok(upgraded)
         }
         GroupType::Entity => {
@@ -543,7 +541,6 @@ fn upgrade_imported_group_v2<C: SchemaCacheLookup>(
                 GroupLineage::new(v2_provenance(chosen_v2, &deps, &e.provenance)),
             );
             upgraded.name = Some(e.r#type.to_string());
-            upgraded.requirement_level = e.requirement_level.clone().map(Into::into);
             Ok(upgraded)
         }
         GroupType::Span => {
@@ -582,7 +579,6 @@ fn upgrade_imported_group_v2<C: SchemaCacheLookup>(
             upgraded.span_links = v2_span_links_to_v1(chosen_v2, &s.links)?;
             upgraded.name = Some(s.r#type.to_string());
             upgraded.entity_associations = to_named_associations(&s.entity_associations);
-            upgraded.requirement_level = s.requirement_level.clone().map(Into::into);
             Ok(upgraded)
         }
         GroupType::AttributeGroup => {
@@ -855,7 +851,6 @@ fn imported_v2_group(
         metric_name: None,
         instrument: None,
         unit: None,
-        requirement_level: None,
         name: None,
         lineage: Some(lineage),
         display_name: None,
@@ -989,7 +984,6 @@ impl ImportableDependency for V2Schema {
             group.instrument = Some(v2_instrument_to_v1(m.instrument));
             group.unit = Some(m.unit.clone());
             group.entity_associations = to_named_associations(&m.entity_associations);
-            group.requirement_level = m.requirement_level.clone().map(Into::into);
             _ = origins.insert(
                 group.id.clone(),
                 v2_association_origins(self, &deps, &m.entity_associations),
@@ -1022,7 +1016,6 @@ impl ImportableDependency for V2Schema {
             );
             group.name = Some(e.name.to_string());
             group.entity_associations = to_named_associations(&e.entity_associations);
-            group.requirement_level = e.requirement_level.clone().map(Into::into);
             _ = origins.insert(
                 group.id.clone(),
                 v2_association_origins(self, &deps, &e.entity_associations),
@@ -1064,7 +1057,6 @@ impl ImportableDependency for V2Schema {
                 GroupLineage::new(v2_provenance(self, &deps, &e.provenance)),
             );
             group.name = Some(e.r#type.to_string());
-            group.requirement_level = e.requirement_level.clone().map(Into::into);
             result.push(group);
         }
 
@@ -1097,7 +1089,6 @@ impl ImportableDependency for V2Schema {
             group.span_links = v2_span_links_to_v1(self, &s.links)?;
             group.name = Some(s.r#type.to_string());
             group.entity_associations = to_named_associations(&s.entity_associations);
-            group.requirement_level = s.requirement_level.clone().map(Into::into);
             _ = origins.insert(
                 group.id.clone(),
                 v2_association_origins(self, &deps, &s.entity_associations),
@@ -1639,7 +1630,6 @@ mod tests {
             display_name: None,
             body: None,
             entity_associations: vec![],
-            requirement_level: None,
             name: None,
             visibility: None,
             is_v2: true,
@@ -1679,7 +1669,6 @@ mod tests {
             display_name: None,
             body: None,
             entity_associations: vec![],
-            requirement_level: None,
             name: None,
             visibility: None,
             is_v2: true,
@@ -1761,7 +1750,6 @@ mod tests {
             display_name: None,
             body: None,
             entity_associations: vec![],
-            requirement_level: None,
             name: Some("span.d".to_owned()),
             visibility: None,
             is_v2: true,

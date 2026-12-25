@@ -1,0 +1,43 @@
+groups:
+  - id: registry.myapp
+    type: attribute_group
+    brief: Attributes.
+    attributes:
+      - id: myapp.method
+        type: string
+        brief: The method.
+        stability: stable
+        examples: ["GET"]
+      - id: myapp.x
+        type: string
+        brief: X.
+        stability: stable
+        examples: ["x"]
+  - id: metric.a
+    type: metric
+    metric_name: a
+    instrument: counter
+    unit: "1"
+    stability: stable
+    brief: A.
+    attributes:
+      - ref: myapp.method
+        requirement_level: required
+  - id: metric.b.group
+    type: metric
+    metric_name: b
+    instrument: counter
+    unit: "1"
+    stability: stable
+    brief: B.
+    attributes:
+      - ref: myapp.x
+        requirement_level: required
+  - id: metric.b
+    type: metric
+    extends: metric.a
+    metric_name: a
+    instrument: counter
+    unit: "1"
+    stability: stable
+    brief: Refines A.

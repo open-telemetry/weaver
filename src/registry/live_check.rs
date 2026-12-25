@@ -88,7 +88,7 @@ impl From<String> for InputFormat {
 #[weaver_command(
     section = "live-check",
     config_type = "::weaver_config::LiveCheckConfig",
-    extra_config_only = "finding_filters,finding_level_overrides,matchers,coverage_include,coverage_exclude"
+    extra_config_only = "finding_filters,finding_level_overrides,matchers,coverage_include,coverage_exclude,otlp_max_message_size"
 )]
 #[derive(Debug, Args, WeaverCommand)]
 pub struct RegistryLiveCheckArgs {
@@ -430,7 +430,8 @@ pub(crate) fn command(
         &advice_policies,
         &config.advice_preprocessor,
         &data_pattern,
-    )?;
+    )?
+    .with_policy_timeout(policy_args.timeout.as_duration());
     live_checker.add_advisor(Box::new(rego_advisor));
 
     // Prepare the ingester
@@ -465,6 +466,7 @@ pub(crate) fn command(
                 otlp_http_port: config.otlp.http_port,
                 admin_port: config.otlp.admin_port,
                 inactivity_timeout,
+                max_message_size: config.otlp.max_message_size,
             };
             let (iter, handle) = otlp.ingest_otlp()?;
             listener = Some(handle);
@@ -682,6 +684,60 @@ mod tests {
     }
 
     #[test]
+    fn config_otlp_max_message_size_loads_from_weaver_toml() {
+        use clap::Parser;
+        use weaver_config::live_check::DEFAULT_MAX_OTLP_MESSAGE_BYTES;
+
+        assert!(crate::Cli::try_parse_from([
+            "weaver",
+            "registry",
+            "live-check",
+            "--otlp-max-message-size",
+            "16MiB",
+        ])
+        .is_err());
+
+        let cli = crate::Cli::try_parse_from(["weaver", "registry", "live-check"])
+            .expect("parse bare live-check");
+        let Some(crate::Commands::Registry(reg)) = cli.command else {
+            panic!("expected registry command");
+        };
+        let crate::registry::RegistrySubCommand::LiveCheck(args) = reg.command else {
+            panic!("expected live-check args");
+        };
+
+        let default_cmd = crate::registry::load_config(&args, None).expect("load default config");
+        assert_eq!(
+            default_cmd.config.otlp.max_message_size.as_bytes(),
+            Some(DEFAULT_MAX_OTLP_MESSAGE_BYTES)
+        );
+
+        let temp_cfg = tempfile::NamedTempFile::new().expect("temp config file");
+        std::fs::write(
+            temp_cfg.path(),
+            "[live-check.otlp]\nmax_message_size = \"16MiB\"\n",
+        )
+        .expect("write custom config");
+        let custom_wc = weaver_config::load(temp_cfg.path()).expect("load custom config");
+        let custom_cmd =
+            crate::registry::load_config(&args, Some(&custom_wc)).expect("load custom effective");
+        assert_eq!(
+            custom_cmd.config.otlp.max_message_size.as_bytes(),
+            Some(16 * 1024 * 1024)
+        );
+
+        std::fs::write(
+            temp_cfg.path(),
+            "[live-check.otlp]\nmax_message_size = \"unlimited\"\n",
+        )
+        .expect("write unlimited config");
+        let unlimited_wc = weaver_config::load(temp_cfg.path()).expect("load unlimited config");
+        let unlimited_cmd = crate::registry::load_config(&args, Some(&unlimited_wc))
+            .expect("load unlimited effective");
+        assert_eq!(unlimited_cmd.config.otlp.max_message_size.as_bytes(), None);
+    }
+
+    #[test]
     fn ansi_output_displays_instrumentation_scope_through_the_normal_sample_path() {
         let output = OutputProcessor::new(
             "ansi",
@@ -791,5 +847,95 @@ mod tests {
         let any = "0.0.0.0:4317".parse().expect("valid address");
         assert!(is_own_listener("http://localhost:4317", any));
         assert!(!is_own_listener("http://collector:4317", any));
+    }
+
+    #[test]
+    fn policy_timeout_reaches_live_check_rego_advisor() {
+        use clap::Parser;
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let policy = dir.path().join("slow_advice.rego");
+        std::fs::write(
+            &policy,
+            r#"
+package live_check_advice
+import rego.v1
+
+deny contains finding if {
+    heavy := [x | some i in numbers.range(1, 200); some j in numbers.range(1, 200); x := i + j]
+    count(heavy) == 0
+    finding := {"type": "advice", "advice_type": "slow", "advice_level": "violation", "message": "unreachable"}
+}
+"#,
+        )
+        .expect("write slow advice policy");
+
+        let input = dir.path().join("samples.json");
+        std::fs::write(
+            &input,
+            r#"[{"attribute": {"name": "test.attr", "value": "v"}}]"#,
+        )
+        .expect("write samples");
+
+        let model = dir.path().join("model");
+        std::fs::create_dir_all(&model).expect("create model dir");
+        std::fs::write(
+            model.join("registry.yaml"),
+            r#"
+groups:
+  - id: registry.example
+    type: attribute_group
+    brief: Example attributes.
+    attributes:
+      - id: test.attr
+        type: string
+        brief: Example attribute.
+        stability: stable
+        examples: [v]
+"#,
+        )
+        .expect("write registry");
+
+        let cli_bounded = crate::cli::Cli::try_parse_from([
+            "weaver",
+            "registry",
+            "live-check",
+            "-r",
+            model.to_str().unwrap(),
+            "--skip-policies",
+            "--advice-policies",
+            policy.to_str().unwrap(),
+            "--input-source",
+            input.to_str().unwrap(),
+            "--input-format",
+            "json",
+            "--output",
+            "none",
+            "--policy-timeout",
+            "1ns",
+        ])
+        .expect("parse bounded live-check");
+        assert_eq!(crate::run_command(&cli_bounded).exit_code, 1);
+
+        let cli_unlimited = crate::cli::Cli::try_parse_from([
+            "weaver",
+            "registry",
+            "live-check",
+            "-r",
+            model.to_str().unwrap(),
+            "--skip-policies",
+            "--advice-policies",
+            policy.to_str().unwrap(),
+            "--input-source",
+            input.to_str().unwrap(),
+            "--input-format",
+            "json",
+            "--output",
+            "none",
+            "--policy-timeout",
+            "unlimited",
+        ])
+        .expect("parse unlimited live-check");
+        assert_eq!(crate::run_command(&cli_unlimited).exit_code, 0);
     }
 }

@@ -27,6 +27,128 @@ pub mod semconv;
 pub mod v1;
 pub mod v2;
 
+/// Default maximum size in bytes accepted when reading a single YAML file into memory (64 MiB).
+pub const DEFAULT_MAX_YAML_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Error returned when reading a YAML file with a byte size limit.
+#[derive(Debug)]
+pub enum BoundedReadError {
+    /// Underlying filesystem or UTF-8 validation failure.
+    Io(std::io::Error),
+    /// Input exceeded `max_bytes`.
+    TooLarge {
+        /// Configured byte limit that was exceeded.
+        max_bytes: u64,
+    },
+}
+
+/// Formats an actionable size-limit message for oversized YAML files.
+#[must_use]
+pub fn yaml_size_limit_message(kind: &str, max_bytes: u64) -> String {
+    format!(
+        "{kind} exceeds maximum supported size of {max_bytes} bytes. \
+         Increase it with `--max-yaml-file-size <SIZE>` or `[registry].max_yaml_file_size` in `.weaver.toml` (use `unlimited` or `0` to disable)"
+    )
+}
+
+/// Builds an actionable size-limit error for oversized YAML files.
+#[must_use]
+pub fn yaml_size_limit_error(kind: &str, max_bytes: u64, path_or_url: &str) -> Error {
+    Error::DeserializationError {
+        path_or_url: path_or_url.to_owned(),
+        error: yaml_size_limit_message(kind, max_bytes),
+    }
+}
+
+/// Reads at most `max_bytes` UTF-8 bytes from `path`, or the entire file when `max_bytes` is `None`.
+pub fn read_bounded_yaml_file(
+    path: &std::path::Path,
+    max_bytes: Option<u64>,
+) -> Result<String, BoundedReadError> {
+    let file = std::fs::File::open(path).map_err(BoundedReadError::Io)?;
+    read_bounded_utf8(file, max_bytes)
+}
+
+fn read_bounded_utf8<R: std::io::Read>(
+    mut reader: R,
+    max_bytes: Option<u64>,
+) -> Result<String, BoundedReadError> {
+    use std::io::Read;
+
+    let mut bytes = Vec::new();
+    if let Some(max_bytes) = max_bytes {
+        let limit = max_bytes.saturating_add(1);
+        let _ = reader
+            .take(limit)
+            .read_to_end(&mut bytes)
+            .map_err(BoundedReadError::Io)?;
+        if bytes.len() as u64 > max_bytes {
+            return Err(BoundedReadError::TooLarge { max_bytes });
+        }
+    } else {
+        let _ = reader
+            .read_to_end(&mut bytes)
+            .map_err(BoundedReadError::Io)?;
+    }
+    String::from_utf8(bytes)
+        .map_err(|e| BoundedReadError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))
+}
+
+#[cfg(test)]
+mod bounded_read_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_exact_limit_and_rejects_one_byte_over_including_multibyte_utf8() {
+        let exact = read_bounded_utf8(&b"hello"[..], Some(5));
+        assert_eq!(exact.ok().as_deref(), Some("hello"));
+
+        let over = read_bounded_utf8(&b"hello!"[..], Some(5));
+        assert!(matches!(
+            over,
+            Err(BoundedReadError::TooLarge { max_bytes: 5 })
+        ));
+
+        // Multi-byte UTF-8 character straddling the byte limit must report TooLarge, not InvalidData.
+        let split_utf8 = read_bounded_utf8("abcd🦀".as_bytes(), Some(5));
+        assert!(matches!(
+            split_utf8,
+            Err(BoundedReadError::TooLarge { max_bytes: 5 })
+        ));
+
+        // Unlimited (`None`) disables the byte bound.
+        let unlimited = read_bounded_utf8(&b"hello world!"[..], None);
+        assert_eq!(unlimited.ok().as_deref(), Some("hello world!"));
+    }
+
+    #[test]
+    fn read_bounded_yaml_file_reports_io_and_size_limit_errors() {
+        let missing = read_bounded_yaml_file(
+            std::path::Path::new("tests/test_data/definitely_does_not_exist.yaml"),
+            Some(DEFAULT_MAX_YAML_FILE_BYTES),
+        );
+        assert!(matches!(missing, Err(BoundedReadError::Io(_))));
+
+        let tmp = tempfile::NamedTempFile::new().expect("temp file");
+        std::fs::write(tmp.path(), "schema_url: https://example.com/1.0.0\n").expect("write");
+        let over = read_bounded_yaml_file(tmp.path(), Some(4));
+        assert!(matches!(
+            over,
+            Err(BoundedReadError::TooLarge { max_bytes: 4 })
+        ));
+
+        let ok = read_bounded_yaml_file(tmp.path(), None).expect("unlimited read");
+        assert!(ok.contains("schema_url"));
+
+        let err = yaml_size_limit_error("YAML file", 4, "manifest.yaml");
+        assert!(matches!(
+            err,
+            Error::DeserializationError { ref error, .. }
+                if error.contains("--max-yaml-file-size") && error.contains("[registry].max_yaml_file_size")
+        ));
+    }
+}
+
 /// Formats an optional provenance string as a trailing `Provenance: ...` line.
 fn format_provenance(provenance: &Option<String>) -> String {
     match provenance {
@@ -40,15 +162,20 @@ fn format_provenance(provenance: &Option<String>) -> String {
 #[non_exhaustive]
 pub enum Error {
     /// An attribute reference is duplicated within the same signal, group, entity, or refinement.
-    #[error("Duplicate attribute ref `{attr}` in {context}{provenance}", provenance = format_provenance(.provenance))]
+    #[error("Duplicate attribute ref `{attribute_key}` in {signal_type} `{signal_name}`{section}{provenance}", section = .section.as_ref().map(|s| format!(" ({s})")).unwrap_or_default(), provenance = format_provenance(.provenance))]
     #[diagnostic(help(
-        "Remove the duplicate attribute reference `{attr}` or rename one of them."
+        "Remove the duplicate attribute reference `{attribute_key}` or rename one of them."
     ))]
     DuplicateAttributeRef {
+        /// The kind of definition (a signal type or `attribute_group`).
+        signal_type: &'static str,
+        /// The name of the definition.
+        signal_name: String,
         /// The duplicate attribute key.
-        attr: String,
-        /// Where the duplicate occurred (e.g. `span 'http.client'`).
-        context: String,
+        attribute_key: String,
+        /// The part of the definition holding the duplicate (e.g. `identity`, `link to 'a.span'`).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        section: Option<String>,
         /// Optional provenance of the duplicate reference.
         #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<String>,
@@ -180,6 +307,22 @@ pub enum Error {
         error: String,
     },
 
+    /// A signal sets `requirement_level`, which is no longer supported and is ignored.
+    /// Elevated to an error with `--future`.
+    #[error("The {signal_type} `{signal_name}` sets `requirement_level`, which is no longer supported and is ignored.\nProvenance: {path_or_url:?}")]
+    #[diagnostic(
+        severity(Warning),
+        help("Remove `requirement_level` from the signal. To mark a signal as opt-in, use annotations, e.g. `annotations: {{ advisory: {{ opt_in: true }} }}`.")
+    )]
+    RemovedSignalRequirementLevelWarning {
+        /// The path or URL of the semantic convention asset.
+        path_or_url: String,
+        /// The kind of signal (`metric`, `span`, `event`, or `entity`).
+        signal_type: String,
+        /// The name of the signal or refinement id (the group id on the legacy v1 path).
+        signal_name: String,
+    },
+
     /// The semantic convention asset contains an invalid attribute definition.
     #[error("Invalid attribute definition detected while resolving '{path_or_url:?}' (group_id='{group_id}', attribute_id='{attribute_id}'). {error}")]
     InvalidAttribute {
@@ -249,43 +392,66 @@ pub enum Error {
         group_id: String,
     },
 
-    /// This warning indicates that a signal group does not set a requirement level.
-    /// It is treated as a non-critical warning unless the `--future` flag is enabled.
-    /// With the `--future` flag, this warning is elevated to an error.
-    #[error("The signal group `{group_id}` does not set `requirement_level`. This will be required in the future.\nProvenance: {path_or_url:?}")]
-    #[diagnostic(severity(Warning))]
-    MissingRequirementLevelWarning {
+    /// The semantic convention spec contains an invalid v2 signal or refinement definition.
+    #[error(
+        "Invalid {signal_type} `{signal_name}` detected while resolving '{path_or_url:?}'. {error}"
+    )]
+    InvalidSignal {
         /// The path or URL of the semantic convention asset.
         path_or_url: String,
-        /// The group id of the signal.
-        group_id: String,
+        /// The kind of signal (`metric`, `span`, `event`, or `entity`).
+        signal_type: String,
+        /// The name of the signal or refinement id.
+        signal_name: String,
+        /// The reason of the error.
+        error: String,
+    },
+
+    /// A v2 signal or refinement contains an invalid attribute reference.
+    #[error("Invalid attribute definition detected while resolving '{path_or_url:?}' ({signal_type} `{signal_name}`, attribute `{attribute_key}`). {error}")]
+    #[diagnostic(severity(Warning))]
+    InvalidSignalAttributeWarning {
+        /// The path or URL of the semantic convention asset.
+        path_or_url: String,
+        /// The kind of signal (`metric`, `span`, `event`, or `entity`).
+        signal_type: String,
+        /// The name of the signal or refinement id.
+        signal_name: String,
+        /// The attribute key.
+        attribute_key: String,
+        /// The reason of the error.
+        error: String,
     },
 
     /// An attribute is listed under both `identity` and `description` of the
     /// same entity or entity refinement.
-    #[error("The attribute `{attribute_id}` is listed under both `identity` and `description` of `{group_id}`.\nProvenance: {path_or_url:?}")]
+    #[error("The attribute `{attribute_key}` is listed under both `identity` and `description` of {signal_type} `{signal_name}`.\nProvenance: {path_or_url:?}")]
     #[diagnostic(help(
         "List the attribute only once: under `identity` if it identifies the entity, under `description` otherwise."
     ))]
     AttributeInIdentityAndDescription {
         /// The path or URL of the semantic convention asset.
         path_or_url: String,
-        /// The id of the entity or entity refinement.
-        group_id: String,
+        /// The kind of signal (always `entity`).
+        signal_type: String,
+        /// The entity type or entity refinement id.
+        signal_name: String,
         /// The attribute listed in both lists.
-        attribute_id: String,
+        attribute_key: String,
     },
 
     /// An entity does not declare any `identity` attributes.
-    #[error("The entity `{group_id}` does not declare any `identity` attributes.\nProvenance: {path_or_url:?}")]
+    #[error("The {signal_type} `{signal_name}` does not declare any `identity` attributes.\nProvenance: {path_or_url:?}")]
     #[diagnostic(help(
         "List at least one attribute under `identity`; these are the attributes that uniquely identify the entity."
     ))]
     EntityMissingIdentity {
         /// The path or URL of the semantic convention asset.
         path_or_url: String,
-        /// The id of the entity.
-        group_id: String,
+        /// The kind of signal (always `entity`).
+        signal_type: String,
+        /// The entity type.
+        signal_name: String,
     },
 
     /// The semantic convention asset contains an invalid metric definition.
@@ -360,16 +526,6 @@ pub enum Error {
         error: String,
     },
 
-    /// This indicates the file format (version) used is not yet stable.
-    #[error("File format `{file_format}` is not yet stable: {provenance}")]
-    #[diagnostic(severity(Warning))]
-    UnstableFileFormat {
-        /// The file_format specified.
-        file_format: String,
-        /// The source using that version.
-        provenance: String,
-    },
-
     /// This indicates the deprecated 'version' field is being used instead of 'file_format'.
     #[error("The 'version' field is deprecated and will be removed in a future version. Please use 'file_format: definition/2' instead: {provenance}")]
     #[diagnostic(severity(Warning))]
@@ -378,7 +534,7 @@ pub enum Error {
         provenance: String,
     },
 
-    /// This indicates the file format (version) used is not yet stable.
+    /// This indicates the file format (version) is not recognized.
     #[error("Invalid file format: `{field_key}: {field_value}`. Expected 'file_format: definition/1' or 'file_format: definition/2'.")]
     #[diagnostic(severity(Error))]
     InvalidFileFormat {

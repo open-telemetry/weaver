@@ -13,12 +13,12 @@ use crate::{
     advice::{add_entity_association_findings, FindingBuilder},
     cel::{attribute_map, bind_signal_context, Matchable},
     live_checker::LiveChecker,
-    matcher::SampleMatch,
+    matcher::{SampleMatch, SignalKind},
     sample_attribute::SampleAttribute,
     sample_instrumentation_scope::SampleInstrumentationScope,
     sample_resource::SampleResource,
-    Error, FindingId, LiveCheckResult, LiveCheckRunner, LiveCheckStatistics, Sample, SampleRef,
-    SampleType, VersionedSignal,
+    Error, FindingId, LiveCheckResult, LiveCheckRunner, LiveCheckStatistics, MatchedSignalV2,
+    Sample, SampleRef, SampleType, VersionedSignal,
 };
 
 /// Represents a sample telemetry log parsed from any source
@@ -71,12 +71,19 @@ impl LiveCheckRunner for SampleLog {
         // against the matcher's `signal`.
         let sample_match = live_checker.match_for(self, natural);
         live_checker.record_match(&sample_match);
+        // A refinement match counts toward the refinement and its base, not the
+        // event name.
+        let refinement = sample_match.refinement();
+        if let Some((id, base_id)) = refinement {
+            stats.add_refinement_to_coverage(SignalKind::Event, id, base_id);
+        }
+        let counted_as_refinement = refinement.is_some();
         let semconv_event = sample_match.signal.clone();
         // Coverage counts against the signal the match resolved, which a
         // matcher can change. A v1 group is the exception: its id is not the
         // event name.
         let coverage_name = match semconv_event.as_deref() {
-            Some(VersionedSignal::Event(event)) => event.name.to_string(),
+            Some(VersionedSignal::V2(MatchedSignalV2::Event(event))) => event.name.to_string(),
             _ => self.event_name.clone(),
         };
         // Raised only when no matcher named a signal.
@@ -135,7 +142,9 @@ impl LiveCheckRunner for SampleLog {
         self.live_check_result = Some(result);
         stats.inc_entity_count("log");
         stats.maybe_add_live_check_result(self.live_check_result.as_ref());
-        stats.add_event_name_to_coverage(coverage_name);
+        if !counted_as_refinement {
+            stats.add_event_name_to_coverage(coverage_name, semconv_event.is_some());
+        }
         Ok(())
     }
 }

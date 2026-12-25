@@ -33,10 +33,11 @@ use crate::{
     otlp_logger::OtlpEmitter,
     sample_attribute::SampleAttribute,
     sample_metric::SampleInstrument,
-    Error, FindingId, LiveCheckResult, Sample, SampleRef, VersionedAttribute, VersionedEntity,
-    VersionedSignal, ATTRIBUTE_KEY_ADVICE_CONTEXT_KEY, ATTRIBUTE_TYPE_ADVICE_CONTEXT_KEY,
-    ENTITY_TYPE_ADVICE_CONTEXT_KEY, EXPECTED_VALUE_ADVICE_CONTEXT_KEY,
-    INSTRUMENT_ADVICE_CONTEXT_KEY, SPAN_KIND_ADVICE_CONTEXT_KEY, UNIT_ADVICE_CONTEXT_KEY,
+    Error, FindingId, LiveCheckResult, MatchedSignalV2, Sample, SampleRef, VersionedAttribute,
+    VersionedEntity, VersionedSignal, ATTRIBUTE_KEY_ADVICE_CONTEXT_KEY,
+    ATTRIBUTE_TYPE_ADVICE_CONTEXT_KEY, ENTITY_TYPE_ADVICE_CONTEXT_KEY,
+    EXPECTED_VALUE_ADVICE_CONTEXT_KEY, INSTRUMENT_ADVICE_CONTEXT_KEY, SPAN_KIND_ADVICE_CONTEXT_KEY,
+    UNIT_ADVICE_CONTEXT_KEY,
 };
 
 /// An advisor that checks if a sample has the correct type
@@ -474,19 +475,19 @@ pub(crate) fn add_entity_association_findings(
             resource_attributes,
             parent_signal,
         ),
-        Some(VersionedSignal::Span(span)) => check_entity_associations(
+        Some(VersionedSignal::V2(MatchedSignalV2::Span(span))) => check_entity_associations(
             &span.entity_associations,
             live_checker,
             resource_attributes,
             parent_signal,
         ),
-        Some(VersionedSignal::Metric(metric)) => check_entity_associations(
+        Some(VersionedSignal::V2(MatchedSignalV2::Metric(metric))) => check_entity_associations(
             &metric.entity_associations,
             live_checker,
             resource_attributes,
             parent_signal,
         ),
-        Some(VersionedSignal::Event(event)) => check_entity_associations(
+        Some(VersionedSignal::V2(MatchedSignalV2::Event(event))) => check_entity_associations(
             &event.entity_associations,
             live_checker,
             resource_attributes,
@@ -824,13 +825,13 @@ impl Advisor for TypeAdvisor {
                             &sample_number_data_point.attributes,
                             parent_signal,
                         ),
-                        VersionedSignal::Metric(metric) => check_attributes(
+                        VersionedSignal::V2(MatchedSignalV2::Metric(metric)) => check_attributes(
                             &metric.attributes,
                             &sample_number_data_point.attributes,
                             parent_signal,
                         ),
-                        VersionedSignal::Span(_span) => vec![],
-                        VersionedSignal::Event(_event) => vec![],
+                        VersionedSignal::V2(MatchedSignalV2::Span(_span)) => vec![],
+                        VersionedSignal::V2(MatchedSignalV2::Event(_event)) => vec![],
                     };
 
                     // Emit each finding if emitter available
@@ -854,13 +855,13 @@ impl Advisor for TypeAdvisor {
                             &sample_histogram_data_point.attributes,
                             parent_signal,
                         ),
-                        VersionedSignal::Metric(metric) => check_attributes(
+                        VersionedSignal::V2(MatchedSignalV2::Metric(metric)) => check_attributes(
                             &metric.attributes,
                             &sample_histogram_data_point.attributes,
                             parent_signal,
                         ),
-                        VersionedSignal::Span(_span) => vec![],
-                        VersionedSignal::Event(_event) => vec![],
+                        VersionedSignal::V2(MatchedSignalV2::Span(_span)) => vec![],
+                        VersionedSignal::V2(MatchedSignalV2::Event(_event)) => vec![],
                     };
 
                     // Emit each finding if emitter available
@@ -880,7 +881,7 @@ impl Advisor for TypeAdvisor {
                 let Some(semconv_span) = registry_group else {
                     return Ok(Vec::new());
                 };
-                let VersionedSignal::Span(span) = &*semconv_span else {
+                let VersionedSignal::V2(MatchedSignalV2::Span(span)) = &*semconv_span else {
                     return Ok(Vec::new());
                 };
                 let mut advice_list =
@@ -918,13 +919,13 @@ impl Advisor for TypeAdvisor {
                             &sample_log.attributes,
                             parent_signal,
                         ),
-                        VersionedSignal::Event(event) => check_attributes(
+                        VersionedSignal::V2(MatchedSignalV2::Event(event)) => check_attributes(
                             &event.attributes,
                             &sample_log.attributes,
                             parent_signal,
                         ),
-                        VersionedSignal::Span(_span) => vec![],
-                        VersionedSignal::Metric(_metric) => vec![],
+                        VersionedSignal::V2(MatchedSignalV2::Span(_span)) => vec![],
+                        VersionedSignal::V2(MatchedSignalV2::Metric(_metric)) => vec![],
                     };
 
                     // Emit each finding if emitter available
@@ -1270,5 +1271,72 @@ mod tests {
             &sample,
         );
         assert!(advice.is_empty(), "got: {advice:?}");
+    }
+
+    #[test]
+    fn test_mismatched_v2_signal_gives_no_findings() {
+        let metric: weaver_forge::v2::metric::Metric = serde_json::from_value(json!({
+            "name": "test.metric",
+            "instrument": "counter",
+            "unit": "s",
+            "brief": "",
+            "stability": "stable",
+        }))
+        .unwrap();
+        let span: weaver_forge::v2::span::Span = serde_json::from_value(json!({
+            "type": "test.span",
+            "kind": "client",
+            "name": {},
+            "brief": "",
+            "stability": "stable",
+        }))
+        .unwrap();
+        let event: weaver_forge::v2::event::Event = serde_json::from_value(json!({
+            "name": "test.event",
+            "brief": "",
+            "stability": "stable",
+        }))
+        .unwrap();
+        let metric = Rc::new(VersionedSignal::V2(MatchedSignalV2::Metric(metric)));
+        let span = Rc::new(VersionedSignal::V2(MatchedSignalV2::Span(span)));
+        let event = Rc::new(VersionedSignal::V2(MatchedSignalV2::Event(event)));
+
+        let number_point: crate::SampleNumberDataPoint = serde_json::from_value(json!({
+            "attributes": [],
+            "value": 1,
+            "flags": 0,
+            "exemplars": [],
+        }))
+        .unwrap();
+        let histogram_point: crate::SampleHistogramDataPoint = serde_json::from_value(json!({
+            "attributes": [],
+            "count": 0,
+            "bucket_counts": [],
+            "explicit_bounds": [],
+            "flags": 0,
+            "exemplars": [],
+        }))
+        .unwrap();
+        let log: crate::sample_log::SampleLog = serde_json::from_value(json!({
+            "event_name": "test.event",
+            "attributes": [],
+        }))
+        .unwrap();
+        let parent = Sample::Log(log.clone());
+
+        let cases = [
+            (SampleRef::NumberDataPoint(&number_point), &span),
+            (SampleRef::NumberDataPoint(&number_point), &event),
+            (SampleRef::HistogramDataPoint(&histogram_point), &span),
+            (SampleRef::HistogramDataPoint(&histogram_point), &event),
+            (SampleRef::Log(&log), &span),
+            (SampleRef::Log(&log), &metric),
+        ];
+        for (sample, signal) in cases {
+            let findings = TypeAdvisor
+                .advise(sample, &parent, None, Some(Rc::clone(signal)), None)
+                .unwrap();
+            assert!(findings.is_empty(), "got: {findings:?}");
+        }
     }
 }

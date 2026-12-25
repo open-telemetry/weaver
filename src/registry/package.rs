@@ -103,7 +103,13 @@ pub(crate) fn command(
     let registry_path = &cmd_config.registry.registry;
 
     let mut nfes = vec![];
-    let repo = RegistryRepo::try_new_with_loader(None, registry_path, &mut nfes, vdir_loader)?;
+    let repo = RegistryRepo::try_new_with_loader_and_limit(
+        None,
+        registry_path,
+        &mut nfes,
+        vdir_loader,
+        cmd_config.registry.max_yaml_file_size.as_bytes(),
+    )?;
     diag_msgs.extend_from_vec(nfes.into_iter().map(DiagnosticMessage::new).collect());
 
     // we require a definition manifest file to be present for packaging

@@ -103,7 +103,8 @@ attribute_catalog:
   stability: stable
 - key: http.request.body.size
   type: int
-  examples: 3495
+  examples:
+  - 3495
   brief: |
     The size of the request payload body in bytes. This is the number of bytes transferred excluding headers and is often, but not always, present as the [Content-Length](https://www.rfc-editor.org/rfc/rfc9110.html#field.content-length) header. For requests using transport encoding, this should be the compressed size.
   stability: development
@@ -194,7 +195,8 @@ attribute_catalog:
   stability: stable
 - key: http.request.resend_count
   type: int
-  examples: 3
+  examples:
+  - 3
   brief: |
     The ordinal number of request resending attempt (for any reason, including redirects).
   note: |
@@ -202,7 +204,8 @@ attribute_catalog:
   stability: stable
 - key: http.response.body.size
   type: int
-  examples: 3495
+  examples:
+  - 3495
   brief: |
     The size of the response payload body in bytes. This is the number of bytes transferred excluding headers and is often, but not always, present as the [Content-Length](https://www.rfc-editor.org/rfc/rfc9110.html#field.content-length) header. For requests using transport encoding, this should be the compressed size.
   stability: development
@@ -304,25 +307,29 @@ attribute_catalog:
   stability: stable
 - key: messaging.gcp_pubsub.message.ordering_key
   type: string
-  examples: ordering_key
+  examples:
+  - ordering_key
   brief: |
     The ordering key for a given message. If the attribute is not present, the message does not have an ordering key.
   stability: stable
 - key: messaging.kafka.consumer.group
   type: string
-  examples: my-group
+  examples:
+  - my-group
   brief: |
     Name of the Kafka Consumer Group that is handling the message. Only applies to consumers, not producers.
   stability: stable
 - key: messaging.kafka.destination.partition
   type: int
-  examples: 2
+  examples:
+  - 2
   brief: |
     Partition the message is sent to.
   stability: stable
 - key: messaging.kafka.message.key
   type: string
-  examples: myKey
+  examples:
+  - myKey
   brief: |
     Message keys in Kafka are used for grouping alike messages to ensure they're processed on the same partition. They differ from `messaging.message.id` in that they're not unique. If the key is `null`, the attribute MUST NOT be set.
   note: |
@@ -330,7 +337,8 @@ attribute_catalog:
   stability: stable
 - key: messaging.kafka.message.offset
   type: int
-  examples: 42
+  examples:
+  - 42
   brief: |
     The offset of a record in the corresponding Kafka partition.
   stability: stable
@@ -340,7 +348,8 @@ attribute_catalog:
   stability: stable
 - key: messaging.message.body.size
   type: int
-  examples: 1439
+  examples:
+  - 1439
   brief: |
     The size of the message body in bytes.
   note: |
@@ -349,13 +358,15 @@ attribute_catalog:
   stability: stable
 - key: messaging.message.conversation_id
   type: string
-  examples: MyConversationId
+  examples:
+  - MyConversationId
   brief: |
     The conversation ID identifying the conversation to which the message belongs, represented as a string. Sometimes called "Correlation ID".
   stability: stable
 - key: messaging.message.envelope.size
   type: int
-  examples: 2738
+  examples:
+  - 2738
   brief: |
     The size of the message body and metadata in bytes.
   note: |
@@ -364,7 +375,8 @@ attribute_catalog:
   stability: stable
 - key: messaging.message.id
   type: string
-  examples: 452a7c7c7c7048c2f887f61572b18fc2
+  examples:
+  - 452a7c7c7c7048c2f887f61572b18fc2
   brief: >-
     A value used by the messaging system as an identifier for the message,
     represented as a string.
@@ -398,13 +410,15 @@ attribute_catalog:
   stability: stable
 - key: messaging.rabbitmq.destination.routing_key
   type: string
-  examples: myKey
+  examples:
+  - myKey
   brief: |
     RabbitMQ message routing key.
   stability: stable
 - key: messaging.rocketmq.client_group
   type: string
-  examples: myConsumerGroup
+  examples:
+  - myConsumerGroup
   brief: |
     Name of the RocketMQ producer/consumer group that is handling the message. The client type is identified by the SpanKind.
   stability: stable
@@ -424,19 +438,22 @@ attribute_catalog:
   stability: stable
 - key: messaging.rocketmq.message.delay_time_level
   type: int
-  examples: 3
+  examples:
+  - 3
   brief: |
     The delay time level for delay message, which determines the message delay time.
   stability: stable
 - key: messaging.rocketmq.message.delivery_timestamp
   type: int
-  examples: 1665987217045
+  examples:
+  - 1665987217045
   brief: |
     The timestamp in milliseconds that the delay message is expected to be delivered to consumer.
   stability: stable
 - key: messaging.rocketmq.message.group
   type: string
-  examples: myMessageGroup
+  examples:
+  - myMessageGroup
   brief: |
     It is essential for FIFO message. Messages that belong to the same message group are always processed one by one within the same consumer group.
   stability: stable
@@ -450,7 +467,8 @@ attribute_catalog:
   stability: stable
 - key: messaging.rocketmq.message.tag
   type: string
-  examples: tagA
+  examples:
+  - tagA
   brief: |
     The secondary classifier of message besides topic.
   stability: stable
@@ -478,7 +496,8 @@ attribute_catalog:
   stability: stable
 - key: messaging.rocketmq.namespace
   type: string
-  examples: myNamespace
+  examples:
+  - myNamespace
   brief: |
     Namespace of RocketMQ resources, resources in different namespaces are individual.
   stability: stable
@@ -530,24 +549,28 @@ attribute_catalog:
   stability: stable
 - key: network.carrier.icc
   type: string
-  examples: DE
+  examples:
+  - DE
   brief: >-
     The ISO 3166-1 alpha-2 2-character country code associated with the mobile
     carrier network.
   stability: stable
 - key: network.carrier.mcc
   type: string
-  examples: "310"
+  examples:
+  - "310"
   brief: The mobile carrier country code.
   stability: stable
 - key: network.carrier.mnc
   type: string
-  examples: "001"
+  examples:
+  - "001"
   brief: The mobile carrier network code.
   stability: stable
 - key: network.carrier.name
   type: string
-  examples: sprint
+  examples:
+  - sprint
   brief: The name of the mobile carrier.
   stability: stable
 - key: network.connection.subtype
@@ -637,7 +660,8 @@ attribute_catalog:
       value: lte_ca
       brief: LTE CA
       stability: stable
-  examples: LTE
+  examples:
+  - LTE
   brief: >-
     This describes more details regarding the connection.type. It may be the type
     of cell technology connection, but it could be used for describing details about a
@@ -661,7 +685,8 @@ attribute_catalog:
     - id: unknown
       value: unknown
       stability: stable
-  examples: wifi
+  examples:
+  - wifi
   brief: The internet connection type.
   stability: stable
 - key: network.io.direction
@@ -730,7 +755,11 @@ attribute_catalog:
   stability: stable
 - key: network.protocol.version
   type: string
-  examples: "3.1.1"
+  examples:
+  - "1.0"
+  - "1.1"
+  - "2"
+  - "3"
   brief: Version of the protocol specified in `network.protocol.name`.
   note: |
     `network.protocol.version` refers to the version of the protocol used and might be different from the protocol client's version. If the HTTP client has a version of `0.27.2`, but sends HTTP version `1.1`, this attribute should be set to `1.1`.
@@ -738,10 +767,7 @@ attribute_catalog:
 - key: network.protocol.version
   type: string
   examples:
-  - "1.0"
-  - "1.1"
-  - "2"
-  - "3"
+  - "3.1.1"
   brief: Version of the protocol specified in `network.protocol.name`.
   note: |
     `network.protocol.version` refers to the version of the protocol used and might be different from the protocol client's version. If the HTTP client has a version of `0.27.2`, but sends HTTP version `1.1`, this attribute should be set to `1.1`.
@@ -990,7 +1016,7 @@ registry:
   - 51
   - 52
   - 53
-  - 56
+  - 57
   - 58
   - 59
   - 63
@@ -1022,7 +1048,7 @@ registry:
       requirement_level: required
     - base: 54
       requirement_level: recommended
-    - base: 56
+    - base: 57
       requirement_level: recommended
     - base: 62
       requirement_level:
@@ -1050,7 +1076,7 @@ registry:
       requirement_level: required
     - base: 54
       requirement_level: recommended
-    - base: 56
+    - base: 57
       requirement_level: recommended
     - base: 62
       requirement_level:
@@ -1078,7 +1104,7 @@ registry:
       requirement_level: required
     - base: 54
       requirement_level: recommended
-    - base: 56
+    - base: 57
       requirement_level: recommended
     - base: 62
       requirement_level:
@@ -1106,7 +1132,7 @@ registry:
       requirement_level: required
     - base: 54
       requirement_level: recommended
-    - base: 56
+    - base: 57
       requirement_level: recommended
     - base: 62
       requirement_level:
@@ -1134,7 +1160,7 @@ registry:
       requirement_level: required
     - base: 54
       requirement_level: recommended
-    - base: 56
+    - base: 57
       requirement_level: recommended
     - base: 62
       requirement_level:
@@ -1162,7 +1188,7 @@ registry:
       requirement_level: required
     - base: 54
       requirement_level: recommended
-    - base: 56
+    - base: 57
       requirement_level: recommended
     - base: 62
       requirement_level:
@@ -1196,7 +1222,7 @@ refinements:
       requirement_level: required
     - base: 54
       requirement_level: recommended
-    - base: 56
+    - base: 57
       requirement_level: recommended
     - base: 62
       requirement_level:
@@ -1225,7 +1251,7 @@ refinements:
       requirement_level: required
     - base: 54
       requirement_level: recommended
-    - base: 56
+    - base: 57
       requirement_level: recommended
     - base: 62
       requirement_level:
@@ -1254,7 +1280,7 @@ refinements:
       requirement_level: required
     - base: 54
       requirement_level: recommended
-    - base: 56
+    - base: 57
       requirement_level: recommended
     - base: 62
       requirement_level:
@@ -1283,7 +1309,7 @@ refinements:
       requirement_level: required
     - base: 54
       requirement_level: recommended
-    - base: 56
+    - base: 57
       requirement_level: recommended
     - base: 62
       requirement_level:
@@ -1312,7 +1338,7 @@ refinements:
       requirement_level: required
     - base: 54
       requirement_level: recommended
-    - base: 56
+    - base: 57
       requirement_level: recommended
     - base: 62
       requirement_level:
@@ -1341,7 +1367,7 @@ refinements:
       requirement_level: required
     - base: 54
       requirement_level: recommended
-    - base: 56
+    - base: 57
       requirement_level: recommended
     - base: 62
       requirement_level:

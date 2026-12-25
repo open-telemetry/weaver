@@ -18,7 +18,8 @@ attribute_catalog:
     source: 0
 - key: error.type
   type: string
-  examples: Ex
+  examples:
+  - Ex
   brief: The error type.
   stability: stable
   provenance:
@@ -36,7 +37,7 @@ refinements:
   - id: refined.bid.count
     name: auction.bid.count
     instrument: counter
-    unit: '{bid}'
+    unit: "{bid}"
     attributes:
     - base: 0
       requirement_level: required

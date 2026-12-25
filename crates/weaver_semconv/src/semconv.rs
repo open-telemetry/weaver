@@ -9,6 +9,7 @@ use crate::schema_url::SchemaUrl;
 use crate::v1::group::GroupSpec;
 use crate::v1::semconv::Imports as V1Imports;
 pub use crate::v1::semconv::{SemConvSpecV1, SemConvSpecV1WithProvenance};
+use crate::v2::is_v2_file_format;
 use crate::v2::{
     attribute::AttributeDef,
     attribute_group::AttributeGroup,
@@ -18,12 +19,14 @@ use crate::v2::{
     span::{Span, SpanRefinement},
     Imports as V2Imports, SemConvSpecV2,
 };
-use crate::Error;
+use crate::{
+    read_bounded_yaml_file, yaml_size_limit_error, BoundedReadError, Error,
+    DEFAULT_MAX_YAML_FILE_BYTES,
+};
 use schemars::JsonSchema;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::fs;
 use std::path::{Component, Path};
 use std::sync::OnceLock;
 use weaver_common::result::WResult;
@@ -108,7 +111,7 @@ fn provenance_path_to_name(path: &str) -> String {
 enum FileFormat {
     /// Explicit `file_format: definition/1` (or legacy `version: 1`).
     V1,
-    /// Explicit `file_format: definition/2` (or legacy `version: 2`).
+    /// Explicit `file_format: definition/2` or `definition/2.<minor>` (or legacy `version: 2`).
     V2,
     /// No `file_format` or `version` field — treated as V1.
     Unversioned,
@@ -116,7 +119,7 @@ enum FileFormat {
 
 impl FileFormat {
     /// Detects the file format of a semantic convention spec from its YAML representation
-    /// and produces warnings for deprecated or unstable formats.
+    /// and produces warnings for deprecated formats.
     /// Returns an error if the file format is invalid.
     fn detect(
         yaml_value: &Value,
@@ -140,16 +143,14 @@ impl FileFormat {
             .and_then(|v| v.as_str())
             .map(|s| s.to_owned());
 
-        let is_v2 =
-            file_format == Some("definition/2".to_owned()) || version == Some("2".to_owned());
+        let is_v2 = file_format
+            .as_deref()
+            .is_some_and(|f| is_v2_file_format(f, "definition"))
+            || version == Some("2".to_owned());
         let is_v1 =
             file_format == Some("definition/1".to_owned()) || version == Some("1".to_owned());
 
         if is_v2 {
-            warnings.push(Error::UnstableFileFormat {
-                file_format: "definition/2".to_owned(),
-                provenance: provenance.to_owned(),
-            });
             Ok(FileFormat::V2)
         } else if is_v1 {
             Ok(FileFormat::V1)
@@ -344,15 +345,24 @@ impl SemConvSpecWithProvenance {
         }
     }
 
-    /// Creates a semantic convention spec with provenance from a file.
+    /// Creates a semantic convention spec with provenance from a file using the default YAML size limit.
     pub fn from_file<P: AsRef<Path>>(
         schema_url: SchemaUrl,
         path: P,
     ) -> WResult<SemConvSpecWithProvenance, Error> {
-        Self::from_file_with_mapped_path(schema_url, path, |path| path)
+        Self::from_file_with_limit(schema_url, path, Some(DEFAULT_MAX_YAML_FILE_BYTES))
     }
 
-    /// Creates a semantic convention spec with provenance from a file with a mapped path.
+    /// Creates a semantic convention spec with provenance from a file with an optional YAML byte size limit (`None` disables the limit).
+    pub fn from_file_with_limit<P: AsRef<Path>>(
+        schema_url: SchemaUrl,
+        path: P,
+        max_bytes: Option<u64>,
+    ) -> WResult<SemConvSpecWithProvenance, Error> {
+        Self::from_file_with_mapped_path_and_limit(schema_url, path, |path| path, max_bytes)
+    }
+
+    /// Creates a semantic convention spec with provenance from a file with a mapped path using the default YAML size limit.
     pub fn from_file_with_mapped_path<P, F>(
         schema_url: SchemaUrl,
         path: P,
@@ -362,15 +372,41 @@ impl SemConvSpecWithProvenance {
         P: AsRef<Path>,
         F: Fn(String) -> String,
     {
+        Self::from_file_with_mapped_path_and_limit(
+            schema_url,
+            path,
+            path_fixer,
+            Some(DEFAULT_MAX_YAML_FILE_BYTES),
+        )
+    }
+
+    /// Creates a semantic convention spec with provenance from a file with a mapped path and an optional YAML byte size limit (`None` disables the limit).
+    pub fn from_file_with_mapped_path_and_limit<P, F>(
+        schema_url: SchemaUrl,
+        path: P,
+        path_fixer: F,
+        max_bytes: Option<u64>,
+    ) -> WResult<SemConvSpecWithProvenance, Error>
+    where
+        P: AsRef<Path>,
+        F: Fn(String) -> String,
+    {
         let path_str = path.as_ref().display().to_string();
         let provenance = Provenance::new(schema_url, &path_fixer(path_str));
-        let raw_yaml = match fs::read_to_string(path.as_ref()) {
+        let raw_yaml = match read_bounded_yaml_file(path.as_ref(), max_bytes) {
             Ok(content) => content,
-            Err(e) => {
+            Err(BoundedReadError::Io(e)) => {
                 return WResult::FatalErr(Error::RegistryNotFound {
                     path_or_url: provenance.path,
                     error: e.to_string(),
                 })
+            }
+            Err(BoundedReadError::TooLarge { max_bytes }) => {
+                return WResult::FatalErr(yaml_size_limit_error(
+                    "YAML file",
+                    max_bytes,
+                    &provenance.path,
+                ));
             }
         };
         let mut warnings = Vec::new();
@@ -409,6 +445,113 @@ mod tests {
     fn semconv_from_file(spec: &str) -> WResult<SemConvSpecWithProvenance, Error> {
         let temp_file = make_temp_file(spec);
         SemConvSpecWithProvenance::from_file(SchemaUrl::new_unknown(), temp_file.path())
+    }
+
+    #[test]
+    fn test_v1_group_requirement_level_is_ignored() {
+        let spec = r#"
+        groups:
+          - id: entity.test
+            type: entity
+            name: test
+            stability: development
+            requirement_level: opt_in
+            brief: Test entity
+            attributes:
+              - ref: test.id
+                role: identifying
+        "#;
+        let (_, warnings) = semconv_from_file(spec)
+            .into_result_with_non_fatal()
+            .unwrap();
+        assert!(warnings.iter().any(|w| matches!(
+            w,
+            Error::RemovedSignalRequirementLevelWarning { signal_type, signal_name, .. }
+                if signal_type == "entity" && signal_name == "entity.test"
+        )));
+    }
+
+    #[test]
+    fn test_v2_signal_requirement_level_is_ignored() {
+        let spec = r#"
+        file_format: definition/2
+        metrics:
+          - name: test.metric
+            instrument: counter
+            unit: 1
+            brief: Test metric
+            stability: development
+            requirement_level: opt_in
+        spans:
+          - type: test.span
+            kind: client
+            name:
+              note: Test
+            brief: Test span
+            stability: development
+            requirement_level: opt_in
+        events:
+          - name: test.event
+            brief: Test event
+            stability: development
+            requirement_level: opt_in
+        entities:
+          - type: test.entity
+            identity:
+              - ref: test.id
+            brief: Test entity
+            stability: development
+            requirement_level: opt_in
+        "#;
+        let (spec, warnings) = semconv_from_file(spec)
+            .into_result_with_non_fatal()
+            .unwrap();
+        let SemConvSpecWithProvenance {
+            spec: Versioned::V2(spec),
+            ..
+        } = spec
+        else {
+            panic!("Expected a v2 spec");
+        };
+        assert_eq!(spec.metrics().len(), 1);
+        assert_eq!(spec.metrics()[0].unit, "1");
+        assert_eq!(spec.spans().len(), 1);
+        assert_eq!(spec.events().len(), 1);
+        assert_eq!(spec.entities().len(), 1);
+        let mut ignored: Vec<_> = warnings
+            .iter()
+            .filter_map(|w| match w {
+                Error::RemovedSignalRequirementLevelWarning {
+                    signal_type,
+                    signal_name,
+                    ..
+                } => Some(format!("{signal_type}:{signal_name}")),
+                _ => None,
+            })
+            .collect();
+        ignored.sort_unstable();
+        assert_eq!(
+            ignored,
+            [
+                "entity:test.entity",
+                "event:test.event",
+                "metric:test.metric",
+                "span:test.span"
+            ]
+        );
+
+        let invalid = r#"
+        file_format: definition/2
+        metrics:
+          - name: test.metric
+            instrument: counter
+            unit: "1"
+            brief: Test metric
+            stability: development
+            requirement_level: opt_in
+            unknown_field: true
+        "#;
+        assert!(from_yaml_str(invalid, "test.yaml", &mut vec![]).is_err());
     }
 
     #[test]
@@ -562,6 +705,7 @@ mod tests {
             unit: "1"
             brief: Test metric
             stability: development
+            requirement_level: required
         "#;
         let temp_file = make_temp_file(valid_with_warnings);
         let (spec, nfes) = SemConvSpecWithProvenance::from_file_with_mapped_path(
@@ -575,11 +719,7 @@ mod tests {
         assert_eq!(spec.provenance.path, "data/sub/metrics.yaml");
         assert!(nfes.iter().any(|e| matches!(
             e,
-            Error::UnstableFileFormat { provenance, .. } if provenance == "data/sub/metrics.yaml"
-        )));
-        assert!(nfes.iter().any(|e| matches!(
-            e,
-            Error::MissingRequirementLevelWarning { path_or_url, .. }
+            Error::RemovedSignalRequirementLevelWarning { path_or_url, .. }
                 if path_or_url == "data/sub/metrics.yaml"
         )));
 
@@ -591,7 +731,6 @@ mod tests {
             unit: "1"
             brief: Test metric
             stability: development
-            requirement_level: recommended
             attributes:
               - ref: dup.attr
               - ref: dup.attr
@@ -637,13 +776,12 @@ mod tests {
           stability: "stable"
           brief: "description1"
           type: "string"
-          examples: "example1"
+          examples: ["example1"]
         spans:
         - type: "group2"
           stability: "stable"
           brief: "description2"
           kind: "server"
-          requirement_level: recommended
           name:
            note: "{myspan}"
           attributes:
@@ -672,6 +810,25 @@ mod tests {
     }
 
     #[test]
+    fn test_newer_definition_minor_is_v2() {
+        for file_format in ["definition/2.0", "definition/2.1"] {
+            let spec = format!(
+                "file_format: '{file_format}'\nattributes:\n- key: attr1\n  stability: stable\n  brief: b\n  type: string\n"
+            );
+            let (semconv_spec, _) = semconv_from_file(&spec)
+                .into_result_with_non_fatal()
+                .unwrap();
+            assert!(
+                matches!(semconv_spec.spec, Versioned::V2(_)),
+                "{file_format}"
+            );
+        }
+        assert!(semconv_from_file("file_format: 'definition/3.0'\n")
+            .into_result_with_non_fatal()
+            .is_err());
+    }
+
+    #[test]
     fn test_error_message_bad_format() {
         let spec = r#"
         file_format: 'definition/24'
@@ -680,7 +837,7 @@ mod tests {
           stability: "stable"
           brief: "description1"
           type: "string"
-          examples: "example1"
+          examples: ["example1"]
         "#;
 
         let result = semconv_from_file(spec);
@@ -751,6 +908,113 @@ mod tests {
         assert!(
             error_message.contains("Object contains unexpected properties: groups. These properties are not defined in the schema."),
             "Actual error message: {error_message}"
+        );
+    }
+
+    #[test]
+    fn test_oversized_yaml_file_is_rejected_and_unlimited_disables_bound() {
+        let temp_file = tempfile::NamedTempFile::new().expect("temp file");
+        temp_file
+            .as_file()
+            .set_len(DEFAULT_MAX_YAML_FILE_BYTES + 1)
+            .expect("set_len");
+
+        let result =
+            SemConvSpecWithProvenance::from_file(SchemaUrl::new_unknown(), temp_file.path());
+        match result {
+            WResult::FatalErr(Error::DeserializationError { error, .. }) => {
+                assert!(
+                    error.contains("exceeds maximum supported size"),
+                    "Actual error: {error}"
+                );
+                assert!(
+                    error.contains("--max-yaml-file-size"),
+                    "Actual error: {error}"
+                );
+                assert!(
+                    error.contains("[registry].max_yaml_file_size"),
+                    "Actual error: {error}"
+                );
+                assert!(error.contains("unlimited"), "Actual error: {error}");
+            }
+            _ => panic!("Expected FatalErr(DeserializationError)"),
+        }
+
+        // Custom limit rejects a valid spec exceeding it, while `None` (unlimited) allows it.
+        let valid_spec = "\
+file_format: 'definition/1'
+groups:
+  - id: test.group
+    type: attribute_group
+    stability: stable
+    brief: test group
+    attributes:
+      - id: test.attr
+        type: string
+        stability: stable
+        brief: test attr
+        examples: [\"a\"]
+";
+        let valid_file = make_temp_file(valid_spec);
+        let custom_err = SemConvSpecWithProvenance::from_file_with_limit(
+            SchemaUrl::new_unknown(),
+            valid_file.path(),
+            Some(32),
+        );
+        assert!(matches!(
+            custom_err,
+            WResult::FatalErr(Error::DeserializationError { .. })
+        ));
+
+        let unlimited_ok = SemConvSpecWithProvenance::from_file_with_limit(
+            SchemaUrl::new_unknown(),
+            valid_file.path(),
+            None,
+        )
+        .into_result_failing_non_fatal()
+        .expect("unlimited limit should parse valid spec");
+        assert_eq!(unlimited_ok.spec.into_v1("test").groups.len(), 1);
+    }
+
+    #[test]
+    fn test_yaml_alias_bomb_is_rejected() {
+        let bomb = "\
+file_format: 'definition/1'
+a: &a [\"lol\", \"lol\", \"lol\", \"lol\", \"lol\", \"lol\", \"lol\", \"lol\", \"lol\"]
+b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a]
+c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b]
+d: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c]
+e: &e [*d, *d, *d, *d, *d, *d, *d, *d, *d]
+f: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e]
+g: &g [*f, *f, *f, *f, *f, *f, *f, *f, *f]
+h: &h [*g, *g, *g, *g, *g, *g, *g, *g, *g]
+i: [*h, *h, *h, *h, *h, *h, *h, *h, *h]
+";
+        let mut warnings = Vec::new();
+        let result = from_yaml_str(bomb, "bomb.yaml", &mut warnings);
+        assert!(
+            matches!(result, Err(Error::DeserializationError { .. })),
+            "Expected DeserializationError for YAML alias bomb, got {result:?}"
+        );
+    }
+
+    #[test]
+    fn test_deeply_nested_yaml_is_rejected() {
+        let depth = 80;
+        let mut nested = String::new();
+        for _ in 0..depth {
+            nested.push_str("{a: ");
+        }
+        nested.push('1');
+        for _ in 0..depth {
+            nested.push('}');
+        }
+
+        let mut warnings = Vec::new();
+        let result = from_yaml_str(&nested, "deep.yaml", &mut warnings);
+        assert!(
+            matches!(result, Err(Error::DeserializationError { .. })),
+            "Expected DeserializationError for deeply nested YAML, got {result:?}"
         );
     }
 }

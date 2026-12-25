@@ -7,7 +7,6 @@ attributes:
     examples: ["cart"]
 entities:
   - type: service
-    requirement_level: recommended
     stability: stable
     brief: A service, defined in middle.
     identity:
@@ -15,7 +14,6 @@ entities:
 metrics:
   - name: middle.request.count
     brief: Count of requests, defined in middle.
-    requirement_level: recommended
     instrument: counter
     unit: "{request}"
     stability: stable

@@ -143,13 +143,7 @@ function AttributeDetail() {
               <div className="card-body">
                 <h2 className="card-title">Examples</h2>
                 {(() => {
-                  // A single example is a bare scalar; normalize to an array.
-                  const examples =
-                    data.examples == null
-                      ? []
-                      : Array.isArray(data.examples)
-                        ? data.examples
-                        : [data.examples]
+                  const examples = data.examples ?? []
                   return examples.length > 0 ? (
                     <ul className="list-disc list-inside">
                       {examples.map((example, index) => (

@@ -61,7 +61,13 @@ pub(crate) fn command(
     let baseline = if let Some(br) = args.baseline_registry.as_ref() {
         // ignore non-fatal loading warnings for baseline.
         let mut ignored = DiagnosticMessages::empty();
-        let registry_repo = RegistryRepo::try_new_with_loader(None, br, &mut vec![], vdir_loader)?;
+        let registry_repo = RegistryRepo::try_new_with_loader_and_limit(
+            None,
+            br,
+            &mut vec![],
+            vdir_loader,
+            cmd_config.registry.max_yaml_file_size.as_bytes(),
+        )?;
         Some(weaver.load_and_resolve_repo(registry_repo, &mut ignored)?)
     } else {
         None
@@ -294,11 +300,7 @@ mod tests {
                 .into_inner()
                 .iter()
                 .any(|msg| format!("{msg:?}").contains("invalid_metric_attr")));
-            assert_eq!(
-                diag_msgs.len(),
-                1 /* Unstable file version */
-                + 1 /* post-resolution metric error */
-            );
+            assert_eq!(diag_msgs.len(), 1 /* post-resolution metric error */);
         }
     }
 
@@ -339,8 +341,7 @@ mod tests {
             );
             assert_eq!(
                 diag_msgs.len(),
-                2 /* Unstable file version, one per registry */
-                + 1 /* the unstable entity association */
+                1 /* the unstable entity association */
             );
         }
     }
@@ -376,11 +377,7 @@ mod tests {
                 .iter()
                 .any(|msg| format!("{msg:?}")
                     .contains("cannot change required/recommended attributes")));
-            assert_eq!(
-                diag_msgs.len(),
-                1 /* Unstable file version */
-                + 1 /* baseline error checking */
-            );
+            assert_eq!(diag_msgs.len(), 1 /* baseline error checking */);
         }
     }
 
@@ -412,11 +409,7 @@ mod tests {
                 .into_inner()
                 .iter()
                 .any(|msg| format!("{msg:?}").contains("is unsupported with V2")));
-            assert_eq!(
-                diag_msgs.len(),
-                1 /* Unstable file version */
-                + 1 /* before_resolution warning */
-            );
+            assert_eq!(diag_msgs.len(), 1 /* before_resolution warning */);
         }
     }
 
