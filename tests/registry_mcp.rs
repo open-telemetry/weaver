@@ -20,7 +20,7 @@ fn run_mcp(extra_args: &[&str]) -> Output {
         r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
         "\n",
     );
-    let mut cmd = Command::cargo_bin("weaver").unwrap();
+    let mut cmd = Command::cargo_bin("weaver").expect("weaver binary not found");
     let output = cmd
         .arg("registry")
         .arg("mcp")
