@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- `weaver registry mcp` reports loading and V1 to V2 conversion diagnostics on stderr before the server starts, and when the `load_registry` tool loads a registry. Fixes [#1917](https://github.com/open-telemetry/weaver/issues/1917) - ([#1985](https://github.com/open-telemetry/weaver/pull/1985) by @kccrcodes)
 - v2: accept any `2.x` minor version of `definition`, `definition_manifest` and `manifest` file formats (e.g. `definition/2.1`) - ([#2036](https://github.com/open-telemetry/weaver/pull/2036) by @lmolkova)
 
 - Live-check matcher `signal` takes a signal id, so it can name a v2 metric, event or span refinement: samples are then checked against the refinement's attributes and requirement levels instead of the base signal's. Fixes [#1921](https://github.com/open-telemetry/weaver/issues/1921) - ([#2025](https://github.com/open-telemetry/weaver/pull/2025) by @jerbly)
