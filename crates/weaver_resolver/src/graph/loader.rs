@@ -1454,6 +1454,7 @@ mod tests {
             &path,
             &VirtualDirectoryLoader::new(),
             vec![],
+            None,
             Some(weaver_semconv::DEFAULT_MAX_YAML_FILE_BYTES),
         );
         assert!(
