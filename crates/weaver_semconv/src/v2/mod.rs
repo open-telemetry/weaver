@@ -37,6 +37,22 @@ pub mod signal_id;
 pub mod span;
 pub mod stability;
 
+/// Returns true if `file_format` is `<kind>/2` or `<kind>/2.<minor>`.
+///
+/// Minor versions only add optional content, so any minor of major version 2 is accepted.
+pub(crate) fn is_v2_file_format(file_format: &str, kind: &str) -> bool {
+    let Some(version) = file_format
+        .strip_prefix(kind)
+        .and_then(|rest| rest.strip_prefix("/2"))
+    else {
+        return false;
+    };
+    version.is_empty()
+        || version
+            .strip_prefix('.')
+            .is_some_and(|minor| !minor.is_empty() && minor.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// A field that is no longer supported: any value is accepted and dropped.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct Ignored;
@@ -599,6 +615,30 @@ fn check_duplicate_inline_refs<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_is_v2_file_format() {
+        for valid in [
+            "definition/2",
+            "definition/2.0",
+            "definition/2.1",
+            "definition/2.15",
+        ] {
+            assert!(is_v2_file_format(valid, "definition"), "{valid}");
+        }
+        for invalid in [
+            "definition/1",
+            "definition/3.0",
+            "definition/20",
+            "definition/2.",
+            "definition/2.x",
+            "definition/2.1.0",
+            "definition_manifest/2.0",
+            "manifest/2.0",
+        ] {
+            assert!(!is_v2_file_format(invalid, "definition"), "{invalid}");
+        }
+    }
 
     #[test]
     fn test_common_fields_note_schema_is_optional_string() {

@@ -1,0 +1,44 @@
+file_format: definition/2
+attributes:
+  - key: myapp.host
+    type: string
+    brief: The host.
+    stability: stable
+    examples: ["example.com"]
+  - key: myapp.method
+    type: string
+    brief: The method.
+    stability: stable
+    examples: ["GET"]
+metrics:
+  - name: myapp.request.duration
+    instrument: histogram
+    unit: s
+    brief: Request duration.
+    stability: stable
+    attributes:
+      - ref: myapp.method
+        requirement_level: required
+      - ref: myapp.host
+        requirement_level: required
+events:
+  - name: myapp.request.failed
+    brief: A request failed.
+    stability: stable
+    attributes:
+      - ref: myapp.method
+        requirement_level: required
+      - ref: myapp.host
+        requirement_level: required
+spans:
+  - type: myapp.request
+    kind: client
+    name:
+      note: "`{myapp.method}`."
+    brief: A request.
+    stability: stable
+    attributes:
+      - ref: myapp.method
+        requirement_level: required
+      - ref: myapp.host
+        requirement_level: required

@@ -13,7 +13,8 @@ permissions:
   contents: read
 env:
   TEST_WEAVER_TAG: otel/weaver:test
-  REGISTRY_IMAGE: otel/weaver
+  DOCKERHUB_IMAGE: otel/weaver
+  GHCR_IMAGE: ghcr.io/open-telemetry/weaver
 jobs:
   build:
     name: Build ${{ matrix.platform }}
@@ -54,7 +55,9 @@ jobs:
       id: meta
       uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
       with:
-        images: ${{ env.REGISTRY_IMAGE }}
+        images: |
+          ${{ env.DOCKERHUB_IMAGE }}
+          ${{ env.GHCR_IMAGE }}
     - name: Build test image
       uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
       with:
@@ -104,26 +107,57 @@ jobs:
         name: playwright-report-${{ matrix.runner }}
         path: ui/playwright-report/
         retention-days: 7
+
+  push:
+    name: Push ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    if: github.repository == 'open-telemetry/weaver' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
+    needs: build
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+            cache-scope: linux-amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            cache-scope: linux-arm64
+    steps:
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+    - name: Extract metadata (tags, labels) for Docker
+      id: meta
+      uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+      with:
+        images: |
+          ${{ env.DOCKERHUB_IMAGE }}
+          ${{ env.GHCR_IMAGE }}
     - name: Log in to Docker Hub
       uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
-      if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
       with:
         username: ${{ secrets.DOCKER_USERNAME }}
         password: ${{ secrets.DOCKER_PASSWORD }}
+    - name: Log in to GitHub Container Registry
+      uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+      with:
+        registry: ghcr.io
+        username: ${{ github.repository_owner }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     - name: Build and push by digest
       id: build
       uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
-      if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
       with:
         platforms: ${{ matrix.platform }}
         provenance: mode=max
         sbom: true
         labels: ${{ steps.meta.outputs.labels }}
-        outputs: type=image,name=${{ env.REGISTRY_IMAGE }},push-by-digest=true,name-canonical=true,push=true
+        outputs: type=image,"name=${{ env.DOCKERHUB_IMAGE }},${{ env.GHCR_IMAGE }}",push-by-digest=true,name-canonical=true,push=true
         cache-from: type=gha,scope=weaver-docker-${{ matrix.cache-scope }}
-        cache-to: type=gha,mode=max,scope=weaver-docker-${{ matrix.cache-scope }}
     - name: Export digest
-      if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
       env:
         BUILD_DIGEST: ${{ steps.build.outputs.digest }}
       run: |
@@ -131,7 +165,6 @@ jobs:
         digest="$BUILD_DIGEST"
         touch "/tmp/digests/${digest#sha256:}"
     - name: Upload digest
-      if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
         name: digests-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}
@@ -142,8 +175,11 @@ jobs:
   merge:
     name: Merge manifests
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
-    needs: build
+    if: github.repository == 'open-telemetry/weaver' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
+    needs: push
+    permissions:
+      contents: read
+      packages: write
     steps:
     - name: Download digests
       uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -157,19 +193,32 @@ jobs:
       id: meta
       uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
       with:
-        images: ${{ env.REGISTRY_IMAGE }}
+        images: |
+          ${{ env.DOCKERHUB_IMAGE }}
+          ${{ env.GHCR_IMAGE }}
     - name: Log in to Docker Hub
       uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
       with:
         username: ${{ secrets.DOCKER_USERNAME }}
         password: ${{ secrets.DOCKER_PASSWORD }}
+    - name: Log in to GitHub Container Registry
+      uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+      with:
+        registry: ghcr.io
+        username: ${{ github.repository_owner }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     - name: Create manifest list and push
       working-directory: /tmp/digests
       run: |
-        docker buildx imagetools create $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-          $(printf '${{ env.REGISTRY_IMAGE }}@sha256:%s ' *)
-    - name: Inspect image
+        docker buildx imagetools create \
+          $(jq -cr --arg prefix "${DOCKERHUB_IMAGE}:" '.tags | map(select(startswith($prefix)) | "-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+          $(printf "${DOCKERHUB_IMAGE}@sha256:%s " *)
+        docker buildx imagetools create \
+          $(jq -cr --arg prefix "${GHCR_IMAGE}:" '.tags | map(select(startswith($prefix)) | "-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+          $(printf "${GHCR_IMAGE}@sha256:%s " *)
+    - name: Inspect images
       run: |
-        docker buildx imagetools inspect ${{ env.REGISTRY_IMAGE }}:${STEPS_META_OUTPUTS_VERSION}
+        docker buildx imagetools inspect "${DOCKERHUB_IMAGE}:${STEPS_META_OUTPUTS_VERSION}"
+        docker buildx imagetools inspect "${GHCR_IMAGE}:${STEPS_META_OUTPUTS_VERSION}"
       env:
         STEPS_META_OUTPUTS_VERSION: ${{ steps.meta.outputs.version }}

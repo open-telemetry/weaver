@@ -160,7 +160,6 @@ utoipa = { workspace = true, features = ["axum_extras"] }
 serde.workspace = true
 serde-saphyr.workspace = true
 serde_json.workspace = true
-convert_case.workspace = true
 walkdir.workspace = true
 include_dir.workspace = true
 thiserror.workspace = true
@@ -168,7 +167,6 @@ miette = { workspace = true, features = ["fancy"] }
 schemars.workspace = true
 itertools.workspace = true
 log.workspace = true
-opentelemetry.workspace = true
 tokio.workspace = true
 rustls = { workspace = true, optional = true }
 rustls-openssl = { workspace = true, optional = true }
