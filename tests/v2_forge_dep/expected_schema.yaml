@@ -152,7 +152,17 @@ dependencies:
       spans: []
       events: []
       entities: []
+    manifest:
+      schema_url: https://dep.example.com/schemas/1.0.0
+      description: A dependency registry.
+      stability: development
 dependency_graph:
   https://dep.example.com/schemas/1.0.0: []
   https://root.example.com/schemas/1.0.0:
   - schema_url: https://dep.example.com/schemas/1.0.0
+manifest:
+  schema_url: https://root.example.com/schemas/1.0.0
+  description: A root registry depending on dep.
+  stability: development
+  dependencies:
+  - https://dep.example.com/schemas/1.0.0

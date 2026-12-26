@@ -338,8 +338,12 @@ refinements:
 #### Materialized schema properties
 
 - **schema_url**: The Schema URL where this registry is or will be published
+- **manifest**: The registry's manifest (`schema_url`, `stability`, optional `description`,
+  `dependencies` schema URLs, and optional `resolved_registry_uri` for published registries),
+  if available.
 - **dependencies**: Every registry this one depends on, directly or indirectly, keyed by schema
-  url. Each holds a `registry` and a `refinements` of the same structure as this schema.
+  url. Each holds a `registry`, `refinements`, and optional `manifest` of the same structure as
+  this schema.
 - **dependency_graph**: The direct dependencies of each registry, keyed by schema url and including
   this one. Each edge is an object with `schema_url` (the resolved/chosen version) and an optional
   `upgraded_from` (the originally declared version when dependency version conflict resolution upgraded it).

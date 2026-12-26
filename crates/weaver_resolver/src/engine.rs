@@ -12,7 +12,7 @@ use weaver_common::vdir::{VdirLimits, VirtualDirectoryLoader, VirtualDirectoryPa
 use weaver_resolved_schema::error::Error as ResolvedSchemaError;
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema;
 use weaver_resolved_schema::v2::ResolvedTelemetrySchema as V2Schema;
-use weaver_semconv::registry_repo::RegistryRepo;
+use weaver_semconv::registry_repo::{RegistryRepo, VersionedManifest};
 use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::v2::manifest::{Dependency, RegistryManifest};
 
@@ -621,12 +621,12 @@ impl WeaverResolver {
                 specs,
                 dependencies,
             } => {
-                if let Ok(manifest) = repo.to_v2_manifest() {
-                    self.record_manifest(manifest.schema_url().clone(), manifest);
-                }
                 if self.config.target == ResolutionTarget::V2
                     && source_format == Some(SourceFormat::V2)
                 {
+                    if let Some(VersionedManifest::V2(manifest)) = repo.manifest() {
+                        self.record_manifest(manifest.schema_url().clone(), manifest.clone());
+                    }
                     let res = v2::resolve(self, repo, specs, dependencies).map(|resolved| {
                         let arc = Arc::new(WeaverResolvedSchema::V2(resolved));
                         if let Ok(url) = SchemaUrl::try_from(arc.schema_url_str()) {
