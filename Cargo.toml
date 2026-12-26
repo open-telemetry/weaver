@@ -36,6 +36,7 @@ publish = false
 rust-version = "1.95.0"
 
 [workspace.dependencies]
+flate2 = "1.1.4"
 serde = { version = "1.0.228", features = ["derive", "rc"] }
 serde-saphyr = "2.0.0"
 serde_json = { version = "1.0.145" }
@@ -146,12 +147,13 @@ tonic = { version = "0.14.1", default-features = false, features = [
     "codegen",
     "channel",
     "router",
+    "gzip",
 ] }
 tonic-prost = "0.14.1"
 env_logger = "0.11.8"
 chrono = "0.4.41"
 base64 = "0.23.0"
-flate2 = "1.1.4"
+flate2.workspace = true
 axum.workspace = true
 tower-http = { version = "0.6", features = ["cors", "trace"] }
 mime_guess = "2.0"
@@ -161,7 +163,6 @@ utoipa = { workspace = true, features = ["axum_extras"] }
 serde.workspace = true
 serde-saphyr.workspace = true
 serde_json.workspace = true
-convert_case.workspace = true
 walkdir.workspace = true
 include_dir.workspace = true
 thiserror.workspace = true
@@ -169,7 +170,6 @@ miette = { workspace = true, features = ["fancy"] }
 schemars.workspace = true
 itertools.workspace = true
 log.workspace = true
-opentelemetry.workspace = true
 tokio.workspace = true
 rustls = { workspace = true, optional = true }
 rustls-openssl = { workspace = true, optional = true }

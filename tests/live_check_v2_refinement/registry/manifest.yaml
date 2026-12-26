@@ -1,0 +1,7 @@
+file_format: definition_manifest/2.0
+name: registry
+description: Has two refinements each of the metric, event and span of dep.
+schema_url: https://registry.example.com/schemas/1.0.0
+dependencies:
+  - schema_url: https://dep.example.com/schemas/1.0.0
+    registry_path: tests/live_check_v2_refinement/dep

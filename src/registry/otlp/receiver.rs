@@ -13,8 +13,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::Router;
-use flate2::read::GzDecoder;
+use flate2::read::MultiGzDecoder;
 use prost::Message;
+use tonic::codec::CompressionEncoding;
 use tonic::service::Routes;
 use tonic::{Code, Request, Response, Status};
 use weaver_common::vdir::ByteSizeLimit;
@@ -72,21 +73,25 @@ impl OtlpReceiver {
         let limit = self.max_message_bytes.unwrap_or(usize::MAX);
         Routes::new(
             LogsServiceServer::new(self.clone())
+                .accept_compressed(CompressionEncoding::Gzip)
                 .max_decoding_message_size(limit)
                 .max_encoding_message_size(limit),
         )
         .add_service(
             MetricsServiceServer::new(self.clone())
+                .accept_compressed(CompressionEncoding::Gzip)
                 .max_decoding_message_size(limit)
                 .max_encoding_message_size(limit),
         )
         .add_service(
             TraceServiceServer::new(self.clone())
+                .accept_compressed(CompressionEncoding::Gzip)
                 .max_decoding_message_size(limit)
                 .max_encoding_message_size(limit),
         )
         .add_service(
             ProfilesServiceServer::new(self.clone())
+                .accept_compressed(CompressionEncoding::Gzip)
                 .max_decoding_message_size(limit)
                 .max_encoding_message_size(limit),
         )
@@ -262,10 +267,10 @@ fn decode_http_body(
 
     let mut decompressed = Vec::new();
     let read = match max_bytes {
-        Some(max) => GzDecoder::new(body.as_ref())
+        Some(max) => MultiGzDecoder::new(body.as_ref())
             .take((max as u64).saturating_add(1))
             .read_to_end(&mut decompressed),
-        None => GzDecoder::new(body.as_ref()).read_to_end(&mut decompressed),
+        None => MultiGzDecoder::new(body.as_ref()).read_to_end(&mut decompressed),
     };
     if read.is_err() {
         return Err(http_error(
@@ -277,7 +282,7 @@ fn decode_http_body(
     if max_bytes.is_some_and(|max| decompressed.len() > max) {
         return Err(http_error(
             StatusCode::PAYLOAD_TOO_LARGE,
-            Code::InvalidArgument,
+            Code::OutOfRange,
             "decompressed gzip body exceeds size limit",
         ));
     }
