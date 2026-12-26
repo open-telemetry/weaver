@@ -5,8 +5,8 @@
 use weaver_resolved_schema::v1::attribute::UnresolvedAttribute;
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema as V1Schema;
 use weaver_semconv::schema_url::SchemaUrl;
-use weaver_semconv::v1::attribute::AttributeSpec;
-use weaver_semconv::v1::group::GroupType;
+use weaver_semconv::v1::attribute::{AttributeRole, AttributeSpec};
+use weaver_semconv::v1::group::{AttributeGroupVisibilitySpec, GroupType};
 
 use crate::graph::entity_lookup::{EntityLocation, EntityLookup};
 use crate::graph::exclusion::is_excluded;
@@ -29,6 +29,28 @@ impl EntityLookup for V1Schema {
                     .unwrap_or(my_schema_url),
                 excluded: g.annotations.as_ref().is_some_and(is_excluded),
             })
+    }
+
+    fn has_converted_entity(&self, name: &str) -> bool {
+        self.registry.groups.iter().any(|g| {
+            g.r#type == GroupType::AttributeGroup
+                && !g.is_v2
+                && g.visibility == Some(AttributeGroupVisibilitySpec::Public)
+                && g.lineage
+                    .as_ref()
+                    .and_then(|l| l.extends_group.as_ref())
+                    .is_none()
+                && !g.annotations.as_ref().is_some_and(is_excluded)
+                && (g.id.starts_with("entity.") || g.name.is_some())
+                && (g.id == name
+                    || g.id.strip_prefix("entity.") == Some(name)
+                    || g.name.as_deref() == Some(name))
+                && !g
+                    .attributes
+                    .iter()
+                    .filter_map(|ar| self.catalog.attribute(ar))
+                    .any(|a| a.role == Some(AttributeRole::Identifying))
+        })
     }
 }
 

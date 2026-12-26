@@ -1,0 +1,9 @@
+file_format: definition/2
+metrics:
+  - name: legacy.count
+    instrument: counter
+    unit: "1"
+    brief: Count.
+    stability: development
+    entity_associations:
+      - legacy
