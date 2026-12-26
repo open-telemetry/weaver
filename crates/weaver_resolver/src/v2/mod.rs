@@ -42,6 +42,7 @@ fn is_forwarded_dependency_nfe(err: &Error) -> bool {
             | Error::FailToResolveDefinition(_)
             | Error::DependencyVersionUpgradedWarning { .. }
             | Error::DeprecatedIncludeUnreferencedWarning {}
+            | Error::EntityConvertedToAttributeGroup { .. }
     )
 }
 

@@ -1,0 +1,7 @@
+file_format: definition_manifest/2.0
+name: v2_consumer_clean
+description: V2 registry depending on a V1 registry with a converted entity without associating with it.
+schema_url: https://v2-consumer-clean.example.com/schemas/1.0.0
+dependencies:
+  - schema_url: https://dep.example.com/schemas/1.0.0
+    registry_path: data/v2-entity-without-identity/dep

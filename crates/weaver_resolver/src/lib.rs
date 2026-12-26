@@ -3581,4 +3581,34 @@ groups:
         assert!(resolved.as_v2().unwrap().registry.entities.is_empty());
         assert!(is_converted_warning(&nfes), "unexpected warnings: {nfes:?}");
     }
+
+    /// A V2 consumer depending on a V1 registry with an identity-less entity
+    /// receives the forwarded `EntityConvertedToAttributeGroup` warning when it
+    /// does not associate with it, and fails with an unresolved association
+    /// error when it does.
+    #[test]
+    fn test_v2_consumer_forwards_converted_entity_warning() {
+        let (_, nfes) = resolve_without_identity_fixture("v2_consumer_clean", ResolutionTarget::V2)
+            .into_result_with_non_fatal()
+            .expect("clean v2 consumer must resolve");
+        assert!(
+            nfes.iter().any(|e| matches!(
+                e,
+                Error::EntityConvertedToAttributeGroup { group_id, .. } if group_id == "entity.legacy"
+            )),
+            "unexpected warnings: {nfes:?}"
+        );
+
+        let error = resolve_without_identity_fixture("v2_consumer", ResolutionTarget::V2)
+            .into_result_with_non_fatal()
+            .expect_err("v2_consumer with association to a converted entity must fail");
+        assert!(
+            matches!(
+                &error,
+                Error::UnresolvedSignalEntityAssociation { entity_type, .. }
+                    if entity_type == "legacy"
+            ),
+            "unexpected error: {error:?}"
+        );
+    }
 }
