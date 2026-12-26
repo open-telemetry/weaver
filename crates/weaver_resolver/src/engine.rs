@@ -12,9 +12,9 @@ use weaver_common::vdir::{VdirLimits, VirtualDirectoryLoader, VirtualDirectoryPa
 use weaver_resolved_schema::error::Error as ResolvedSchemaError;
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema;
 use weaver_resolved_schema::v2::ResolvedTelemetrySchema as V2Schema;
-use weaver_semconv::registry_repo::RegistryRepo;
+use weaver_semconv::registry_repo::{RegistryRepo, VersionedManifest};
 use weaver_semconv::schema_url::SchemaUrl;
-use weaver_semconv::v2::manifest::Dependency;
+use weaver_semconv::v2::manifest::{Dependency, RegistryManifest};
 
 use crate::error::Error;
 use crate::graph;
@@ -257,6 +257,7 @@ pub struct WeaverResolver {
     cache: LruCache<SchemaUrl, Arc<WeaverResolvedSchema>>,
     active_graph_schemas: HashMap<SchemaUrl, Arc<WeaverResolvedSchema>>,
     direct_dependencies: HashMap<SchemaUrl, Vec<SchemaUrl>>,
+    manifests: HashMap<SchemaUrl, RegistryManifest>,
     config: WeaverResolverConfig,
     warned_v1_dependencies: BTreeSet<SchemaUrl>,
     root_is_pure_v2: bool,
@@ -270,6 +271,7 @@ impl WeaverResolver {
             cache: LruCache::new(config.cache_capacity),
             active_graph_schemas: HashMap::new(),
             direct_dependencies: HashMap::new(),
+            manifests: HashMap::new(),
             config,
             warned_v1_dependencies: BTreeSet::new(),
             root_is_pure_v2: false,
@@ -311,6 +313,11 @@ impl WeaverResolver {
             return;
         }
         let _ = self.direct_dependencies.insert(schema_url.clone(), direct);
+    }
+
+    /// Records the manifest of `schema_url` if not already recorded.
+    fn record_manifest(&mut self, schema_url: SchemaUrl, manifest: RegistryManifest) {
+        let _ = self.manifests.entry(schema_url).or_insert(manifest);
     }
 
     /// Returns a shared reference to the resolved schema LRU cache.
@@ -617,6 +624,9 @@ impl WeaverResolver {
                 if self.config.target == ResolutionTarget::V2
                     && source_format == Some(SourceFormat::V2)
                 {
+                    if let Some(VersionedManifest::V2(manifest)) = repo.manifest() {
+                        self.record_manifest(manifest.schema_url().clone(), manifest.clone());
+                    }
                     let res = v2::resolve(self, repo, specs, dependencies).map(|resolved| {
                         let arc = Arc::new(WeaverResolvedSchema::V2(resolved));
                         if let Ok(url) = SchemaUrl::try_from(arc.schema_url_str()) {
@@ -677,7 +687,11 @@ impl WeaverResolver {
             LoadedSemconvRegistry::ResolvedV2 {
                 schema,
                 direct_dependencies,
+                manifest,
             } => {
+                if let Some(manifest) = manifest {
+                    self.record_manifest(manifest.schema_url().clone(), manifest);
+                }
                 let arc = Arc::new(WeaverResolvedSchema::V2(schema));
                 if let Ok(url) = SchemaUrl::try_from(arc.schema_url_str()) {
                     self.record_direct_dependencies(&url, direct_dependencies);
@@ -728,6 +742,7 @@ impl WeaverResolver {
         let cache = ResolvedSchemaCache {
             schemas,
             direct_dependencies: self.direct_dependencies.clone(),
+            manifests: self.manifests.clone(),
         };
 
         WResult::with_non_fatal_errors(cache, nfes)
@@ -886,6 +901,12 @@ pub trait SchemaResolver {
         let _ = schema_url;
         None
     }
+
+    /// Returns the manifest of `schema_url`, if known.
+    fn manifest(&self, schema_url: &SchemaUrl) -> Option<&RegistryManifest> {
+        let _ = schema_url;
+        None
+    }
 }
 
 impl SchemaResolver for WeaverResolver {
@@ -900,6 +921,10 @@ impl SchemaResolver for WeaverResolver {
         self.direct_dependencies
             .get(schema_url)
             .map(|urls| urls.as_slice())
+    }
+
+    fn manifest(&self, schema_url: &SchemaUrl) -> Option<&RegistryManifest> {
+        self.manifests.get(schema_url)
     }
 }
 
@@ -924,6 +949,7 @@ impl SchemaResolver for NullSchemaResolver {
 pub struct ResolvedSchemaCache {
     schemas: HashMap<SchemaUrl, Arc<WeaverResolvedSchema>>,
     direct_dependencies: HashMap<SchemaUrl, Vec<SchemaUrl>>,
+    manifests: HashMap<SchemaUrl, RegistryManifest>,
 }
 
 impl ResolvedSchemaCache {
@@ -936,6 +962,7 @@ impl ResolvedSchemaCache {
         Self {
             schemas,
             direct_dependencies,
+            manifests: HashMap::new(),
         }
     }
 
@@ -951,6 +978,12 @@ impl ResolvedSchemaCache {
         self.direct_dependencies
             .get(schema_url)
             .map(|urls| urls.as_slice())
+    }
+
+    /// Returns the manifest of a schema, if known.
+    #[must_use]
+    pub fn manifest(&self, schema_url: &SchemaUrl) -> Option<&RegistryManifest> {
+        self.manifests.get(schema_url)
     }
 }
 
@@ -971,6 +1004,10 @@ impl SchemaResolver for ResolvedSchemaCache {
         self.direct_dependencies
             .get(schema_url)
             .map(|urls| urls.as_slice())
+    }
+
+    fn manifest(&self, schema_url: &SchemaUrl) -> Option<&RegistryManifest> {
+        self.manifests.get(schema_url)
     }
 }
 

@@ -1308,6 +1308,7 @@ mod tests {
                 },
                 dependencies: Default::default(),
                 dependency_graph: Default::default(),
+                manifest: None,
             }))
         } else {
             VersionedRegistry::V1(Box::new(ResolvedRegistry {
@@ -1549,6 +1550,7 @@ mod tests {
                 },
                 dependencies: Default::default(),
                 dependency_graph: Default::default(),
+                manifest: None,
             }))
         } else {
             VersionedRegistry::V1(Box::new(ResolvedRegistry {
@@ -1752,6 +1754,7 @@ mod tests {
                 },
                 dependencies: Default::default(),
                 dependency_graph: Default::default(),
+                manifest: None,
             }))
         } else {
             VersionedRegistry::V1(Box::new(ResolvedRegistry {
@@ -2348,6 +2351,7 @@ mod tests {
                 },
                 dependencies: Default::default(),
                 dependency_graph: Default::default(),
+                manifest: None,
             }))
         } else {
             VersionedRegistry::V1(Box::new(ResolvedRegistry {
@@ -2969,6 +2973,7 @@ mod tests {
                 },
                 dependencies: Default::default(),
                 dependency_graph: Default::default(),
+                manifest: None,
             }))
         } else {
             VersionedRegistry::V1(Box::new(ResolvedRegistry {
@@ -3885,6 +3890,7 @@ mod tests {
                 .map(|(url, dep)| (url.try_into().expect("valid schema url"), dep))
                 .collect(),
             dependency_graph: Default::default(),
+            manifest: None,
         }
     }
 
@@ -3908,6 +3914,7 @@ mod tests {
                 events: vec![],
                 entities: entity_refinements,
             },
+            manifest: None,
         }
     }
 
@@ -4532,6 +4539,7 @@ mod tests {
                 },
                 dependencies: Default::default(),
                 dependency_graph: Default::default(),
+                manifest: None,
             }))
         } else {
             VersionedRegistry::V1(Box::new(ResolvedRegistry {

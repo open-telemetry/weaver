@@ -793,6 +793,7 @@ mod tests {
             },
             dependencies: Default::default(),
             dependency_graph: Default::default(),
+            manifest: None,
         }
     }
 
@@ -1149,6 +1150,7 @@ mod tests {
             },
             dependencies: Default::default(),
             dependency_graph: Default::default(),
+            manifest: None,
         }
     }
 

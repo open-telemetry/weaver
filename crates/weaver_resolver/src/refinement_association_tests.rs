@@ -332,6 +332,7 @@ event_refinements:
                 LoadedSemconvRegistry::ResolvedV2 {
                     schema: dep_v2,
                     direct_dependencies: vec![],
+                    manifest: None,
                 }
             } else {
                 LoadedSemconvRegistry::Resolved {
@@ -468,6 +469,7 @@ span_refinements:
     let dependency = LoadedSemconvRegistry::ResolvedV2 {
         schema: resolved_dep_v1.try_into().unwrap(),
         direct_dependencies: vec![],
+        manifest: None,
     };
 
     // Native v2 matches refinement ids as written, so `ref` must name step1's id exactly.
