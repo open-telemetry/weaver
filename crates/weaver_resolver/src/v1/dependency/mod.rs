@@ -150,6 +150,10 @@ impl EntityLookup for ResolvedDependency {
     fn lookup_entity(&self, name: &str) -> Option<EntityLocation> {
         self.lookup_entity(name)
     }
+
+    fn has_converted_entity(&self, name: &str) -> bool {
+        self.0.has_converted_entity(name)
+    }
 }
 
 /// Looks up group summaries for `extends` refinement resolution across V1 and V2 schemas.

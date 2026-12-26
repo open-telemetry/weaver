@@ -3509,7 +3509,7 @@ groups:
             // A local association fails when converting to V2, a dependency one during resolution.
             let message = format!("{error:?}");
             assert!(
-                (message.contains("UnresolvedEntityAssociation")
+                (message.contains("ConvertedEntityAssociation")
                     || message.contains("is associated with entity legacy"))
                     && message.contains("legacy"),
                 "{name}: {message}"
@@ -3584,8 +3584,8 @@ groups:
 
     /// A V2 consumer depending on a V1 registry with an identity-less entity
     /// receives the forwarded `EntityConvertedToAttributeGroup` warning when it
-    /// does not associate with it, and fails with an unresolved association
-    /// error when it does.
+    /// does not associate with it, and fails with `ConvertedSignalEntityAssociation`
+    /// carrying the conversion cause and upgrade/identifying-attribute guidance when it does.
     #[test]
     fn test_v2_consumer_forwards_converted_entity_warning() {
         let (_, nfes) = resolve_without_identity_fixture("v2_consumer_clean", ResolutionTarget::V2)
@@ -3605,10 +3605,22 @@ groups:
         assert!(
             matches!(
                 &error,
-                Error::UnresolvedSignalEntityAssociation { entity_type, .. }
+                Error::ConvertedSignalEntityAssociation { entity_type, .. }
                     if entity_type == "legacy"
             ),
             "unexpected error: {error:?}"
+        );
+        let msg = error.to_string();
+        assert!(
+            msg.contains("no identifying attributes"),
+            "unexpected error message: {msg}"
+        );
+        let help = miette::Diagnostic::help(&error)
+            .map(|h| h.to_string())
+            .unwrap_or_default();
+        assert!(
+            help.contains("identifying") && help.contains("upgrade"),
+            "unexpected help: {help}"
         );
     }
 }

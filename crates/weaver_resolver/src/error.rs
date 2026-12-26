@@ -169,6 +169,23 @@ pub enum Error {
         provenance: Option<Box<Provenance>>,
     },
 
+    /// A v2 signal's `entity_associations` entry references an entity that was converted to an
+    /// attribute group because it has no identifying attributes.
+    #[error("The {signal_type} '{signal_name}' is associated with entity '{entity_type}', which was converted to an attribute group because it has no identifying attributes.{provenance}", provenance = format_provenance(.provenance))]
+    #[diagnostic(help(
+        "Add at least one identifying attribute (`role: identifying`) to the entity, or upgrade the dependency that defines it."
+    ))]
+    ConvertedSignalEntityAssociation {
+        /// The kind of signal that holds the association.
+        signal_type: String,
+        /// The name of the signal that holds the association.
+        signal_name: String,
+        /// The entity type that was converted to an attribute group.
+        entity_type: String,
+        /// The provenance of the signal (URL or path).
+        provenance: Option<Box<Provenance>>,
+    },
+
     /// A v2 signal's `entity_associations` entry matches entities declared by multiple dependencies.
     #[error("The entity association '{entity_type}' of {signal_type} '{signal_name}' is ambiguous.\nDeclared by: {}", registries.join(", "))]
     #[diagnostic(help(
@@ -194,6 +211,21 @@ pub enum Error {
         /// The id of the group that holds the association.
         group_id: String,
         /// The undefined entity type.
+        entity_type: String,
+        /// The provenance of the group (URL or path).
+        provenance: Option<Box<Provenance>>,
+    },
+
+    /// An `entity_associations` entry references an entity that was converted to an attribute
+    /// group because it has no identifying attributes.
+    #[error("The group '{group_id}' is associated with entity '{entity_type}', which was converted to an attribute group because it has no identifying attributes.{provenance}", provenance = format_provenance(.provenance))]
+    #[diagnostic(help(
+        "Add at least one identifying attribute (`role: identifying`) to the entity, or upgrade the dependency that defines it."
+    ))]
+    ConvertedEntityAssociation {
+        /// The id of the group that holds the association.
+        group_id: String,
+        /// The entity type that was converted to an attribute group.
         entity_type: String,
         /// The provenance of the group (URL or path).
         provenance: Option<Box<Provenance>>,
