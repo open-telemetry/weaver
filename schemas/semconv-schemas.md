@@ -2,6 +2,8 @@
 
 **Status**: [Mixed][DocumentStatus]
 
+Changes to the v2 schemas follow the [schema stability policy](stability_policy.md).
+
 <!-- toc -->
 
 - [Semantic Conventions Schemas](#semantic-conventions-schemas)

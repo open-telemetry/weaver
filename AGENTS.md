@@ -5,6 +5,9 @@ entry point for coding patterns, build conventions, testing guidance, and API
 stability rules. Load documents based on the scope of your work — the README
 contains a table mapping topics to load conditions.
 
+Changes to the v2 schemas must follow the
+[schema stability policy](schemas/stability_policy.md).
+
 For project scope, PR process, and CLA requirements, see
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
