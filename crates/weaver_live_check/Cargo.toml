@@ -29,7 +29,6 @@ opentelemetry-otlp.workspace = true
 opentelemetry-stdout.workspace = true
 tokio.workspace = true
 strum = { version = "0.28.0", features = ["derive"] }
-globset.workspace = true
 
 [dev-dependencies]
 toml.workspace = true

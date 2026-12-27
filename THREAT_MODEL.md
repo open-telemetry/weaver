@@ -146,7 +146,8 @@ TB5; TB6 covers the build and release supply chain).
   (`brief`, `note`, `examples`) into the LLM prompt context.
 - **TB6 (Build and Release Supply Chain):** Crossed during Cargo dependency
   resolution, GitHub Actions CI/CD execution, OCI container publishing
-  (`otel/weaver`), and downstream GitHub Action consumption.
+  (`otel/weaver`, `ghcr.io/open-telemetry/weaver`), and downstream GitHub Action
+  consumption.
 
 ## Components that matter most / least
 
@@ -225,7 +226,7 @@ hardening controls.
 | **T6** | **Indirect Prompt Injection & Confused Deputy in MCP** (EoP, Info Disclosure) | `weaver_mcp` | **High** | Exposes registry text to LLMs over stdio; untrusted registry prose can hijack agent behavior, or tool args could trigger arbitrary `vdir` loads. | Lock registry source at CLI startup (forbid LLM tool calls from passing arbitrary `vdir` URLs/paths); strip invisible Unicode tag/control chars; wrap returned prose in explicit untrusted-content delimiters; set `readOnlyHint` MCP annotations. |
 | **T7** | **Algorithmic Complexity & Resource Exhaustion** (DoS) | `weaver_resolver`, `weaver_forge`, `weaver_checker`, `serde-saphyr`, `src/serve` (`/api/v1/registry/filter`, `/api/v1/registry/search`) | **Medium** | Safe Rust prevents memory corruption, but cyclic inheritance, recursive Jinja macros, Cartesian `jaq` filters (including caller-supplied `/api/v1/registry/filter` queries), unbounded search queries, or YAML bombs can hang CI, `live-check`, or `serve`. | Configure fuel/recursion limits in `minijinja`, `jaq`, and `regorus`; enforce cycle detection and max depth in `weaver_resolver`; wrap network and archive readers in bounded `std::io::Take` limits; cap input-driven pre-allocations and query lengths. |
 | **T8** | **Rego Policy Bypass or Non-Hermetic Builtins** (Tampering, Info Disclosure) | `weaver_checker` (`regorus`), `WResult` | **Medium** | Policy evaluation governs schema compliance; permissive builtins or misclassified non-fatal errors (`OkWithNFEs`) could leak environment state or pass bad schemas. | `regorus` is kept strictly hermetic (disable network, filesystem, and env builtins); fail closed on policy runtime errors (`FatalErr` / non-zero exit code); require explicit CLI flags to downgrade policy violations. |
-| **T9** | **Build, Container & CI Supply-Chain Tampering** (Supply Chain) | Cargo workspace, GitHub Actions, `otel/weaver` OCI image | **High** | Uses `Cargo.lock`, OSSF Scorecard, zizmor, and GitHub Artifact Attestations; downstream users sometimes pull mutable container tags or override runtime privileges. | Enforce `#![forbid(unsafe_code)]` workspace-wide, locked Cargo fetches, and `cargo-deny` in CI; keep `otel/weaver` OCI images minimal and non-root (preferring distroless with a numeric UID); pin GitHub Actions by commit SHA and verify SLSA attestations. |
+| **T9** | **Build, Container & CI Supply-Chain Tampering** (Supply Chain) | Cargo workspace, GitHub Actions, `otel/weaver` / `ghcr.io/open-telemetry/weaver` OCI images | **High** | Uses `Cargo.lock`, OSSF Scorecard, zizmor, and GitHub Artifact Attestations; downstream users sometimes pull mutable container tags or override runtime privileges. | Enforce `#![forbid(unsafe_code)]` workspace-wide, locked Cargo fetches, and `cargo-deny` in CI; keep `otel/weaver` and `ghcr.io/open-telemetry/weaver` OCI images minimal and non-root (preferring distroless with a numeric UID); pin GitHub Actions by commit SHA and verify SLSA attestations. |
 
 ## How to exercise it
 

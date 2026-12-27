@@ -41,7 +41,7 @@ weaver registry resolve -r <registry> -o resolved-registry.json -f json
 Let's assume that you want to add the field `display_name` to the semantic convention groups. It's an optional field
 containing a string that represents the display name of the group.
 
-1. Update the `weaver_semconv` crate to define the new field in [src/group.rs](/crates/weaver_semconv/src/group.rs). The
+1. Update the `weaver_semconv` crate to define the new field in [weaver_semconv/src/v1/group.rs](/crates/weaver_semconv/src/v1/group.rs) and/or [weaver_semconv/src/v2/attribute_group.rs](/crates/weaver_semconv/src/v2/attribute_group.rs). The
    data types defined in `weaver_semconv` are used to parse the registry YAML files. The following are some guidelines:
    - Optional fields should be defined as `Option<T>`. So `display_name` should be defined as `Option<String>`.
    - N-ary fields should be defined as `Vec<T>`.
@@ -61,7 +61,7 @@ registry.
    - Define the mapping in [weaver_resolver/src/v1/registry.rs](/crates/weaver_resolver/src/v1/registry.rs) and/or [weaver_resolver/src/v2/](/crates/weaver_resolver/src/v2/).
    - Run the unit tests to test your changes: `cargo test --package weaver_resolver`.
 6. Update the `weaver_forge` crate to generate the new field in data structures used by the template engine.
-   - Add the new field in [weaver_forge/src/registry.rs](/crates/weaver_forge/src/registry.rs).
+   - Add the new field in [weaver_forge/src/v1/registry.rs](/crates/weaver_forge/src/v1/registry.rs) and/or [weaver_forge/src/v2/registry.rs](/crates/weaver_forge/src/v2/registry.rs).
    - Run the unit tests to test your changes: `cargo test --package weaver_forge`.
 7. Update your templates to use the new field and use the `weaver registry generate` command to generate and test the
 new templates.

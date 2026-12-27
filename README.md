@@ -49,6 +49,8 @@ mise use -g github:open-telemetry/weaver
 
 ```bash
 docker pull otel/weaver
+# or from GitHub Container Registry
+docker pull ghcr.io/open-telemetry/weaver
 ```
 
 **From source:**

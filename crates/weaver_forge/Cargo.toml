@@ -12,7 +12,6 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-weaver_diff = { path = "../weaver_diff" }
 weaver_common = { path = "../weaver_common" }
 weaver_resolver = { path = "../weaver_resolver" }
 weaver_resolved_schema = { path = "../weaver_resolved_schema" }
@@ -56,6 +55,7 @@ utoipa = { workspace = true, optional = true }
 openapi = ["utoipa"]
 
 [dev-dependencies]
+weaver_diff = { path = "../weaver_diff" }
 opentelemetry.workspace = true
 opentelemetry_sdk.workspace = true
 opentelemetry-stdout.workspace = true
