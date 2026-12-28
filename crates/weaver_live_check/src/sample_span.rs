@@ -54,7 +54,12 @@ pub struct SampleSpan {
     /// The kind of the span
     pub kind: SpanKindSpec,
     /// The semantic convention span type reported by the OTLP span (development).
-    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "type",
+        deserialize_with = "deserialize_span_type",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub r#type: Option<String>,
     /// Status
     pub status: Option<Status>,
@@ -93,6 +98,13 @@ pub struct SampleSpan {
     /// End timestamp from the OTLP span in RFC3339 format.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_time: Option<String>,
+}
+
+fn deserialize_span_type<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?.filter(|value| !value.is_empty()))
 }
 
 impl Advisable for SampleSpan {
@@ -688,6 +700,29 @@ signal = "myapp.checkout.express"
         assert_eq!(match_info.signal, None);
         assert!(ids(&result).is_empty(), "{:?}", ids(&result));
         assert_eq!(stats.seen_registry_spans["myapp.checkout"], 0);
+    }
+
+    #[test]
+    fn empty_null_and_absent_json_span_types_are_untyped() {
+        for json in [
+            r#"{"name":"checkout","kind":"internal","type":""}"#,
+            r#"{"name":"checkout","kind":"internal","type":null}"#,
+            r#"{"name":"checkout","kind":"internal"}"#,
+        ] {
+            let mut sample = serde_json::from_str(json).expect("the span parses");
+            let (result, stats) = check(&mut sample, "");
+            assert!(ids(&result).is_empty(), "{json}");
+            assert!(stats.seen_non_registry_spans.is_empty(), "{json}");
+            assert_eq!(
+                result.match_info.expect("it records its match").signal,
+                None
+            );
+            assert!(crate::cel::evaluate("type == null", &sample).expect("it evaluates"));
+            assert_eq!(
+                Sample::Span(sample).signal_name().as_deref(),
+                Some("checkout")
+            );
+        }
     }
 
     #[test]
