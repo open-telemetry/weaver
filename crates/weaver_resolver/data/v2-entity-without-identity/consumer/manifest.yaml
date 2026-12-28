@@ -1,5 +1,4 @@
 file_format: definition_manifest/2.0
-name: consumer
 description: Associates a metric with an entity of a dependency.
 schema_url: https://consumer.example.com/schemas/1.0.0
 dependencies:

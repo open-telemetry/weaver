@@ -19,9 +19,9 @@
       ]
     },
     "file_format": {
-      "description": "The file format version of this definition manifest.\nAlways `\"definition_manifest/2.0\"` in this version.",
+      "description": "The file format version of this definition manifest: `definition_manifest/2.<minor>`.",
       "type": "string",
-      "const": "definition_manifest/2.0"
+      "pattern": "^definition_manifest/2\\.\\d+$"
     },
     "schema_url": {
       "description": "The schema URL for this registry.\nThis URL is populated before registry is published and is used as\na unique identifier of the registry. It MUST follow OTel schema URL format, which is:\n`http[s]://server[:port]/path/<version>`.\nSee <https://github.com/open-telemetry/opentelemetry-specification/blob/v1.53.0/specification/schemas/README.md#schema-url> for more details.",

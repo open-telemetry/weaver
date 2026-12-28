@@ -42,6 +42,7 @@ Manage semantic convention registry and telemetry schema workflows (OpenTelemetr
 * `--debug` — Turn debugging information on. Use twice (--debug --debug) for trace-level logs
 * `--quiet` — Turn the quiet mode on (i.e., minimal output)
 * `--future` — Enable the most recent validation rules for the semconv registry. It is recommended to enable this flag when checking a new registry. Note: `semantic_conventions` main branch should always enable this flag
+* `--strict` — Validate files and manifests with a newer minor version strictly instead of dropping unknown properties and applying open-enum fallbacks
 * `--allow-git-credentials` — Allow git credential helpers when cloning registries from private repositories. By default, git operations are isolated and cannot access global git config or credential helpers. Enable this flag to authenticate with private registries using your system's configured git credential helpers (e.g., osxkeychain, git-credential-manager)
 * `--config <CONFIG>` — Path to a `.weaver.toml` project config file. When set, skips the upward-walk discovery from the current working directory
 * `--vdir-max-size <SIZE>` — Maximum size for HTTP downloads and total uncompressed archive extraction. Accepts integer bytes, unit suffixes (e.g. `512MiB`, `1GiB`, `100MB`), or `unlimited` / `0` to disable. [default: 512MiB]

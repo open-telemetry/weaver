@@ -47,9 +47,9 @@
       }
     },
     "file_format": {
-      "description": "The file format version.",
+      "description": "The file format version: `definition/2.<minor>`. `definition/2` is a shortcut for the latest minor version this weaver release supports.",
       "type": "string",
-      "const": "definition/2"
+      "pattern": "^definition/2(\\.\\d+)?$"
     },
     "imports": {
       "description": "A list of imports referencing groups defined in a dependent registry.",

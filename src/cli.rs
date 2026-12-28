@@ -34,6 +34,11 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub future: bool,
 
+    /// Validate files and manifests with a newer minor version strictly instead of
+    /// dropping unknown properties and applying open-enum fallbacks.
+    #[arg(long, global = true)]
+    pub strict: bool,
+
     /// Allow git credential helpers when cloning registries from private repositories.
     /// By default, git operations are isolated and cannot access global git config
     /// or credential helpers. Enable this flag to authenticate with private registries

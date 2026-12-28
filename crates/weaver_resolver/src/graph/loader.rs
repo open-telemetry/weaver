@@ -1849,6 +1849,55 @@ mod tests {
     }
 
     #[test]
+    fn test_newer_definition_minor_emits_warning_per_ignored_item() {
+        let tmp = tempfile::tempdir().expect("create tempdir");
+        // The loader skips dot-prefixed directories, which includes the temp dir itself.
+        let dir = tmp.path().join("registry");
+        std::fs::create_dir_all(&dir).expect("create registry dir");
+        let future_attr = |key: &str| {
+            format!("file_format: definition/2.1\nattributes:\n  - key: {key}\n    type: string\n    brief: b\n    stability: stable\n    future: x\n")
+        };
+        std::fs::write(
+            dir.as_path().join("manifest.yaml"),
+            "file_format: definition_manifest/2.1\nschema_url: https://example.com/r/1.0.0\nfuture: x\n",
+        )
+        .expect("write manifest");
+        std::fs::write(dir.as_path().join("a.yaml"), future_attr("a")).expect("write a");
+        std::fs::write(dir.as_path().join("b.yaml"), future_attr("b")).expect("write b");
+
+        let mut manifest_nfes = vec![];
+        let repo = RegistryRepo::try_new(
+            None,
+            &VirtualDirectoryPath::LocalFolder {
+                path: dir.as_path().to_string_lossy().into_owned(),
+            },
+            &mut manifest_nfes,
+        )
+        .expect("create repo");
+        assert!(matches!(
+            manifest_nfes.as_slice(),
+            [weaver_semconv::Error::IgnoredNewerFormatContent {
+                file_format,
+                detail,
+                ..
+            }] if file_format == "definition_manifest/2.1" && detail == "future"
+        ));
+        let (_, nfes) = load_definition_repository(repo, false, vec![], None)
+            .into_result_with_non_fatal()
+            .expect("registry loads");
+        let formats: Vec<&str> = nfes
+            .iter()
+            .map(|e| match e {
+                Error::FailToResolveDefinition(
+                    weaver_semconv::Error::IgnoredNewerFormatContent { file_format, .. },
+                ) => file_format.as_str(),
+                other => panic!("unexpected warning: {other:?}"),
+            })
+            .collect();
+        assert_eq!(formats, vec!["definition/2.1", "definition/2.1"]);
+    }
+
+    #[test]
     fn test_diamond_dag_is_memoized_during_loading() {
         let dir = tempfile::tempdir().expect("create tempdir");
         // Build a 3-way diamond DAG of depth 8 (23 nodes, 3^7 = 2,187 paths).

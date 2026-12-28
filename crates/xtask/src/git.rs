@@ -47,13 +47,16 @@ fn parse_tags(ls_remote: &str) -> Vec<(Version, String)> {
 }
 
 /// Reads files from a remote tag with a depth-1 fetch into `work_dir`.
+///
+/// Missing paths return `None` instead of failing, so callers can read optional files that
+/// were added in later releases alongside required ones in a single fetch.
 #[cfg(not(tarpaulin_include))]
 pub fn read_files_at_tag(
     url: &str,
     tag: &str,
     paths: &[&str],
     work_dir: &Path,
-) -> anyhow::Result<Vec<String>> {
+) -> anyhow::Result<Vec<Option<String>>> {
     let _ = std::fs::remove_dir_all(work_dir);
     std::fs::create_dir_all(work_dir)?;
     let dir = Some(work_dir);
@@ -70,10 +73,14 @@ pub fn read_files_at_tag(
     )?;
     paths
         .iter()
-        .map(|path| {
-            let blob = git(dir, &["show", &format!("FETCH_HEAD:{path}")])?;
-            String::from_utf8(blob).with_context(|| format!("{path} is not valid UTF-8"))
-        })
+        .map(
+            |path| match git(dir, &["show", &format!("FETCH_HEAD:{path}")]) {
+                Ok(blob) => String::from_utf8(blob)
+                    .map(Some)
+                    .with_context(|| format!("{path} is not valid UTF-8")),
+                Err(_) => Ok(None),
+            },
+        )
         .collect()
 }
 

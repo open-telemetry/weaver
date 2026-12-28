@@ -166,6 +166,9 @@ fn run_command(cli: &Cli) -> ExitDirectives {
     if cli.future {
         enable_future_mode();
     }
+    if cli.strict {
+        weaver_semconv::forward_compat::enable_strict_mode();
+    }
     if cli.allow_git_credentials {
         weaver_common::vdir::enable_git_credentials();
     }

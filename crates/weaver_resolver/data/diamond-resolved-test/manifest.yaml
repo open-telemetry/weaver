@@ -1,4 +1,3 @@
-name: test-diamond-resolved
 description: Main registry for diamond test.
 schema_url: https://main.com/schemas/0.1.0
 dependencies:

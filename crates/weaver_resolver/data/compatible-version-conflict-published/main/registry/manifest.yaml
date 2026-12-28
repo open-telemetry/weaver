@@ -1,4 +1,3 @@
-name: main
 description: Main Registry
 schema_url: https://example.com/main/0.1.0
 dependencies:
