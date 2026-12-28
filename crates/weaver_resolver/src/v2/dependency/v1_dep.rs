@@ -408,6 +408,7 @@ impl V1Dependency {
                     name,
                     instrument,
                     unit,
+                    advisory: Default::default(),
                     attributes: attrs
                         .into_iter()
                         .map(|a| (a.attr, a.req, a.origin))
@@ -540,6 +541,7 @@ impl V1Dependency {
                     name,
                     instrument,
                     unit,
+                    advisory: Default::default(),
                     attributes,
                     entity_associations,
                     association_origins,

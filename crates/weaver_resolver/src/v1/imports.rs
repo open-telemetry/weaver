@@ -14,6 +14,7 @@ use weaver_resolved_schema::v2::attribute::{
 };
 use weaver_resolved_schema::v2::catalog::AttributeCatalog as V2Catalog;
 use weaver_resolved_schema::v2::entity::EntityAssociation as V2EntityAssociation;
+use weaver_resolved_schema::v2::metric::Metric as V2Metric;
 use weaver_resolved_schema::v2::provenance::Provenance as SchemaProvenance;
 use weaver_resolved_schema::v2::span::SpanLink as V2SpanLink;
 use weaver_resolved_schema::v2::ResolvedTelemetrySchema as V2Schema;
@@ -324,6 +325,7 @@ impl ImportableDependency for V1Schema {
                     });
                 (upgraded, upgraded_url)
             } else {
+                check_v1_metric_import(g, &my_schema_url, cache_lookup)?;
                 let mut g = g.clone();
                 let mut attributes = vec![];
                 for a in g
@@ -391,6 +393,7 @@ fn upgrade_imported_group<C: SchemaCacheLookup>(
                 });
             };
             let mut upgraded = upgraded.clone();
+            check_v1_metric_import(&upgraded, &chosen_url, cache_lookup)?;
             let mut attributes = vec![];
             for a in upgraded
                 .attributes
@@ -441,6 +444,7 @@ fn upgrade_imported_group_v2<C: SchemaCacheLookup>(
                     upgraded_url: chosen_url.to_string(),
                 });
             };
+            check_metric_import(chosen_v2, &deps, m)?;
             let attributes = import_v2_attributes(
                 chosen_v2,
                 &deps,
@@ -754,6 +758,49 @@ fn v2_provenance(
     )
 }
 
+/// Rejects importing a V1-converted metric whose V2 source carried histogram boundaries.
+fn check_v1_metric_import<C: SchemaCacheLookup>(
+    group: &Group,
+    fallback_url: &SchemaUrl,
+    cache_lookup: &C,
+) -> Result<(), Error> {
+    if group.r#type != GroupType::Metric {
+        return Ok(());
+    }
+    let origin = group
+        .provenance()
+        .map(|p| p.schema_url)
+        .unwrap_or_else(|| fallback_url.clone());
+    if let Some(provenance) = cache_lookup
+        .histogram_boundary_provenance(&origin, &group.id)
+        .or_else(|| cache_lookup.histogram_boundary_provenance(fallback_url, &group.id))
+    {
+        return Err(Error::HistogramBoundariesRequireV2 {
+            signal_name: group
+                .metric_name
+                .clone()
+                .unwrap_or_else(|| group.id.clone()),
+            provenance: Some(Box::new(provenance)),
+        });
+    }
+    Ok(())
+}
+
+/// Check both direct imports and upgrades before converting a V2 metric to a V1 group.
+fn check_metric_import(
+    schema: &V2Schema,
+    deps: &[SchemaUrl],
+    metric: &V2Metric,
+) -> Result<(), Error> {
+    if metric.advisory.explicit_bucket_boundaries.is_some() {
+        return Err(Error::HistogramBoundariesRequireV2 {
+            signal_name: metric.name.to_string(),
+            provenance: Some(Box::new(v2_provenance(schema, deps, &metric.provenance))),
+        });
+    }
+    Ok(())
+}
+
 /// Catalog references and attribute lineage entries produced when importing a V2 signal.
 struct ImportedAttributes {
     refs: Vec<AttributeRef>,
@@ -961,6 +1008,7 @@ impl ImportableDependency for V2Schema {
             if !is_imported(m, ImportField::Metrics, GroupType::Metric) {
                 continue;
             }
+            check_metric_import(self, &deps, m)?;
             let attributes = import_v2_attributes(
                 self,
                 &deps,

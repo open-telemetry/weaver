@@ -715,6 +715,7 @@ mod tests {
                 }],
                 attribute_groups: vec![],
                 metrics: vec![Metric {
+                    advisory: Default::default(),
                     name: "http.server.request.duration".to_owned().into(),
                     instrument: InstrumentSpec::Histogram,
                     unit: "s".to_owned(),

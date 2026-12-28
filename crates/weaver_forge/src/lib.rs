@@ -1217,6 +1217,7 @@ mod tests {
                 attributes: vec![],
                 attribute_groups: vec![],
                 metrics: vec![Metric {
+                    advisory: Default::default(),
                     name: SignalId::from("db.client.operation.duration".to_owned()),
                     instrument: InstrumentSpec::Histogram,
                     unit: "s".to_owned(),

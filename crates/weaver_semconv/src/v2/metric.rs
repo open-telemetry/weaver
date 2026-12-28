@@ -50,6 +50,49 @@ impl Display for InstrumentSpec {
     }
 }
 
+/// Instrument advisory parameters from the OpenTelemetry Metrics API.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, JsonSchema, PartialEq)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct MetricAdvisory {
+    /// Recommended explicit bucket boundaries for a histogram, in the metric's unit.
+    /// The list must be non-empty, finite and strictly increasing.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_boundaries",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Vec<f64>", length(min = 1))]
+    pub explicit_bucket_boundaries: Option<Vec<f64>>,
+}
+
+// The YAML decoder coerces quoted numbers when asked for f64 directly.
+// Decode the scalar types first so only numeric array items are accepted.
+fn deserialize_boundaries<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<f64>>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    serde_json::from_value(value)
+        .map(Some)
+        .map_err(serde::de::Error::custom)
+}
+
+impl MetricAdvisory {
+    /// Reject explicit null, which the YAML decoder otherwise treats as an empty object.
+    pub fn deserialize_non_null<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        Option::<Self>::deserialize(deserializer)?
+            .ok_or_else(|| serde::de::Error::custom("metric advisory cannot be null"))
+    }
+
+    /// Whether the metric has no instrument recommendations.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.explicit_bucket_boundaries.is_none()
+    }
+}
+
 /// Defines a new metric.
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -66,6 +109,13 @@ pub struct Metric {
     /// The unit in which the metric is measured, which should adhere to the
     /// [guidelines](https://github.com/open-telemetry/opentelemetry-specification/tree/main/specification/metrics/semantic_conventions#instrument-units).
     pub unit: String,
+    /// Optional instrument advisory parameters.
+    #[serde(
+        default,
+        deserialize_with = "MetricAdvisory::deserialize_non_null",
+        skip_serializing_if = "MetricAdvisory::is_empty"
+    )]
+    pub advisory: MetricAdvisory,
     /// List of attributes that belong to the semantic convention.
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -94,6 +144,13 @@ pub struct MetricRefinement {
     pub id: SignalId,
     /// The name of the metric being refined.
     pub r#ref: SignalId,
+    /// Instrument advisory overrides. Omitted parameters are inherited from the parent.
+    #[serde(
+        default,
+        deserialize_with = "MetricAdvisory::deserialize_non_null",
+        skip_serializing_if = "MetricAdvisory::is_empty"
+    )]
+    pub advisory: MetricAdvisory,
     /// Attribute and group references, overrides, or inherited attribute removals.
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -142,6 +199,48 @@ unit: s
         let metric = serde_saphyr::from_str::<Metric>(yaml).expect("Failed to parse YAML string");
         assert_eq!(metric.instrument, InstrumentSpec::Histogram);
         assert_eq!(metric.unit, "s");
+        assert!(serde_json::to_value(&metric)
+            .unwrap()
+            .get("advisory")
+            .is_none());
+    }
+
+    #[test]
+    fn test_histogram_boundaries_parsing() {
+        let yaml =
+            "name: duration\nbrief: Duration\nstability: stable\ninstrument: histogram\nunit: s\n";
+        let empty: Metric = serde_saphyr::from_str(&format!("{yaml}advisory: {{}}")).unwrap();
+        assert!(serde_json::to_value(empty)
+            .unwrap()
+            .get("advisory")
+            .is_none());
+
+        assert!(serde_saphyr::from_str::<Metric>(&format!("{yaml}advisory: null")).is_err());
+        for invalid in [
+            "unknown: [1]",
+            "explicit_bucket_boundaries: null",
+            "explicit_bucket_boundaries: 1",
+        ] {
+            let input = format!("{yaml}advisory:\n  {invalid}");
+            assert!(serde_saphyr::from_str::<Metric>(&input).is_err(), "{input}");
+        }
+    }
+
+    #[test]
+    fn histogram_boundaries_require_numbers() {
+        for bounds in [r#"["0.5", "1.5"]"#, "[0, '1']", "[false]", "[null]"] {
+            let yaml = format!("explicit_bucket_boundaries: {bounds}");
+            assert!(
+                serde_saphyr::from_str::<MetricAdvisory>(&yaml).is_err(),
+                "{yaml}"
+            );
+        }
+        let valid: MetricAdvisory =
+            serde_saphyr::from_str("explicit_bucket_boundaries: [-1, 0, 5e-1, 1.5]").unwrap();
+        assert_eq!(
+            valid.explicit_bucket_boundaries,
+            Some(vec![-1.0, 0.0, 0.5, 1.5])
+        );
     }
 
     #[test]

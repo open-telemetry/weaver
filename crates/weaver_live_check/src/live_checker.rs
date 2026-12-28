@@ -1502,6 +1502,7 @@ mod tests {
                     attribute_groups: vec![],
                     metrics: vec![
                         V2Metric {
+                            advisory: Default::default(),
                             name: "system.uptime".to_owned().into(),
                             instrument: V2InstrumentSpec::Gauge,
                             unit: "s".to_owned(),
@@ -1517,6 +1518,7 @@ mod tests {
                             provenance: Default::default(),
                         },
                         V2Metric {
+                            advisory: Default::default(),
                             name: "system.memory.usage".to_owned().into(),
                             instrument: V2InstrumentSpec::UpDownCounter,
                             unit: "By".to_owned(),
@@ -2113,6 +2115,98 @@ mod tests {
             assert_eq!(cumulative_stats.seen_non_registry_metrics.len(), 3);
         } else {
             panic!("Expected Cumulative statistics");
+        }
+    }
+
+    #[test]
+    fn test_v2_histogram_boundaries_advice() {
+        let mut registry = make_metrics_registry(true);
+        let VersionedRegistry::V2(v2) = &mut registry else {
+            unreachable!()
+        };
+        let mut histogram: V2Metric = serde_json::from_value(json!({
+            "name": "test.default", "unit": "s", "instrument": "histogram",
+            "brief": "Duration", "stability": "stable"
+        }))
+        .unwrap();
+        v2.registry.metrics.push(histogram.clone());
+        histogram.name = "test.duration".into();
+        histogram.advisory.explicit_bucket_boundaries = Some(vec![0.0, 0.5]);
+        v2.registry.metrics.push(histogram);
+        let mut checker = LiveChecker::new(Arc::new(registry), vec![]);
+        let advisor = RegoAdvisor::new(&checker, &[], &None, &None).unwrap();
+        checker.add_advisor(Box::new(advisor));
+        let mut stats =
+            LiveCheckStatistics::Cumulative(CumulativeStatistics::new(&checker.registry));
+        let mut check = |name: &str, points: serde_json::Value| {
+            let mut sample: Sample = serde_json::from_value(json!({
+                "metric": {
+                    "name": name, "unit": "s", "instrument": "histogram", "data_points": points
+                }
+            }))
+            .unwrap();
+            sample
+                .run_live_check(&mut checker, &mut stats, None, &sample.clone())
+                .unwrap();
+            let Sample::Metric(metric) = sample else {
+                panic!("expected a metric");
+            };
+            metric.data_points.unwrap()
+        };
+        let DataPoints::ExponentialHistogram(exponential) = check(
+            "test.duration",
+            json!([
+                {"attributes": [], "count": 0},
+                {"attributes": [], "count": 0, "scale": 1}
+            ]),
+        ) else {
+            panic!("expected exponential histogram points");
+        };
+        assert_eq!(exponential[1].scale, 1);
+        for point in exponential {
+            assert!(point.live_check_result.unwrap().all_advice.is_empty());
+        }
+        let DataPoints::Histogram(defaults) = check(
+            "test.default",
+            json!([{"attributes": [], "count": 0, "explicit_bounds": [1], "bucket_counts": [0, 0]}]),
+        ) else {
+            panic!("expected histogram points");
+        };
+        assert!(defaults[0]
+            .live_check_result
+            .as_ref()
+            .unwrap()
+            .all_advice
+            .is_empty());
+        let DataPoints::Histogram(points) = check(
+            "test.duration",
+            json!([
+                {"attributes": [], "count": 0, "explicit_bounds": [0.0, 0.5], "bucket_counts": [0, 0, 0]},
+                {"attributes": [], "count": 0, "explicit_bounds": [0.0, 1.0], "bucket_counts": [0, 0, 0]},
+                {"attributes": [], "count": 0, "explicit_bounds": [], "bucket_counts": [0]}
+            ]),
+        ) else {
+            panic!("expected histogram points");
+        };
+        assert_eq!(points.len(), 3);
+        assert!(points[0]
+            .live_check_result
+            .as_ref()
+            .unwrap()
+            .all_advice
+            .is_empty());
+        for (point, actual) in points[1..].iter().zip([json!([0, 1]), json!([])]) {
+            let findings = &point.live_check_result.as_ref().unwrap().all_advice;
+            assert_eq!(findings.len(), 1);
+            assert_eq!(findings[0].id, "bucket_boundaries_mismatch");
+            assert_eq!(findings[0].level, FindingLevel::Information);
+            assert_eq!(findings[0].signal_name.as_deref(), Some("test.duration"));
+            assert_eq!(
+                findings[0].context,
+                Some(json!({
+                    "explicit_bounds": actual, "expected": [0, 0.5]
+                }))
+            );
         }
     }
 
@@ -4492,6 +4586,7 @@ mod tests {
                     attributes: vec![host_name_attr.clone()],
                     attribute_groups: vec![],
                     metrics: vec![V2Metric {
+                        advisory: Default::default(),
                         name: "system.uptime".to_owned().into(),
                         instrument: V2InstrumentSpec::Gauge,
                         unit: "s".to_owned(),

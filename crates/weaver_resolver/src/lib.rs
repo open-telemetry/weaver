@@ -3062,6 +3062,7 @@ groups:
             chosen_versions,
             cache: &cache,
             pinned_schemas: HashMap::new(),
+            v2_boundary_metrics: HashMap::new(),
         };
 
         let attr = weaver_resolved_schema::v1::attribute::Attribute {
@@ -3341,6 +3342,7 @@ groups:
             chosen_versions,
             cache: &cache,
             pinned_schemas: HashMap::new(),
+            v2_boundary_metrics: HashMap::new(),
         };
 
         let upgraded = v1::upgrade::upgrade_entity_origin("host", &url_base_v1_0, &lookup_ctx)?;

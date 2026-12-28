@@ -17,6 +17,7 @@ use weaver_common::vdir::{explain_missing_path, VirtualDirectoryLoader, VirtualD
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema as V1Schema;
 use weaver_resolved_schema::v2::provenance::DependencyRef;
 use weaver_resolved_schema::v2::ResolvedTelemetrySchema as V2Schema;
+use weaver_semconv::provenance::Provenance;
 use weaver_semconv::registry_repo::{is_semantic_convention_file, RegistryRepo};
 use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::semconv::{SemConvSpecWithProvenance, Versioned};
@@ -713,7 +714,24 @@ fn load_resolved_repository(
         }
     }
 
-    for metric in &schema.registry.metrics {
+    // Published registries bypass the definition and refinement resolution passes.
+    let provenance = Provenance::new(schema.schema_url.clone(), &path.to_string());
+    let metrics = schema.registry.metrics.iter().map(|m| (&m.name, m)).chain(
+        schema
+            .refinements
+            .metrics
+            .iter()
+            .map(|r| (&r.id, &r.metric)),
+    );
+    for (id, metric) in metrics {
+        if let Err(e) = crate::v2::rules::validate_histogram_boundaries(
+            id,
+            metric.instrument,
+            &metric.advisory,
+            &provenance,
+        ) {
+            return WResult::FatalErr(e);
+        }
         if let Some(src) = metric.provenance.source {
             if let Err(e) = check_dep_ref(src) {
                 return WResult::FatalErr(e);
@@ -794,28 +812,6 @@ fn load_resolved_repository(
             }
         }
         for assoc in &span_ref.span.entity_associations {
-            for eref in assoc.refs() {
-                if let Some(src) = eref.provenance.source {
-                    if let Err(e) = check_dep_ref(src) {
-                        return WResult::FatalErr(e);
-                    }
-                }
-            }
-        }
-    }
-
-    for metric_ref in &schema.refinements.metrics {
-        if let Some(src) = metric_ref.metric.provenance.source {
-            if let Err(e) = check_dep_ref(src) {
-                return WResult::FatalErr(e);
-            }
-        }
-        for attr in &metric_ref.metric.attributes {
-            if let Err(e) = check_attr_ref(attr.base.0) {
-                return WResult::FatalErr(e);
-            }
-        }
-        for assoc in &metric_ref.metric.entity_associations {
             for eref in assoc.refs() {
                 if let Some(src) = eref.provenance.source {
                     if let Err(e) = check_dep_ref(src) {
@@ -1453,6 +1449,44 @@ mod tests {
             !matches!(result, WResult::FatalErr(_)),
             "resolved/2.1 should load"
         );
+    }
+
+    #[test]
+    fn test_published_histogram_boundaries() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("resolved.json");
+        let path = VirtualDirectoryPath::LocalFolder {
+            path: file.display().to_string(),
+        };
+        let metric = serde_json::json!({
+            "name": "duration", "unit": "s", "instrument": "histogram",
+            "brief": "Duration", "stability": "stable",
+            "advisory": {"explicit_bucket_boundaries": [0, 0.25]}
+        });
+        let mut refinement = metric.clone();
+        refinement["id"] = "client.duration".into();
+        let mut schema = serde_json::json!({
+            "file_format": "resolved/2.0", "schema_url": "https://example.org/1.0.0",
+            "attribute_catalog": [],
+            "registry": {"attributes": [], "attribute_groups": [], "spans": [], "metrics": [metric], "events": [], "entities": []},
+            "refinements": {"spans": [], "metrics": [refinement], "events": [], "entities": []}
+        });
+        let load = |schema: &serde_json::Value| {
+            std::fs::write(&file, schema.to_string()).unwrap();
+            load_resolved_repository(&path, &VirtualDirectoryLoader::new(), vec![], None)
+                .into_result_failing_non_fatal()
+        };
+        assert!(load(&schema).is_ok());
+        for (section, id) in [("registry", "duration"), ("refinements", "client.duration")] {
+            let bounds =
+                &mut schema[section]["metrics"][0]["advisory"]["explicit_bucket_boundaries"];
+            let valid = bounds.take();
+            *bounds = serde_json::json!([1, 0]);
+            assert!(
+                matches!(load(&schema), Err(Error::InvalidHistogramBoundaries { signal_name, .. }) if signal_name == id)
+            );
+            schema[section]["metrics"][0]["advisory"]["explicit_bucket_boundaries"] = valid;
+        }
     }
 
     #[test]

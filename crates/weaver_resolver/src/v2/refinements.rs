@@ -684,6 +684,7 @@ impl RefinementKindSpec for MetricRefinementSpec {
             name,
             instrument,
             unit,
+            advisory,
             attributes,
         } = dep_signal.payload
         else {
@@ -699,6 +700,7 @@ impl RefinementKindSpec for MetricRefinementSpec {
                 name,
                 instrument,
                 unit,
+                advisory,
                 attributes: resolved_attrs,
                 entity_associations: dep_signal.entity_associations,
                 association_origins: dep_signal.association_origins,
@@ -719,6 +721,17 @@ impl RefinementKindSpec for MetricRefinementSpec {
         expanded_groups: &ExpandedGroups,
         catalog: &mut Catalog<'_, C>,
     ) -> Result<Self::Resolved, Vec<Error>> {
+        rules::validate_histogram_boundaries(
+            refinement_id,
+            parent.instrument,
+            &m_ref.advisory,
+            provenance,
+        )
+        .map_err(|err| vec![err])?;
+        let mut advisory = parent.advisory;
+        if let Some(bounds) = &m_ref.advisory.explicit_bucket_boundaries {
+            advisory.explicit_bucket_boundaries = Some(bounds.clone());
+        }
         let empty_ident = HashSet::new();
         let attributes = resolve_refined_attributes(
             parent.attributes,
@@ -749,6 +762,7 @@ impl RefinementKindSpec for MetricRefinementSpec {
             name: parent.name,
             instrument: parent.instrument,
             unit: parent.unit,
+            advisory,
             attributes,
             entity_associations,
             association_origins,

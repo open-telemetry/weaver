@@ -521,6 +521,7 @@ impl ForgeResolvedRegistry {
                 name: metric.name,
                 instrument: metric.instrument,
                 unit: metric.unit,
+                advisory: metric.advisory,
                 attributes,
                 entity_associations: resolve_associations(&metric.entity_associations),
                 common: metric.common,
@@ -562,6 +563,7 @@ impl ForgeResolvedRegistry {
                     name: metric.metric.name,
                     instrument: metric.metric.instrument,
                     unit: metric.metric.unit,
+                    advisory: metric.metric.advisory,
                     attributes,
                     entity_associations: resolve_associations(&metric.metric.entity_associations),
                     common: metric.metric.common,
@@ -1052,6 +1054,7 @@ pub(crate) mod tests {
                     },
                 }],
                 metrics: vec![metric::Metric {
+                    advisory: Default::default(),
                     requirement_level: None,
                     name: SignalId::from("my-metric".to_owned()),
                     instrument: InstrumentSpec::Counter,
@@ -1135,6 +1138,9 @@ pub(crate) mod tests {
                 metrics: vec![metric::MetricRefinement {
                     id: SignalId::from("my-refined-metric".to_owned()),
                     metric: metric::Metric {
+                        advisory: weaver_semconv::v2::metric::MetricAdvisory {
+                            explicit_bucket_boundaries: Some(vec![0.5, 1.0]),
+                        },
                         requirement_level: None,
                         name: SignalId::from("my-metric".to_owned()),
                         instrument: InstrumentSpec::Histogram,
@@ -1315,6 +1321,10 @@ pub(crate) mod tests {
         assert_eq!(refined_metric.metric.name, "my-metric".to_owned().into());
         assert_eq!(refined_metric.metric.instrument, InstrumentSpec::Histogram);
         assert_eq!(refined_metric.metric.unit, "ms");
+        assert_eq!(
+            refined_metric.metric.advisory.explicit_bucket_boundaries,
+            Some(vec![0.5, 1.0])
+        );
         assert_eq!(refined_metric.metric.attributes.len(), 1);
         assert_eq!(refined_metric.metric.attributes[0].base.key, "test.attr");
 
@@ -1428,6 +1438,7 @@ pub(crate) mod tests {
                 ],
                 metrics: vec![
                     metric::Metric {
+                        advisory: Default::default(),
                         requirement_level: None,
                         name: SignalId::from("z-metric".to_owned()),
                         instrument: InstrumentSpec::Counter,
@@ -1438,6 +1449,7 @@ pub(crate) mod tests {
                         provenance: Default::default(),
                     },
                     metric::Metric {
+                        advisory: Default::default(),
                         requirement_level: None,
                         name: SignalId::from("a-metric".to_owned()),
                         instrument: InstrumentSpec::Counter,
@@ -1527,6 +1539,7 @@ pub(crate) mod tests {
                     metric::MetricRefinement {
                         id: SignalId::from("z-metric-ref".to_owned()),
                         metric: metric::Metric {
+                            advisory: Default::default(),
                             requirement_level: None,
                             name: SignalId::from("z-metric".to_owned()),
                             instrument: InstrumentSpec::Counter,
@@ -1540,6 +1553,7 @@ pub(crate) mod tests {
                     metric::MetricRefinement {
                         id: SignalId::from("a-metric-ref".to_owned()),
                         metric: metric::Metric {
+                            advisory: Default::default(),
                             requirement_level: None,
                             name: SignalId::from("a-metric".to_owned()),
                             instrument: InstrumentSpec::Counter,
@@ -1822,6 +1836,7 @@ pub(crate) mod tests {
                     provenance: Default::default(),
                 }],
                 metrics: vec![metric::Metric {
+                    advisory: Default::default(),
                     requirement_level: None,
                     name: SignalId::from("my-metric".to_owned()),
                     instrument: InstrumentSpec::Counter,
@@ -1901,6 +1916,7 @@ pub(crate) mod tests {
                 metrics: vec![metric::MetricRefinement {
                     id: SignalId::from("refined-metric".to_owned()),
                     metric: metric::Metric {
+                        advisory: Default::default(),
                         requirement_level: None,
                         name: SignalId::from("my-metric".to_owned()),
                         instrument: InstrumentSpec::Counter,

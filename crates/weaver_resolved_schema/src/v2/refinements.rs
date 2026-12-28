@@ -75,6 +75,7 @@ mod tests {
             metrics: vec![MetricRefinement {
                 id: "http.server.duration".to_owned().into(),
                 metric: crate::v2::metric::Metric {
+                    advisory: Default::default(),
                     requirement_level: None,
                     name: "http.server.duration".to_owned().into(),
                     instrument: weaver_semconv::v2::metric::InstrumentSpec::Histogram,

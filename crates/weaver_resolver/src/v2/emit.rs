@@ -103,6 +103,7 @@ fn emit_metric(cat: &FinalCatalog, m: ResolvedMetric) -> V2Metric {
         name: m.name,
         instrument: m.instrument,
         unit: m.unit,
+        advisory: m.advisory,
         attributes,
         entity_associations,
         common: m.common,

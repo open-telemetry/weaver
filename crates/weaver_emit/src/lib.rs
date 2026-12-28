@@ -675,6 +675,7 @@ mod tests {
                 }],
                 metrics: vec![
                     Metric {
+                        advisory: Default::default(),
                         name: SignalId::from("test.updowncounter".to_owned()),
                         instrument: InstrumentSpec::UpDownCounter,
                         unit: "1".to_owned(),
@@ -690,6 +691,7 @@ mod tests {
                         provenance: Default::default(),
                     },
                     Metric {
+                        advisory: Default::default(),
                         name: SignalId::from("test.counter".to_owned()),
                         instrument: InstrumentSpec::Counter,
                         unit: "1".to_owned(),
@@ -705,6 +707,7 @@ mod tests {
                         provenance: Default::default(),
                     },
                     Metric {
+                        advisory: Default::default(),
                         name: SignalId::from("test.gauge".to_owned()),
                         instrument: InstrumentSpec::Gauge,
                         unit: "1".to_owned(),
@@ -720,6 +723,7 @@ mod tests {
                         provenance: Default::default(),
                     },
                     Metric {
+                        advisory: Default::default(),
                         name: SignalId::from("test.histogram".to_owned()),
                         instrument: InstrumentSpec::Histogram,
                         unit: "1".to_owned(),

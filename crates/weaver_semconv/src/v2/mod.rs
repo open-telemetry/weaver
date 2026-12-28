@@ -773,6 +773,7 @@ mod tests {
                 },
             }],
             metrics: vec![Metric {
+                advisory: Default::default(),
                 requirement_level: None,
                 name: "http.server.request.duration".into(),
                 instrument: metric::InstrumentSpec::Histogram,
@@ -842,6 +843,7 @@ mod tests {
                 annotations: Default::default(),
             }],
             metric_refinements: vec![MetricRefinement {
+                advisory: Default::default(),
                 id: "custom.http.server.request.duration".into(),
                 r#ref: "http.server.request.duration".into(),
                 attributes: vec![],
@@ -1203,6 +1205,7 @@ mod tests {
 
         let spec_metric = SemConvSpecV2 {
             metrics: vec![Metric {
+                advisory: Default::default(),
                 requirement_level: None,
                 name: "test.metric".into(),
                 instrument: metric::InstrumentSpec::Counter,

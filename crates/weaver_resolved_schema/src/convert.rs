@@ -725,6 +725,7 @@ pub fn convert_v1_to_v2(
                             field: "unit",
                         })?;
                 let metric = V2Metric {
+                    advisory: Default::default(),
                     requirement_level: None,
                     name: metric_name.into(),
                     instrument,

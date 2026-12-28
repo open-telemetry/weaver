@@ -12,7 +12,7 @@ use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::v2::attribute::{AttributeRef, RequirementLevel};
 use weaver_semconv::v2::entity::IdentityAttributeRef;
 use weaver_semconv::v2::entity_association::EntityAssociation as SemconvEntityAssociation;
-use weaver_semconv::v2::metric::InstrumentSpec;
+use weaver_semconv::v2::metric::{InstrumentSpec, MetricAdvisory};
 use weaver_semconv::v2::signal_id::SignalId;
 use weaver_semconv::v2::span::{SpanKindSpec, SpanName};
 use weaver_semconv::v2::CommonFields;
@@ -143,6 +143,7 @@ pub(crate) struct ResolvedMetric {
     pub name: SignalId,
     pub instrument: InstrumentSpec,
     pub unit: String,
+    pub advisory: MetricAdvisory,
     pub attributes: Vec<(Attribute, RequirementLevel)>,
     pub entity_associations: EntityAssociations,
     pub association_origins: BTreeMap<String, SchemaUrl>,
@@ -313,10 +314,19 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             catalog,
         )?;
 
+        if let Err(err) = rules::validate_histogram_boundaries(
+            name,
+            m.instrument,
+            &m.advisory,
+            &indexed_m.provenance,
+        ) {
+            validation_errors.push(err);
+        }
         metrics.push(ResolvedMetric {
             name: name.clone(),
             instrument: m.instrument,
             unit: m.unit.clone(),
+            advisory: m.advisory.clone(),
             attributes,
             entity_associations: EntityAssociations::Raw(m.entity_associations.clone()),
             association_origins: BTreeMap::new(),

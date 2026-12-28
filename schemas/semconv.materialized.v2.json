@@ -1038,6 +1038,10 @@
       "description": "The definition of a metric signal.",
       "type": "object",
       "properties": {
+        "advisory": {
+          "description": "Optional instrument advisory parameters.",
+          "$ref": "#/$defs/MetricAdvisory"
+        },
         "annotations": {
           "description": "Annotations for the attribute or signal.",
           "type": "object",
@@ -1107,6 +1111,22 @@
         "brief",
         "stability"
       ]
+    },
+    "MetricAdvisory": {
+      "description": "Instrument advisory parameters from the OpenTelemetry Metrics API.",
+      "type": "object",
+      "properties": {
+        "explicit_bucket_boundaries": {
+          "description": "Recommended explicit bucket boundaries for a histogram, in the metric's unit.\nThe list must be non-empty, finite and strictly increasing.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false
     },
     "MetricAttribute": {
       "description": "A special type of reference to attributes that remembers metric-specific information.",
@@ -1183,6 +1203,10 @@
       "description": "A refinement of a metric signal, for use in code-gen or specific library application.\n\nA refinement represents a \"view\" of a Metric that is highly optimised for a particular implementation.\ne.g. for HTTP metrics, there may be a refinement that provides only the necessary information for dealing with Java's HTTP\nclient library, and drops optional or extraneous information from the underlying http metric.",
       "type": "object",
       "properties": {
+        "advisory": {
+          "description": "Optional instrument advisory parameters.",
+          "$ref": "#/$defs/MetricAdvisory"
+        },
         "annotations": {
           "description": "Annotations for the attribute or signal.",
           "type": "object",

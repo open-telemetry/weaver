@@ -893,6 +893,19 @@ fn resolve_refinement_parent<C: SchemaCacheLookup>(
         errors.push(err);
         return Ok(None);
     }
+    let has_explicit_bucket_boundaries = parent.has_explicit_bucket_boundaries
+        || (parent.source == GroupSource::Dependency
+            && parent.origin.as_ref().is_some_and(|origin| {
+                cache_lookup
+                    .histogram_boundary_provenance(origin, extends)
+                    .is_some()
+            }));
+    if group.is_v2 && has_explicit_bucket_boundaries {
+        return Err(Error::HistogramBoundariesRequireV2 {
+            signal_name: group.group.id.clone(),
+            provenance: group.provenance.clone().map(Box::new),
+        });
+    }
     if let Some(lineage) = group.group.lineage.as_mut() {
         lineage.extends(extends, parent.r#type.clone());
     }

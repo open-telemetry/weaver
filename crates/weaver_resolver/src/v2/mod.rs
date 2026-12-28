@@ -106,6 +106,7 @@ pub(crate) fn resolve(
         chosen_versions: dep_graph.chosen_versions,
         cache: resolver.cache_ref(),
         pinned_schemas: dep_graph.pinned_schemas,
+        v2_boundary_metrics: resolver.v2_boundary_metrics_snapshot(),
     };
 
     let mut catalog = Catalog::new(&v2_deps, &lookup_ctx);

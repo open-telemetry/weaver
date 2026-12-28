@@ -34,7 +34,7 @@ pub enum SampleInstrument {
 }
 
 /// The data point types of a metric
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(untagged)]
 pub enum DataPoints {
     /// Number data points
@@ -43,6 +43,40 @@ pub enum DataPoints {
     Histogram(Vec<SampleHistogramDataPoint>),
     /// Exponential histogram data points
     ExponentialHistogram(Vec<SampleExponentialHistogramDataPoint>),
+}
+
+impl<'de> Deserialize<'de> for DataPoints {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // Both histogram types accept just attributes and count. Trying the explicit
+        // type first would silently discard exponential buckets and report empty bounds.
+        let points = Vec::<Value>::deserialize(deserializer)?;
+        let has_field = |fields: &[&str]| {
+            points
+                .iter()
+                .any(|point| fields.iter().any(|key| point.get(key).is_some()))
+        };
+        let explicit = has_field(&["explicit_bounds", "bucket_counts"]);
+        let exponential = has_field(&[
+            "scale",
+            "positive",
+            "negative",
+            "zero_count",
+            "zero_threshold",
+        ]);
+        if explicit && exponential {
+            return Err(serde::de::Error::custom(
+                "cannot mix explicit and exponential histogram data points",
+            ));
+        }
+        if points.is_empty() || has_field(&["value"]) {
+            serde_json::from_value(Value::Array(points)).map(Self::Number)
+        } else if exponential {
+            serde_json::from_value(Value::Array(points)).map(Self::ExponentialHistogram)
+        } else {
+            serde_json::from_value(Value::Array(points)).map(Self::Histogram)
+        }
+        .map_err(serde::de::Error::custom)
+    }
 }
 
 /// Represents a single data point of a metric
@@ -519,6 +553,24 @@ mod tests {
 
     fn parse(json: &str) -> SampleMetric {
         serde_json::from_str(json).expect("the fixture parses")
+    }
+
+    #[test]
+    fn conflicting_histogram_boundaries_are_rejected() {
+        let explicit = serde_json::json!({
+            "attributes": [], "count": 0, "explicit_bounds": [1], "bucket_counts": [0, 0]
+        });
+        let exponential = serde_json::json!({"attributes": [], "count": 0, "scale": 2});
+        let mut both = explicit.clone();
+        both["scale"] = 2.into();
+        for points in [
+            vec![explicit.clone(), exponential.clone()],
+            vec![exponential, explicit],
+            vec![both],
+        ] {
+            let error = serde_json::from_value::<DataPoints>(Value::Array(points)).unwrap_err();
+            assert!(error.to_string().contains("explicit and exponential"));
+        }
     }
 
     /// The attributes are the data points together.

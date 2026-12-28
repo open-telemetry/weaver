@@ -9,6 +9,7 @@ use weaver_semconv::v2::attribute::{
     AttributeRef, AttributeUnref, BasicRequirementLevelSpec, RequirementLevel,
 };
 use weaver_semconv::v2::deprecated::Deprecated;
+use weaver_semconv::v2::metric::{InstrumentSpec, MetricAdvisory};
 use weaver_semconv::v2::span::SpanName;
 use weaver_semconv::v2::stability::Stability;
 use weaver_semconv::v2::CommonFields;
@@ -76,6 +77,39 @@ pub(crate) fn inherit_annotations(
     refinement_annotations: &BTreeMap<String, YamlValue>,
 ) -> BTreeMap<String, YamlValue> {
     merge_annotations(parent_annotations.clone(), refinement_annotations)
+}
+
+/// Checks the explicit boundaries supplied by a metric or refinement.
+pub(crate) fn validate_histogram_boundaries(
+    name: &str,
+    instrument: InstrumentSpec,
+    advisory: &MetricAdvisory,
+    provenance: &Provenance,
+) -> Result<(), Error> {
+    let Some(bounds) = &advisory.explicit_bucket_boundaries else {
+        return Ok(());
+    };
+    let reason = if instrument != InstrumentSpec::Histogram {
+        format!("only histogram instruments support explicit boundaries, found `{instrument}`")
+    } else if bounds.is_empty() {
+        "the list must not be empty".to_owned()
+    } else if let Some(i) = bounds.iter().position(|value| !value.is_finite()) {
+        format!("boundary at index {i} must be finite")
+    } else if let Some(i) = bounds.windows(2).position(|pair| pair[0] >= pair[1]) {
+        format!(
+            "boundaries must be strictly increasing, found {} at index {i} and {} at index {}",
+            bounds[i],
+            bounds[i + 1],
+            i + 1
+        )
+    } else {
+        return Ok(());
+    };
+    Err(Error::InvalidHistogramBoundaries {
+        signal_name: name.to_owned(),
+        reason,
+        provenance: Box::new(provenance.clone()),
+    })
 }
 
 /// Validates attribute `unref` entries against parent and refinement constraints.
@@ -215,6 +249,33 @@ mod tests {
     use weaver_semconv::v2::stability::Stability;
     use weaver_semconv::v2::CommonFields;
     use weaver_semconv::YamlValue;
+
+    #[test]
+    fn test_histogram_boundaries() {
+        let source = weaver_semconv::provenance::Provenance::new(
+            "https://example.org/1.0.0".try_into().unwrap(),
+            "metrics.yaml",
+        );
+        let check = |bounds| {
+            validate_histogram_boundaries(
+                "duration",
+                InstrumentSpec::Histogram,
+                &MetricAdvisory {
+                    explicit_bucket_boundaries: Some(bounds),
+                },
+                &source,
+            )
+        };
+        assert!(check(vec![-1.0, 0.0, 0.5]).is_ok());
+        assert!(check(vec![0.0]).is_ok());
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(check(vec![value])
+                .unwrap_err()
+                .to_string()
+                .contains("finite"));
+        }
+        assert!(check(vec![-0.0, 0.0]).is_err());
+    }
 
     fn sample_definition() -> Attribute {
         let mut annotations = BTreeMap::new();
