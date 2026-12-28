@@ -354,7 +354,7 @@ fn from_yaml_str_with_strict(
                     });
                 }
             }
-            match serde_saphyr::from_str_with_options::<RawSemConvSpecV2>(raw_yaml, opts) {
+            match serde_saphyr::from_str_with_options::<RawSemConvSpecV2>(raw_yaml, opts.clone()) {
                 Ok(raw) => Ok(Versioned::V2(raw.into())),
                 Err(_) if !strict && minor > DEFINITION_MINOR_VERSION => {
                     // Written for a newer minor: drop what this build doesn't know and retry.
@@ -362,8 +362,14 @@ fn from_yaml_str_with_strict(
                     let schema = PRUNING_SCHEMA_V2
                         .get_or_init(|| annotate_schema(validator.schema().clone()));
                     let ignored = prune_unknown(&mut pruned, schema);
-                    let raw = serde_json::from_value::<RawSemConvSpecV2>(pruned.clone())
+                    // Preserve YAML scalar coercion for fields such as numeric-looking units.
+                    let pruned_yaml = serde_saphyr::to_string(&pruned)
                         .map_err(|e| better_error(&pruned, raw_yaml, provenance, validator, e))?;
+                    let raw =
+                        serde_saphyr::from_str_with_options::<RawSemConvSpecV2>(&pruned_yaml, opts)
+                            .map_err(|e| {
+                                better_error(&pruned, raw_yaml, provenance, validator, e)
+                            })?;
                     for detail in ignored {
                         warnings.push(Error::IgnoredNewerFormatContent {
                             path: provenance.to_owned(),
@@ -1170,6 +1176,31 @@ attributes:
             .into_result_with_non_fatal()
             .expect("newer minor loads");
         assert!(nfes.is_empty(), "{nfes:?}");
+    }
+
+    #[test]
+    fn test_newer_minor_preserves_unquoted_metric_unit() {
+        for extra_field in ["", "future_field: true\n"] {
+            let spec = format!(
+                "file_format: definition/2.1\n{extra_field}metrics:\n  - name: requests\n    instrument: counter\n    unit: 1\n    brief: Request count\n    stability: stable\n"
+            );
+            let (spec, warnings) = semconv_from_file(&spec)
+                .into_result_with_non_fatal()
+                .expect("unquoted unit loads with or without unknown content");
+            let Versioned::V2(v2) = spec.spec else {
+                panic!("expected v2 spec");
+            };
+            assert_eq!(v2.metrics()[0].unit, "1");
+            if extra_field.is_empty() {
+                assert!(warnings.is_empty(), "{warnings:?}");
+            } else {
+                assert!(matches!(
+                    warnings.as_slice(),
+                    [Error::IgnoredNewerFormatContent { detail, .. }]
+                        if detail == "future_field"
+                ));
+            }
+        }
     }
 
     #[test]

@@ -5,7 +5,7 @@
 //!
 //! Files declaring a minor version newer than [`DEFINITION_MINOR_VERSION`] are loaded leniently:
 //! properties unknown to this build are dropped and unknown variants of open enums degrade as
-//! described by [`VARIANT_POLICIES`]. Files declaring a known minor version are parsed strictly.
+//! described by `VARIANT_POLICIES`. Files declaring a known minor version are parsed strictly.
 
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -182,7 +182,7 @@ pub fn parse_v2_minor(file_format: &str, kind: &str) -> Option<u32> {
     }
 }
 
-/// Marks the schema nodes listed in [`VARIANT_POLICIES`] so [`prune_unknown`] can find them.
+/// Marks the schema nodes listed in `VARIANT_POLICIES` so [`prune_unknown`] can find them.
 #[must_use]
 pub fn annotate_schema(mut schema: Value) -> Value {
     for (index, (location, _)) in VARIANT_POLICIES.iter().enumerate() {
@@ -239,7 +239,7 @@ pub fn check_recognized_annotations(value: &Value) -> Vec<String> {
     issues
 }
 
-/// Checks that every enum and variant type in `schema` has a policy in [`VARIANT_POLICIES`],
+/// Checks that every enum and variant type in `schema` has a policy in `VARIANT_POLICIES`,
 /// that closed enums match their recorded variants, and that open-enum fallbacks exist.
 ///
 /// Returns a list of policy violations (empty when valid).
