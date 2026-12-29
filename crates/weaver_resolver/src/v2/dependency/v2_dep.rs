@@ -170,6 +170,7 @@ impl V2Dependency {
         links
             .iter()
             .map(|link| DepSpanLink {
+                origin: self.source_url(link.provenance.source),
                 r#ref: link.r#ref.clone(),
                 brief: link.brief.clone(),
                 note: link.note.clone(),

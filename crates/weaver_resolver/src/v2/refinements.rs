@@ -811,6 +811,7 @@ impl RefinementKindSpec for SpanRefinementSpec {
         }
         let mut resolved_links = Vec::with_capacity(links.len());
         for link in links {
+            let provenance = link.provenance(catalog.deps(), catalog.cache_lookup());
             let mut link_attributes = Vec::with_capacity(link.attributes.len());
             for (attr, req, origin) in link.attributes {
                 let mapped_attr = catalog.register_inherited_dep_attribute(attr, &origin)?;
@@ -819,6 +820,7 @@ impl RefinementKindSpec for SpanRefinementSpec {
                 link_attributes.push((mapped_attr, req));
             }
             resolved_links.push(ResolvedSpanLink {
+                provenance,
                 r#ref: link.r#ref,
                 brief: link.brief,
                 note: link.note,

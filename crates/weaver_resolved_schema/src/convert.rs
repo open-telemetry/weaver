@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use weaver_semconv::schema_url::SchemaUrl;
-use weaver_semconv::v1::group::GroupType;
+use weaver_semconv::v1::group::{GroupType, InheritedLinkAttribute};
 use weaver_semconv::v2::{signal_id::SignalId, span::SpanName, CommonFields};
 
 use crate::v1::{
@@ -42,11 +42,25 @@ impl From<V2CatalogBuilder> for Vec<V2Attribute> {
 }
 
 impl V2CatalogBuilder {
-    fn from_attributes(mut attributes: Vec<V2Attribute>) -> Self {
-        attributes.sort();
+    fn from_attributes(
+        regular: impl IntoIterator<Item = V2Attribute>,
+        inherited: impl IntoIterator<Item = V2Attribute>,
+    ) -> Self {
+        // Deduplicate by the complete entry, including its source. Only entries
+        // also present in the V1 catalog participate in ordinary V1 lookups.
+        let mut entries = BTreeMap::new();
+        entries.extend(inherited.into_iter().map(|attr| (attr, false)));
+        entries.extend(regular.into_iter().map(|attr| (attr, true)));
+        let mut attributes = Vec::with_capacity(entries.len());
         let mut lookup: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-        for (idx, attr) in attributes.iter().enumerate() {
-            lookup.entry(attr.key.clone()).or_default().push(idx);
+        for (attr, in_v1) in entries {
+            if in_v1 {
+                lookup
+                    .entry(attr.key.clone())
+                    .or_default()
+                    .push(attributes.len());
+            }
+            attributes.push(attr);
         }
         Self { attributes, lookup }
     }
@@ -275,13 +289,27 @@ fn convert_attribute_ref<'a>(
     Ok((attr, v2_ref))
 }
 
-/// Resolves one link attribute by name to a v2 catalog reference. The
-/// resolver already placed the (possibly overridden) attribute in the
-/// catalog, so a miss here is a broken registry and fails loudly.
+/// Rebase the selected attribute origin independently of the link's origin.
+fn inherited_link_attribute(
+    entry: &InheritedLinkAttribute,
+    dependencies: &[SchemaUrl],
+) -> Option<V2Attribute> {
+    let index = dependencies.iter().position(|url| url == &entry.origin)?;
+    Some(V2Attribute::from_definition(
+        &entry.definition,
+        V2Provenance {
+            source: Some(provenance::DependencyRef(index as u32)),
+            ..Default::default()
+        },
+    ))
+}
+
+/// Resolves one link attribute to a V2 catalog reference.
 fn convert_span_link_attribute(
     ar: &weaver_semconv::v1::group::LinkAttributeRef,
     g: &V1Group,
     link: &weaver_semconv::v1::group::SpanLink,
+    dependencies: &[SchemaUrl],
     c: &V1Catalog,
     v2_catalog: &V2CatalogBuilder,
 ) -> Result<span::LinkAttributeRef, crate::error::Error> {
@@ -290,9 +318,37 @@ fn convert_span_link_attribute(
         link_ref: link.r#ref.clone(),
         attribute: ar.r#ref.clone(),
     };
-    let (root, _) = c.root_attribute(&ar.r#ref).ok_or_else(not_found)?;
-    // Overrides produce their own catalog entry during resolution; rebuild
-    // the overridden value to find that entry.
+    if let Some(entry) = &ar.catalog_entry {
+        let attr = inherited_link_attribute(entry, dependencies).ok_or_else(not_found)?;
+        let index = v2_catalog
+            .attributes
+            .binary_search(&attr)
+            .map_err(|_| not_found())?;
+        return Ok(span::LinkAttributeRef {
+            base: V2AttributeRef(index as u32),
+            requirement_level: weaver_semconv::convert::v1_requirement_level_to_v2(
+                ar.requirement_level.clone().unwrap_or_default(),
+            ),
+        });
+    }
+    let (merged, _) = resolve_local_link_attribute(c, ar).ok_or_else(not_found)?;
+    let base = v2_catalog.convert_ref(&merged).ok_or_else(not_found)?;
+    Ok(span::LinkAttributeRef {
+        base,
+        requirement_level: weaver_semconv::convert::v1_requirement_level_to_v2(
+            merged.requirement_level,
+        ),
+    })
+}
+
+/// Rebuilds the attribute value and source group for a link authored in a
+/// V1-resolved registry. Published links already carry their own catalog entry.
+#[must_use]
+pub fn resolve_local_link_attribute<'a>(
+    catalog: &'a V1Catalog,
+    ar: &weaver_semconv::v1::group::LinkAttributeRef,
+) -> Option<(V1Attribute, &'a str)> {
+    let (root, source) = catalog.root_attribute(&ar.r#ref)?;
     let mut merged = root.clone();
     if let Some(brief) = &ar.brief {
         merged.brief = brief.clone();
@@ -306,23 +362,19 @@ fn convert_span_link_attribute(
     if !ar.annotations.is_empty() {
         merged.annotations = Some(ar.annotations.clone());
     }
-    let base = v2_catalog.convert_ref(&merged).ok_or_else(not_found)?;
-    Ok(span::LinkAttributeRef {
-        base,
-        requirement_level: weaver_semconv::convert::v1_requirement_level_to_v2(
-            ar.requirement_level
-                .clone()
-                .unwrap_or_else(|| merged.requirement_level.clone()),
-        ),
-    })
+    if let Some(level) = &ar.requirement_level {
+        merged.requirement_level = level.clone();
+    }
+    Some((merged, source))
 }
 
 /// Converts the span links carried on a v1 group into resolved links;
-/// link attributes map by name to the catalog entries the resolver placed.
+/// link attributes map to the catalog entries the resolver placed.
 fn convert_span_links(
     g: &V1Group,
     span_types: &HashSet<SignalId>,
     validate_targets: bool,
+    dependencies: &[SchemaUrl],
     c: &V1Catalog,
     v2_catalog: &V2CatalogBuilder,
 ) -> Result<Vec<span::SpanLink>, crate::error::Error> {
@@ -338,9 +390,28 @@ fn convert_span_links(
         }
         let mut attributes = Vec::new();
         for ar in link.attributes.iter() {
-            attributes.push(convert_span_link_attribute(ar, g, link, c, v2_catalog)?);
+            attributes.push(convert_span_link_attribute(
+                ar,
+                g,
+                link,
+                dependencies,
+                c,
+                v2_catalog,
+            )?);
         }
+        // The dependency list contains the chosen version of each registry.
+        let provenance = link
+            .provenance
+            .as_ref()
+            .map_or_else(V2Provenance::default, |p| V2Provenance {
+                source: dependencies
+                    .iter()
+                    .position(|url| url.name() == p.schema_url.name())
+                    .map(|idx| provenance::DependencyRef(idx as u32)),
+                path: p.path.clone(),
+            });
         links.push(span::SpanLink {
+            provenance,
             r#ref: SignalId::from(link.r#ref.clone()),
             brief: link.brief.clone(),
             note: link.note.clone(),
@@ -428,7 +499,7 @@ pub fn convert_v1_to_v2(
         V2Provenance::default()
     };
 
-    let attributes: HashSet<V2Attribute> = c
+    let attributes: Vec<_> = c
         .attributes()
         .cloned()
         .map(|a| {
@@ -452,8 +523,14 @@ pub fn convert_v1_to_v2(
             }
         })
         .collect();
-
-    let v2_catalog = V2CatalogBuilder::from_attributes(attributes.into_iter().collect());
+    let inherited = r
+        .groups
+        .iter()
+        .flat_map(|group| &group.span_links)
+        .flat_map(|link| &link.attributes)
+        .filter_map(|attr| attr.catalog_entry.as_deref())
+        .filter_map(|entry| inherited_link_attribute(entry, &deps_list));
+    let v2_catalog = V2CatalogBuilder::from_attributes(attributes, inherited);
 
     let mut spans = Vec::new();
     let mut span_refinements = Vec::new();
@@ -593,8 +670,14 @@ pub fn convert_v1_to_v2(
                 if !is_refinement {
                     let provenance = get_provenance(g);
                     let validate_targets = provenance.source.is_none();
-                    let links =
-                        convert_span_links(g, &span_types, validate_targets, &c, &v2_catalog)?;
+                    let links = convert_span_links(
+                        g,
+                        &span_types,
+                        validate_targets,
+                        &deps_list,
+                        &c,
+                        &v2_catalog,
+                    )?;
                     let span = V2Span {
                         requirement_level: None,
                         r#type: fix_span_group_id(&g.id),
@@ -625,7 +708,8 @@ pub fn convert_v1_to_v2(
                     };
                     let span_type = fix_span_group_id(root_extends_group(&r.groups, extends_group));
                     let provenance = get_provenance(g);
-                    let links = convert_span_links(g, &span_types, false, &c, &v2_catalog)?;
+                    let links =
+                        convert_span_links(g, &span_types, false, &deps_list, &c, &v2_catalog)?;
                     span_refinements.push(V2SpanRefinement {
                         id: fix_span_group_id(&g.id),
                         span: V2Span {
@@ -809,6 +893,9 @@ pub fn convert_v1_to_v2(
         entities,
         attribute_groups,
     };
+    // V1 prefixes base group IDs with `span.`, but V2 orders implicit and
+    // explicit refinements together by their emitted IDs.
+    span_refinements.sort_by(|a, b| a.id.cmp(&b.id));
     let v2_refinements = V2Refinements {
         spans: span_refinements,
         metrics: metric_refinements,
@@ -902,6 +989,7 @@ mod tests {
     /// Builds a minimal span link to the given target type.
     fn link_to(target: &str) -> SpanLink {
         SpanLink {
+            provenance: None,
             r#ref: target.to_owned(),
             brief: None,
             note: None,
@@ -912,6 +1000,7 @@ mod tests {
     /// Builds a minimal link attribute reference with the given overrides.
     fn link_attribute(name: &str, brief: Option<&str>) -> V1LinkAttributeRef {
         V1LinkAttributeRef {
+            catalog_entry: None,
             r#ref: name.to_owned(),
             brief: brief.map(str::to_owned),
             examples: None,
@@ -1006,6 +1095,7 @@ mod tests {
 
         let mut link = link_to("b");
         link.attributes = vec![V1LinkAttributeRef {
+            catalog_entry: None,
             r#ref: "test.key".to_owned(),
             brief: None,
             examples: None,
@@ -2833,8 +2923,8 @@ mod tests {
             provenance: Default::default(),
         };
 
-        let builder1 = V2CatalogBuilder::from_attributes(vec![attr1.clone(), attr2.clone()]);
-        let builder2 = V2CatalogBuilder::from_attributes(vec![attr2.clone(), attr1.clone()]);
+        let builder1 = V2CatalogBuilder::from_attributes([attr1.clone(), attr2.clone()], []);
+        let builder2 = V2CatalogBuilder::from_attributes([attr2.clone(), attr1.clone()], []);
 
         let list1: Vec<_> = builder1.into();
         let list2: Vec<_> = builder2.into();
@@ -2852,7 +2942,7 @@ mod tests {
 
         let key = "test.key".to_owned();
         let atype = AttributeType::PrimitiveOrArray(PrimitiveOrArrayTypeSpec::String);
-        let catalog = V2CatalogBuilder::from_attributes(vec![V2Attribute {
+        let attr = V2Attribute {
             key: key.clone(),
             r#type: atype,
             examples: None,
@@ -2865,7 +2955,8 @@ mod tests {
                 annotations: BTreeMap::new(),
             },
             provenance: Default::default(),
-        }]);
+        };
+        let catalog = V2CatalogBuilder::from_attributes([attr], []);
 
         let result = catalog.convert_ref(&V1Attribute {
             name: key,
@@ -2901,7 +2992,7 @@ mod tests {
         let note = "note".to_owned();
         let stability = Stability::Stable;
         let annotations = BTreeMap::new();
-        let catalog = V2CatalogBuilder::from_attributes(vec![V2Attribute {
+        let attr = V2Attribute {
             key: key.clone(),
             r#type: atype,
             examples: None,
@@ -2913,7 +3004,8 @@ mod tests {
                 annotations: annotations.clone(),
             },
             provenance: Default::default(),
-        }]);
+        };
+        let catalog = V2CatalogBuilder::from_attributes([attr], []);
 
         let result = catalog.convert_ref(&V1Attribute {
             name: key.clone(),

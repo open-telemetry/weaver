@@ -1,4 +1,4 @@
-file_format: resolved/2.0
+file_format: resolved/2.1
 schema_url: https://example.com/a/0.1.0
 dependencies:
   - https://example.com/c/1.1.0
@@ -6,14 +6,26 @@ attribute_catalog:
 - key: c.attr1
   type: string
   brief: Attribute 1 from C v1.1
-  stability: stable
+  stability: development
   provenance:
     source: 0
 registry:
   attributes:
   - 0
   attribute_groups: []
-  spans: []
+  spans:
+  - type: a.process
+    kind: consumer
+    name:
+      note: Process a batch.
+    brief: Processes messages.
+    stability: stable
+    links:
+    - ref: a.process
+    - ref: c.produce
+      attributes: [{base: 0, requirement_level: required}]
+      provenance:
+        source: 0
   events: []
   entities: []
   metrics:

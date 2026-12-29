@@ -302,6 +302,9 @@ pub struct SpanName {
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub struct SpanLink {
+    /// Declaring registry and file, retained when a refinement inherits the link.
+    #[serde(skip)]
+    pub provenance: Option<Provenance>,
     /// The type of the span this link points at (the link's target).
     pub r#ref: String,
     /// The brief description of the link.
@@ -316,12 +319,25 @@ pub struct SpanLink {
     pub attributes: Vec<LinkAttributeRef>,
 }
 
+/// A published link points at a complete catalog entry. Its origin belongs
+/// to the attribute and may differ from the registry that declared the link.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InheritedLinkAttribute {
+    /// Registry defining the attribute, updated when a newer version is selected.
+    pub origin: crate::schema_url::SchemaUrl,
+    /// The exact value, including any overrides on the published link.
+    pub definition: crate::v2::attribute::AttributeDef,
+}
+
 /// A reference to an attribute expected on a span link, carried through
 /// the v1 intermediate representation.
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub struct LinkAttributeRef {
+    /// The publisher's catalog entry, even when its key is not exported.
+    #[serde(skip)]
+    pub catalog_entry: Option<Box<InheritedLinkAttribute>>,
     /// Reference an existing attribute by key.
     pub r#ref: String,
     /// Refines the brief description of the attribute.

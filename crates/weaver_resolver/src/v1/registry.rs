@@ -14,6 +14,8 @@ use crate::v1::dependency::{GroupSource, GroupSummary, ResolvedDependency};
 use crate::v1::exclusion::is_group_excluded;
 use crate::v1::imports::{unmatched_import_errors, GroupWithProvenance, ImportableDependency};
 use crate::v1::upgrade::{upgrade_entity_origin, upgrade_refinement_parent};
+use crate::v2::attributes::upgrade_attribute_content;
+use crate::v2::dependency::V2Dependencies;
 use crate::Error;
 use crate::Error::{DuplicateGroupId, DuplicateGroupName, DuplicateMetricName};
 use globset::Glob;
@@ -27,6 +29,7 @@ use weaver_resolved_schema::convert::v2_namespace_id;
 use weaver_resolved_schema::v1::attribute::{AttributeRef, UnresolvedAttribute};
 use weaver_resolved_schema::v1::lineage::{AttributeLineage, GroupLineage};
 use weaver_resolved_schema::v1::registry::{EntityAssociationOrigins, Group, Registry};
+use weaver_resolved_schema::v2::attribute::Attribute as V2Attribute;
 use weaver_semconv::provenance::Provenance;
 use weaver_semconv::registry_repo::RegistryRepo;
 use weaver_semconv::schema_url::SchemaUrl;
@@ -184,7 +187,7 @@ pub(crate) fn resolve_registry_with_dependencies<C: SchemaCacheLookup>(
         }
     }
     // After the imports, because imported spans carry links of their own.
-    let link_attr_refs = match resolve_span_link_attributes(&ureg, attr_catalog, cache_lookup) {
+    let link_attr_refs = match resolve_span_link_attributes(&mut ureg, attr_catalog, cache_lookup) {
         Ok(refs) => refs,
         Err(e) => return WResult::FatalErr(e),
     };
@@ -402,7 +405,10 @@ pub fn check_root_attribute_id_duplicates(
 }
 
 /// Converts a parsed `GroupSpecWithProvenance` into an `UnresolvedGroup` prior to reference resolution.
-fn group_from_spec(group: GroupSpecWithProvenance) -> UnresolvedGroup {
+fn group_from_spec(mut group: GroupSpecWithProvenance) -> UnresolvedGroup {
+    for link in &mut group.spec.span_links {
+        link.provenance = Some(group.provenance.clone());
+    }
     let attrs = group
         .spec
         .attributes
@@ -1581,19 +1587,20 @@ fn excluded_parent_error(
     })
 }
 
-/// Resolves the attributes referenced by span links into the catalog, like
-/// any other attribute reference.
-///
-/// Returns the resolved refs so the catalog gc keeps the entries alive:
-/// links hold attribute names, not indices, so nothing else references them.
+/// Keep references to locally resolved link attributes alive during catalog
+/// cleanup. Published entries stay on their links until V2 conversion so
+/// they never compete with definitions in the V1 root map.
 fn resolve_span_link_attributes<C: SchemaCacheLookup>(
-    ureg: &UnresolvedRegistry,
+    ureg: &mut UnresolvedRegistry,
     attr_catalog: &mut AttributeCatalog,
     cache_lookup: &C,
 ) -> Result<HashSet<AttributeRef>, Error> {
     let mut link_attr_refs = HashSet::new();
     let mut errors = vec![];
-    for unresolved_group in ureg.groups.iter() {
+    // Only the adapter cache is needed. Each published entry already names
+    // its origin, so upgrades never need a search across direct dependencies.
+    let adapters = V2Dependencies::default();
+    for unresolved_group in &mut ureg.groups {
         if unresolved_group.group.span_links.is_empty() {
             continue;
         }
@@ -1602,8 +1609,20 @@ fn resolve_span_link_attributes<C: SchemaCacheLookup>(
             unresolved_group.visibility.as_ref(),
             &unresolved_group.group.r#type,
         );
-        for link in unresolved_group.group.span_links.iter() {
-            for la in link.attributes.iter() {
+        for link in &mut unresolved_group.group.span_links {
+            for la in &mut link.attributes {
+                if let Some(entry) = &mut la.catalog_entry {
+                    let mut attr =
+                        V2Attribute::from_definition(&entry.definition, Default::default());
+                    entry.origin = upgrade_attribute_content(
+                        &mut attr,
+                        &entry.origin,
+                        &adapters,
+                        cache_lookup,
+                    )?;
+                    entry.definition = (&attr).into();
+                    continue;
+                }
                 let spec = AttributeSpec::Ref {
                     r#ref: la.r#ref.clone(),
                     brief: la.brief.clone(),

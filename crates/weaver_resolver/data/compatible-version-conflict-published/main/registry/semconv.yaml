@@ -3,4 +3,8 @@ imports:
   metrics:
     - c.metric.1
   spans:
+    - a.process
     - c.span.2
+span_refinements:
+  - id: worker.process
+    ref: a.process

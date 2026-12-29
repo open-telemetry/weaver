@@ -1,4 +1,4 @@
-file_format: resolved/2.0
+file_format: resolved/2.1
 schema_url: https://links-consumer.example.com/schemas/1.0.0
 attribute_catalog:
 - key: linkserver.job.id
@@ -34,6 +34,8 @@ registry:
       attributes:
       - base: 0
         requirement_level: required
+      provenance:
+        source: 0
     brief: A process span.
     stability: stable
     provenance:
@@ -81,6 +83,8 @@ refinements:
       attributes:
       - base: 0
         requirement_level: required
+      provenance:
+        source: 0
     brief: A process span.
     stability: stable
     provenance:

@@ -121,16 +121,13 @@ impl<'a, C: SchemaCacheLookup> Catalog<'a, C> {
         for (key, indexed_def) in index.attributes() {
             let def = &indexed_def.item;
             let excluded = is_excluded(&def.common.annotations);
-            let attr = Attribute {
-                key: def.key.clone(),
-                r#type: def.r#type.clone(),
-                examples: def.examples.clone(),
-                common: def.common.clone(),
-                provenance: Provenance {
+            let attr = Attribute::from_definition(
+                def,
+                Provenance {
                     source: None,
                     path: indexed_def.provenance.path.clone(),
                 },
-            };
+            );
             _ = self.local_defs.insert(
                 key.clone(),
                 LocalDef {
