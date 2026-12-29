@@ -526,9 +526,8 @@ pub struct SpanRefinement {
     pub id: SignalId,
     /// The name of the span being refined.
     pub r#ref: SignalId,
-    /// Overrides the span name specification from the referenced base span.
-    /// If set, the entire `name` structure from the refinement replaces the
-    /// base span's `name`; otherwise, the base span's `name` is inherited.
+    /// Refines the span name. A non-empty `templates` list replaces the
+    /// inherited templates. Omit `note` to inherit it or set it to `""` to clear it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<SpanName>,
     /// Attribute and group references, overrides, or inherited attribute removals.

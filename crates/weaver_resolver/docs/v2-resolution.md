@@ -140,7 +140,8 @@ Refinements modify or specialize base signals. The native V2 engine applies fiel
 | `note` | **Inherit if unset** | All signals | If refinement explicitly specifies `note` (even an empty string `""`), it overrides. If omitted (`None`), parent's `note` is inherited. |
 | `stability` | **Inherit if unset** | All signals | Overrides if specified on refinement; otherwise inherited from parent. |
 | `deprecated` | **Inherit if unset** | All signals | Overrides if specified on refinement; otherwise inherited from parent. |
-| span `name` | **Inherit if unset; replace whole** | Span | If refinement specifies `name`, the entire `SpanName` structure replaces the parent's. Otherwise parent's `name` is inherited. |
+| `name.templates` | **Inherit if unset or empty** | Span | A non-empty list replaces all parent templates in the order given. |
+| `name.note` | **Inherit if unset** | Span | A new note replaces the parent note. An empty string (`""`) clears it without changing the templates. |
 | `annotations` | **Deep merge** | All signals | Parent annotations are deep-merged with refinement annotations. On collision of leaf keys, refinement values win. |
 | `entity_associations` | **Inherit if unset; replace whole** | Span, Metric, Event | If `entity_associations` is omitted (`None`), the refinement inherits the parent's associations. If `entity_associations` is specified (including an empty list `[]`), that list replaces the parent's associations. Inherited associations retain their original resolved provenance. |
 | `attributes` | **Precedence: parent < `ref_group` < inline `ref`** | All signals & Entity description | Attribute definitions and overrides merge as described in [Attribute-Reference Overrides](#5-attribute-reference-overrides). Inline `ref:` has the highest precedence, followed by included `ref_group`, followed by parent attributes. |

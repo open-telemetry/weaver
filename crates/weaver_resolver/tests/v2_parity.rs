@@ -224,6 +224,115 @@ fn test_parity_signal_name_preservation() {
 }
 
 #[test]
+fn test_span_refinement_name_inherits_templates_and_note_independently() {
+    let yaml = r#"file_format: definition/2
+attributes:
+  - key: gen_ai.operation.name
+    type: string
+    stability: stable
+    brief: Operation
+  - key: gen_ai.request.model
+    type: string
+    stability: stable
+    brief: Model
+spans:
+  - type: gen_ai.client.inference
+    brief: Inference
+    stability: stable
+    kind: client
+    attributes:
+      - ref: gen_ai.operation.name
+      - ref: gen_ai.request.model
+    name:
+      templates:
+        - "{gen_ai.operation.name} {gen_ai.request.model}"
+        - "{gen_ai.operation.name}"
+      note: Individual systems may specify a different format.
+span_refinements:
+  - id: provider.inference
+    ref: gen_ai.client.inference
+    name:
+      note: Something else
+  - id: custom.inference
+    ref: gen_ai.client.inference
+    name:
+      templates: ["run {gen_ai.operation.name}"]
+  - id: clear.inference
+    ref: gen_ai.client.inference
+    name:
+      note: ""
+"#;
+    for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
+        let resolved = resolve_from_yaml(yaml, target)
+            .into_result_failing_non_fatal()
+            .expect("resolve span refinements");
+        let schema = into_v2(&resolved);
+        let base = &schema.registry.spans[0].name;
+        assert_eq!(base.templates.len(), 2);
+        assert!(base.note.is_some());
+        let name = |id: &str| {
+            &schema
+                .refinements
+                .spans
+                .iter()
+                .find(|r| &*r.id == id)
+                .expect("span refinement")
+                .span
+                .name
+        };
+        let provider = name("provider.inference");
+        assert_eq!(provider.note.as_deref(), Some("Something else"));
+        assert_eq!(provider.templates, base.templates, "{target:?}");
+
+        let custom = name("custom.inference");
+        assert_eq!(custom.templates.len(), 1);
+        assert_eq!(custom.templates[0].pattern, "run {gen_ai.operation.name}");
+        assert_eq!(custom.note, base.note, "{target:?}");
+
+        let cleared = name("clear.inference");
+        assert_eq!(cleared.templates, base.templates);
+        assert_eq!(cleared.note, None);
+    }
+}
+
+#[test]
+fn test_span_refinement_validates_inherited_templates_after_unref() {
+    let yaml = r#"file_format: definition/2
+attributes:
+  - key: operation
+    type: string
+    stability: stable
+    brief: Operation
+spans:
+  - type: request
+    brief: Request
+    stability: stable
+    kind: client
+    attributes:
+      - ref: operation
+    name:
+      templates: ["{operation}"]
+span_refinements:
+  - id: custom.request
+    ref: request
+    name:
+      note: Custom request
+    attributes:
+      - unref: operation
+"#;
+    for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
+        let err = resolve_from_yaml(yaml, target)
+            .into_result_failing_non_fatal()
+            .expect_err("the inherited template still needs the removed attribute");
+        assert!(matches!(
+            err,
+            Error::SpanNameAttributeNotOnSpan { signal_name, attribute_key, .. }
+                if signal_name == "custom.request" && attribute_key == "operation"
+        ));
+    }
+}
+
+#[test]
 fn test_span_name_attribute_not_on_span() {
     let dir = tempfile::tempdir().expect("tempdir");
     let reg_dir = dir.path().join("registry");

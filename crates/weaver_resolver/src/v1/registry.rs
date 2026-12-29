@@ -7,7 +7,7 @@ use crate::graph::entity_lookup::{resolve_entity, EntityResolution};
 use crate::graph::exclusion::is_excluded;
 use crate::graph::merge::merge_annotations;
 use crate::graph::refinement_rules::{
-    validate_attribute_unrefs, validate_entity_identity_refinements,
+    inherit_span_name_fields, validate_attribute_unrefs, validate_entity_identity_refinements,
 };
 use crate::v1::attribute::{AttributeCatalog, AttributeLookup};
 use crate::v1::dependency::{GroupSource, GroupSummary, ResolvedDependency};
@@ -942,8 +942,14 @@ fn inherit_v2_refinement_fields(
     if refinement.group.note.is_none() {
         refinement.group.note = parent.note.clone();
     }
-    if refinement.group.span_name.is_none() {
-        refinement.group.span_name = parent.span_name.clone();
+    if let Some(parent_name) = &parent.span_name {
+        let name = refinement.group.span_name.get_or_insert_default();
+        inherit_span_name_fields(
+            &mut name.templates,
+            &mut name.note,
+            &parent_name.templates,
+            &parent_name.note,
+        );
     }
     if refinement.group.span_links.is_empty() {
         refinement.group.span_links = parent.span_links.clone();

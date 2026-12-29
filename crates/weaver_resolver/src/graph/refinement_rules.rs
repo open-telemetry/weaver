@@ -1,11 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Shared, version-neutral refinement validation rules for attribute `unref`s and entity identity preservation.
+//! Shared, version-neutral refinement inheritance and validation rules.
 
 use std::collections::{HashMap, HashSet};
 use weaver_semconv::provenance::Provenance;
 
 use crate::error::{AttributeRole, Error};
+
+/// Inherit each part of a span name independently. Both representations use
+/// an empty list for omitted templates, but have different template types.
+pub(crate) fn inherit_span_name_fields<T: Clone>(
+    templates: &mut Vec<T>,
+    note: &mut Option<String>,
+    parent_templates: &[T],
+    parent_note: &Option<String>,
+) {
+    if templates.is_empty() {
+        templates.extend_from_slice(parent_templates);
+    }
+    match note.as_deref() {
+        None => note.clone_from(parent_note),
+        Some("") => *note = None,
+        Some(_) => {}
+    }
+}
 
 /// Validates attribute `unref` entries against parent and refinement constraints.
 #[allow(clippy::too_many_arguments)]
