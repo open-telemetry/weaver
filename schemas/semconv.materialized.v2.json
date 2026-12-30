@@ -21,6 +21,17 @@
         }
       }
     },
+    "manifest": {
+      "description": "The manifest of this registry, if available.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ForgeManifest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "refinements": {
       "description": "The set of refinments defined in this registry.",
       "$ref": "#/$defs/Refinements"
@@ -994,6 +1005,17 @@
       "description": "A dependency of a [`ForgeResolvedRegistry`], stored under its schema url.",
       "type": "object",
       "properties": {
+        "manifest": {
+          "description": "The manifest of this dependency, if available.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForgeManifest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "refinements": {
           "description": "The set of refinements defined in this registry.",
           "$ref": "#/$defs/Refinements"
@@ -1007,6 +1029,46 @@
       "required": [
         "registry",
         "refinements"
+      ]
+    },
+    "ForgeManifest": {
+      "description": "The manifest of a registry, as known after resolution.",
+      "type": "object",
+      "properties": {
+        "dependencies": {
+          "description": "The schema URLs of the registry's direct dependencies.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SchemaUrl"
+          }
+        },
+        "description": {
+          "description": "An optional description of the registry.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resolved_registry_uri": {
+          "description": "Only set for published registries.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema_url": {
+          "description": "The schema URL of the registry.",
+          "$ref": "#/$defs/SchemaUrl"
+        },
+        "stability": {
+          "description": "The stability of this registry.",
+          "$ref": "#/$defs/Stability"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "schema_url",
+        "stability"
       ]
     },
     "InstrumentSpec": {

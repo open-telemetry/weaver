@@ -626,6 +626,7 @@ fn unref_parent_in_another_registry_v1_and_v2() {
                 LoadedSemconvRegistry::ResolvedV2 {
                     schema: V2Schema::try_from(parent_v1.clone()).unwrap(),
                     direct_dependencies: vec![],
+                    manifest: None,
                 }
             } else {
                 LoadedSemconvRegistry::Resolved {
@@ -660,6 +661,7 @@ fn unref_parent_in_another_registry_v1_and_v2() {
                 LoadedSemconvRegistry::ResolvedV2 {
                     schema: V2Schema::try_from(parent_v1.clone()).unwrap(),
                     direct_dependencies: vec![],
+                    manifest: None,
                 }
             } else {
                 LoadedSemconvRegistry::Resolved {

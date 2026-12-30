@@ -28,6 +28,8 @@ use weaver_resolved_schema::v2::{
 };
 use weaver_resolver::{Error as ResolverError, SchemaResolver, WeaverResolvedSchema};
 use weaver_semconv::schema_url::SchemaUrl;
+use weaver_semconv::v2::manifest::RegistryManifest;
+use weaver_semconv::v2::stability::Stability;
 
 /// A resolved semantic convention registry used in the context of the template and policy
 /// engines.
@@ -53,6 +55,57 @@ pub struct ForgeResolvedRegistry {
     /// with no entry has unknown dependencies, not none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub dependency_graph: BTreeMap<SchemaUrl, Vec<DependencyEdge>>,
+    /// The manifest of this registry, if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest: Option<ForgeManifest>,
+}
+
+/// The manifest of a registry, as known after resolution.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ForgeManifest {
+    /// The schema URL of the registry.
+    pub schema_url: SchemaUrl,
+    /// An optional description of the registry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The stability of this registry.
+    pub stability: Stability,
+    /// The schema URLs of the registry's direct dependencies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dependencies: Vec<SchemaUrl>,
+    /// Only set for published registries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_registry_uri: Option<String>,
+}
+
+impl From<&RegistryManifest> for ForgeManifest {
+    fn from(manifest: &RegistryManifest) -> Self {
+        match manifest {
+            RegistryManifest::Definition(m) => Self {
+                schema_url: m.schema_url.clone(),
+                description: m.description.clone(),
+                stability: m.stability.clone(),
+                dependencies: m
+                    .dependencies
+                    .iter()
+                    .map(|d| d.schema_url.clone())
+                    .collect(),
+                resolved_registry_uri: None,
+            },
+            RegistryManifest::Publication(m) => Self {
+                schema_url: m.schema_url.clone(),
+                description: m.description.clone(),
+                stability: m.stability.clone(),
+                dependencies: m
+                    .dependencies
+                    .iter()
+                    .map(|d| d.schema_url.clone())
+                    .collect(),
+                resolved_registry_uri: Some(m.resolved_registry_uri.clone()),
+            },
+        }
+    }
 }
 
 /// A directed edge in [`ForgeResolvedRegistry::dependency_graph`].
@@ -118,6 +171,9 @@ pub struct ForgeDependency {
     pub registry: Registry,
     /// The set of refinements defined in this registry.
     pub refinements: Refinements,
+    /// The manifest of this dependency, if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest: Option<ForgeManifest>,
 }
 
 /// Finds the entity matching `name` across `registry.entities` and `refinements.entities`,
@@ -426,11 +482,13 @@ impl ForgeResolvedRegistry {
                 Ok(parts) => parts,
                 Err(e) => return WResult::FatalErr(e),
             };
+            let dep_manifest = resolver.manifest(&dep_url).map(ForgeManifest::from);
             let _ = dependencies.insert(
                 dep_url,
                 ForgeDependency {
                     registry: dep_registry,
                     refinements: dep_refinements,
+                    manifest: dep_manifest,
                 },
             );
         }
@@ -455,12 +513,14 @@ impl ForgeResolvedRegistry {
             })
             .collect();
 
+        let manifest = resolver.manifest(&schema_url).map(ForgeManifest::from);
         let forge_registry = Self {
             schema_url,
             registry,
             refinements,
             dependencies,
             dependency_graph,
+            manifest,
         };
 
         WResult::with_non_fatal_errors(forge_registry, non_fatal_errors)
@@ -2119,6 +2179,155 @@ pub(crate) mod tests {
         assert_eq!(edges(&forge, LEAF), Some(vec![]));
     }
 
+    #[test]
+    fn manifests_are_exposed_on_root_and_dependencies() {
+        use weaver_common::vdir::VirtualDirectoryPath;
+        use weaver_resolver::DefaultSchemaVisitor;
+        use weaver_semconv::registry_repo::RegistryRepo;
+
+        let mut config = weaver_resolver::WeaverResolverConfig::default();
+        config.target = weaver_resolver::ResolutionTarget::V2;
+        let mut resolver = weaver_resolver::WeaverResolver::new(config);
+        let registry_path = VirtualDirectoryPath::LocalFolder {
+            path: "data/dependency_tree/root".to_owned(),
+        };
+        let repo = RegistryRepo::try_new(None, &registry_path, &mut vec![])
+            .expect("failed to create the registry repo");
+        let v2 = match resolver.load_and_resolve_schema(repo, DefaultSchemaVisitor) {
+            WResult::Ok(r) | WResult::OkWithNFEs(r, _) => {
+                r.into_v2().expect("expected a v2 schema")
+            }
+            WResult::FatalErr(e) => panic!("failed to resolve `data/dependency_tree/root`: {e}"),
+        };
+        let forge = match ForgeResolvedRegistry::try_from_resolved_schema(v2, &mut resolver) {
+            WResult::Ok(f) | WResult::OkWithNFEs(f, _) => f,
+            WResult::FatalErr(e) => panic!("failed to build the forge registry: {e}"),
+        };
+
+        let root_manifest = forge.manifest.as_ref().expect("root manifest");
+        assert_eq!(root_manifest.schema_url.as_str(), ROOT);
+
+        for dep_url_str in [MIDDLE, SUB, LEAF] {
+            let dep_url: SchemaUrl = dep_url_str.try_into().unwrap();
+            let dep = forge.dependencies.get(&dep_url).expect("dependency");
+            let dep_manifest = dep.manifest.as_ref().expect("dependency manifest");
+            assert_eq!(dep_manifest.schema_url.as_str(), dep_url_str);
+        }
+
+        let json = serde_json::to_value(&forge).expect("serialize ForgeResolvedRegistry");
+        assert_eq!(json["manifest"]["schema_url"], ROOT);
+        assert_eq!(
+            json["manifest"]["description"],
+            "Depends on middle only. Leaf must not appear as a dependency of root."
+        );
+        assert_eq!(
+            json["dependencies"][MIDDLE]["manifest"]["description"],
+            "Depends on sub, and is depended on by root."
+        );
+    }
+
+    #[test]
+    fn manifests_are_exposed_for_published_v2_registry_and_dependency() {
+        use weaver_common::vdir::VirtualDirectoryPath;
+        use weaver_resolver::DefaultSchemaVisitor;
+        use weaver_semconv::registry_repo::RegistryRepo;
+
+        const CONSUMER: &str = "https://consumer.example.com/schemas/1.0.0";
+        const SERVER: &str = "https://server.example.com/schemas/1.0.0";
+
+        let published_dep_path = VirtualDirectoryPath::LocalFolder {
+            path: "../weaver_resolver/data/registry-test-v2-dep/published".to_owned(),
+        };
+        let mut config = weaver_resolver::WeaverResolverConfig::default();
+        let _ = config
+            .schema_url_overrides
+            .insert(url(SERVER), published_dep_path);
+        config.target = weaver_resolver::ResolutionTarget::V2;
+
+        // 1. Pre-resolved V2 publication manifest as the root registry.
+        let mut resolver = weaver_resolver::WeaverResolver::new(config.clone());
+        let consumer_published_repo = RegistryRepo::try_new(
+            None,
+            &VirtualDirectoryPath::LocalFolder {
+                path: "../weaver_resolver/data/registry-test-v2-dep/consumer_published/registry"
+                    .to_owned(),
+            },
+            &mut vec![],
+        )
+        .expect("consumer_published repo");
+        let resolved_pub =
+            match resolver.load_and_resolve_schema(consumer_published_repo, DefaultSchemaVisitor) {
+                WResult::Ok(r) | WResult::OkWithNFEs(r, _) => r,
+                WResult::FatalErr(e) => panic!("failed to resolve consumer_published: {e}"),
+            };
+        let v2_pub = resolved_pub.into_v2().expect("expected v2 resolved schema");
+        let forge_pub = match ForgeResolvedRegistry::try_from_resolved_schema(v2_pub, &mut resolver)
+        {
+            WResult::Ok(f) | WResult::OkWithNFEs(f, _) => f,
+            WResult::FatalErr(e) => panic!("failed to build forge for consumer_published: {e}"),
+        };
+        let pub_json = serde_json::to_value(&forge_pub).expect("serialize published forge");
+        assert_eq!(pub_json["manifest"]["schema_url"], CONSUMER);
+        assert_eq!(
+            pub_json["manifest"]["description"],
+            "Consumer registry that depends on the server V2 package."
+        );
+        assert_eq!(pub_json["manifest"]["stability"], "development");
+        assert_eq!(
+            pub_json["manifest"]["resolved_registry_uri"],
+            "resolved.yaml"
+        );
+        assert_eq!(pub_json["manifest"]["dependencies"][0], SERVER);
+
+        // 2. Definition consumer depending on a pre-resolved V2 publication manifest.
+        let mut resolver = weaver_resolver::WeaverResolver::new(config);
+        let consumer_repo = RegistryRepo::try_new(
+            None,
+            &VirtualDirectoryPath::LocalFolder {
+                path: "../weaver_resolver/data/registry-test-v2-dep/consumer_registry/registry"
+                    .to_owned(),
+            },
+            &mut vec![],
+        )
+        .expect("consumer_registry repo");
+        let resolved_consumer =
+            match resolver.load_and_resolve_schema(consumer_repo, DefaultSchemaVisitor) {
+                WResult::Ok(r) | WResult::OkWithNFEs(r, _) => r,
+                WResult::FatalErr(e) => panic!("failed to resolve consumer_registry: {e}"),
+            };
+        let v2_consumer = resolved_consumer
+            .into_v2()
+            .expect("expected v2 resolved schema");
+        let forge_consumer =
+            match ForgeResolvedRegistry::try_from_resolved_schema(v2_consumer, &mut resolver) {
+                WResult::Ok(f) | WResult::OkWithNFEs(f, _) => f,
+                WResult::FatalErr(e) => panic!("failed to build forge for consumer_registry: {e}"),
+            };
+        let consumer_json =
+            serde_json::to_value(&forge_consumer).expect("serialize consumer forge");
+        assert_eq!(consumer_json["manifest"]["schema_url"], CONSUMER);
+        assert_eq!(
+            consumer_json["manifest"]["description"],
+            "Consumer registry that depends on the server V2 package."
+        );
+        assert_eq!(
+            consumer_json["dependencies"][SERVER]["manifest"]["schema_url"],
+            SERVER
+        );
+        assert_eq!(
+            consumer_json["dependencies"][SERVER]["manifest"]["description"],
+            "Server semantic conventions."
+        );
+        assert_eq!(
+            consumer_json["dependencies"][SERVER]["manifest"]["stability"],
+            "development"
+        );
+        assert_eq!(
+            consumer_json["dependencies"][SERVER]["manifest"]["resolved_registry_uri"],
+            "resolved.yaml"
+        );
+    }
+
     /// `leaf` sits at the bottom of a diamond, under both `sub` and `branch`.
     #[test]
     fn a_registry_reached_by_two_paths_is_materialized_once() {
@@ -2499,6 +2708,7 @@ pub(crate) mod tests {
             },
             dependencies: BTreeMap::new(),
             dependency_graph: BTreeMap::new(),
+            manifest: None,
         };
 
         let json_val = serde_json::to_value(&empty_forge).expect("serialization should succeed");
@@ -2720,6 +2930,7 @@ pub(crate) mod tests {
         ForgeDependency {
             registry,
             refinements,
+            manifest: None,
         }
     }
 
@@ -2751,6 +2962,7 @@ pub(crate) mod tests {
                     vec![DependencyEdge::new(base_url.clone())],
                 ),
             ]),
+            manifest: None,
         };
         (middle_url, base_url, main)
     }
@@ -3000,6 +3212,7 @@ pub(crate) mod tests {
                     vec![DependencyEdge::new(absent_transitive_url.clone())],
                 ),
             ]),
+            manifest: None,
         };
 
         let entity_ref = EntityRef {

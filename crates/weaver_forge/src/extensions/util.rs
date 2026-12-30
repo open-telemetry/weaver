@@ -306,6 +306,7 @@ mod tests {
                 events: vec![],
                 entities: vec![],
             },
+            manifest: None,
         }
     }
 
@@ -363,6 +364,7 @@ mod tests {
                     )],
                 ),
             ]),
+            manifest: None,
         }
     }
 

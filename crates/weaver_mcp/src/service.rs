@@ -782,6 +782,7 @@ mod tests {
             },
             dependencies: Default::default(),
             dependency_graph: Default::default(),
+            manifest: None,
         }
     }
 
@@ -1663,6 +1664,7 @@ mod tests {
             let dependency = ForgeDependency {
                 registry: make_test_registry().registry,
                 refinements: make_test_registry().refinements,
+                manifest: None,
             };
             let _ = registry.dependencies.insert(
                 "https://opentelemetry.io/schemas/1.37.0"
