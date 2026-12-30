@@ -3,6 +3,7 @@
 //! The OTLP/gRPC services and the OTLP/HTTP endpoints, as axum routers that
 //! queue exports for the checker.
 
+use std::io::Read;
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -12,7 +13,10 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::Router;
+use flate2::read::MultiGzDecoder;
 use prost::Message;
+use tokio::sync::Semaphore;
+use tonic::codec::CompressionEncoding;
 use tonic::service::Routes;
 use tonic::{Code, Request, Response, Status};
 use weaver_common::vdir::ByteSizeLimit;
@@ -44,6 +48,9 @@ use super::grpc_stubs::proto::collector::trace::v1::{
 };
 use super::OtlpRequest;
 
+/// Maximum number of concurrent blocking gzip decompression tasks.
+const MAX_CONCURRENT_GZIP_DECODES: usize = 4;
+
 /// Queues OTLP exports for the checker.
 ///
 /// An export is acknowledged only after it is queued, so an exporter that waits
@@ -52,6 +59,7 @@ use super::OtlpRequest;
 pub struct OtlpReceiver {
     state: Arc<AppState>,
     max_message_bytes: Option<usize>,
+    gzip_permits: Arc<Semaphore>,
 }
 
 impl OtlpReceiver {
@@ -62,6 +70,7 @@ impl OtlpReceiver {
         Self {
             state,
             max_message_bytes,
+            gzip_permits: Arc::new(Semaphore::new(MAX_CONCURRENT_GZIP_DECODES)),
         }
     }
 
@@ -70,21 +79,25 @@ impl OtlpReceiver {
         let limit = self.max_message_bytes.unwrap_or(usize::MAX);
         Routes::new(
             LogsServiceServer::new(self.clone())
+                .accept_compressed(CompressionEncoding::Gzip)
                 .max_decoding_message_size(limit)
                 .max_encoding_message_size(limit),
         )
         .add_service(
             MetricsServiceServer::new(self.clone())
+                .accept_compressed(CompressionEncoding::Gzip)
                 .max_decoding_message_size(limit)
                 .max_encoding_message_size(limit),
         )
         .add_service(
             TraceServiceServer::new(self.clone())
+                .accept_compressed(CompressionEncoding::Gzip)
                 .max_decoding_message_size(limit)
                 .max_encoding_message_size(limit),
         )
         .add_service(
             ProfilesServiceServer::new(self.clone())
+                .accept_compressed(CompressionEncoding::Gzip)
                 .max_decoding_message_size(limit)
                 .max_encoding_message_size(limit),
         )
@@ -227,15 +240,82 @@ fn http_error(status: StatusCode, code: Code, message: &str) -> axum::response::
     )
 }
 
-/// Whether the body is uncompressed binary protobuf.
-fn is_plain_protobuf(headers: &HeaderMap) -> bool {
+/// Decompresses a gzip-encoded OTLP/HTTP body, enforcing `max_bytes` if set.
+fn decompress_gzip(
+    body: &[u8],
+    max_bytes: Option<usize>,
+) -> Result<Bytes, (StatusCode, Code, &'static str)> {
+    let mut decompressed = Vec::new();
+    let read = match max_bytes {
+        Some(max) => MultiGzDecoder::new(body)
+            .take((max as u64).saturating_add(1))
+            .read_to_end(&mut decompressed),
+        None => MultiGzDecoder::new(body).read_to_end(&mut decompressed),
+    };
+    if read.is_err() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Code::InvalidArgument,
+            "the gzip body could not be decompressed",
+        ));
+    }
+    if max_bytes.is_some_and(|max| decompressed.len() > max) {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Code::OutOfRange,
+            "decompressed gzip body exceeds size limit",
+        ));
+    }
+    Ok(Bytes::from(decompressed))
+}
+
+/// Validates Content-Type / Content-Encoding and decompresses gzip payloads.
+async fn decode_http_body(
+    headers: &HeaderMap,
+    body: Bytes,
+    max_bytes: Option<usize>,
+    gzip_permits: &Semaphore,
+) -> Result<Bytes, (StatusCode, Code, &'static str)> {
     let header = |name| headers.get(name).and_then(|value| value.to_str().ok());
     let media_type = header(CONTENT_TYPE)
         .and_then(|value| value.split(';').next())
         .map(str::trim);
-    let encoding = header(CONTENT_ENCODING).unwrap_or("identity");
-    media_type.is_some_and(|media_type| media_type.eq_ignore_ascii_case(PROTOBUF))
-        && encoding.eq_ignore_ascii_case("identity")
+    if !media_type.is_some_and(|m| m.eq_ignore_ascii_case(PROTOBUF)) {
+        return Err((
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            Code::InvalidArgument,
+            "only application/x-protobuf bodies are supported",
+        ));
+    }
+
+    let encoding = header(CONTENT_ENCODING).unwrap_or("identity").trim();
+    if encoding.eq_ignore_ascii_case("identity") {
+        return Ok(body);
+    }
+    if !encoding.eq_ignore_ascii_case("gzip") {
+        return Err((
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            Code::InvalidArgument,
+            "unsupported Content-Encoding; only identity and gzip are supported",
+        ));
+    }
+
+    let _permit = gzip_permits.acquire().await.map_err(|_| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Code::Unavailable,
+            "the OTLP receiver has stopped",
+        )
+    })?;
+    tokio::task::spawn_blocking(move || decompress_gzip(body.as_ref(), max_bytes))
+        .await
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Code::Internal,
+                "failed to decompress gzip body",
+            )
+        })?
 }
 
 /// Handles one OTLP/HTTP export.
@@ -244,13 +324,17 @@ async fn export_http<T: HttpExport>(
     headers: HeaderMap,
     body: Bytes,
 ) -> axum::response::Response {
-    if !is_plain_protobuf(&headers) {
-        return http_error(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            Code::InvalidArgument,
-            "only uncompressed application/x-protobuf bodies are supported",
-        );
-    }
+    let body = match decode_http_body(
+        &headers,
+        body,
+        receiver.max_message_bytes,
+        &receiver.gzip_permits,
+    )
+    .await
+    {
+        Ok(body) => body,
+        Err((status, code, message)) => return http_error(status, code, message),
+    };
     let Ok(request) = T::decode(body) else {
         return http_error(
             StatusCode::BAD_REQUEST,

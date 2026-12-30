@@ -37,7 +37,7 @@ gix = { version = "0.90.0", default-features = false, features = [
     "sha1",
 ] }
 gix-reqwest.workspace = true
-flate2 = "1.1.4"
+flate2.workspace = true
 tar = "0.4.43"
 zip.workspace = true
 

@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- Support gzip-compressed OTLP/HTTP (`Content-Encoding: gzip`) and OTLP/gRPC payloads in `live-check` and `infer`, bounded by `max_message_size`. Fixes [#1979](https://github.com/open-telemetry/weaver/issues/1979) - ([#2002](https://github.com/open-telemetry/weaver/pull/2002) by @saswatdutta1310)
 - v2: accept any `2.x` minor version of `definition`, `definition_manifest` and `manifest` file formats (e.g. `definition/2.1`) - ([#2036](https://github.com/open-telemetry/weaver/pull/2036) by @lmolkova)
 
 - Live-check matcher `signal` takes a signal id, so it can name a v2 metric, event or span refinement: samples are then checked against the refinement's attributes and requirement levels instead of the base signal's. Fixes [#1921](https://github.com/open-telemetry/weaver/issues/1921) - ([#2025](https://github.com/open-telemetry/weaver/pull/2025) by @jerbly)

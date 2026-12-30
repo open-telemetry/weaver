@@ -83,7 +83,7 @@ Options for OTLP ingest:
 
 - `--otlp-grpc-address`: Address the gRPC OTLP listener binds to. Defaults to `127.0.0.1` (loopback only); set it to a specific interface address, or to `0.0.0.0` to listen on all of them. The HTTP OTLP listener and the admin listener bind to the same address.
 - `--otlp-grpc-port`: Port used by the gRPC OTLP listener. Defaults to `4317`. `0` picks a free port, which the startup log reports.
-- `--otlp-http-port`: Port used by the HTTP OTLP listener. Defaults to `4318`. `0` picks a free port, which the startup log reports. It accepts uncompressed binary protobuf (`http/protobuf`) on `/v1/traces`, `/v1/metrics`, `/v1/logs` and `/v1development/profiles`; JSON and gzip bodies get `415`.
+- `--otlp-http-port`: Port used by the HTTP OTLP listener. Defaults to `4318`. `0` picks a free port, which the startup log reports. It accepts binary protobuf (`http/protobuf`, uncompressed or `gzip`-compressed) on `/v1/traces`, `/v1/metrics`, `/v1/logs` and `/v1development/profiles`; JSON and other encodings get `415`.
 - `--admin-port`: Port used by the HTTP admin port (endpoints: /health, /stop, /report, /shutdown). Must differ from the OTLP ports.
 - `--inactivity-timeout`: Max inactivity time in seconds before stopping the listener. Ignored with `--output=http`, where the client stops the run.
 
