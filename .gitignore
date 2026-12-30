@@ -48,8 +48,9 @@ lcov.info
 output.json
 resolved-schema.yaml
 
-# Ignore the temporary repo dir created by `cargo xtask history` command
-history-temp-repo/
+# Ignore the temporary dirs created by `cargo xtask history` and `schema-compat`
+history-temp/
+schema-compat-temp-repo/
 
 # Exclude patch files
 *.patch

@@ -55,7 +55,6 @@ refinements:
       requirement_level: required
     - base: 2
       requirement_level: recommended
-    requirement_level: recommended
     brief: Refined consumer request count
     stability: stable
   - id: deep.server.duration

@@ -1,0 +1,45 @@
+file_format: definition/2
+metric_refinements:
+  - id: myapp.request.duration
+    ref: myapp.request.duration
+    attributes:
+      - ref: myapp.host
+        requirement_level: recommended
+  - id: lenient.request.duration
+    ref: myapp.request.duration
+    attributes:
+      - ref: myapp.host
+        brief: Refined host.
+        requirement_level:
+          conditionally_required: If the host is a name.
+  - id: other.request.duration
+    ref: myapp.request.duration
+    attributes:
+      - ref: myapp.host
+        requirement_level: recommended
+event_refinements:
+  - id: lenient.request.failed
+    ref: myapp.request.failed
+    attributes:
+      - ref: myapp.host
+        brief: Refined host.
+        requirement_level:
+          conditionally_required: If the host is a name.
+  - id: other.request.failed
+    ref: myapp.request.failed
+    attributes:
+      - ref: myapp.host
+        requirement_level: recommended
+span_refinements:
+  - id: lenient.request
+    ref: myapp.request
+    attributes:
+      - ref: myapp.host
+        brief: Refined host.
+        requirement_level:
+          conditionally_required: If the host is a name.
+  - id: other.request
+    ref: myapp.request
+    attributes:
+      - ref: myapp.host
+        requirement_level: recommended

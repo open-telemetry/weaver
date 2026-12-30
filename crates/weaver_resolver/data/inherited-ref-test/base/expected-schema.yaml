@@ -17,7 +17,6 @@ registry:
     attributes:
     - base: 0
       requirement_level: recommended
-    requirement_level: recommended
     brief: Metric defined by base.
     stability: stable
   events: []
@@ -32,7 +31,6 @@ refinements:
     attributes:
     - base: 0
       requirement_level: recommended
-    requirement_level: recommended
     brief: Metric defined by base.
     stability: stable
   events: []

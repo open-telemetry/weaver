@@ -1,113 +1,111 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::git::remote_tags;
+use anyhow::Context;
 use assert_cmd::Command;
-use gix::clone::PrepareFetch;
-use gix::create::{self, Kind};
-use gix::{open, progress, Repository};
 use semver::Version;
 use std::fs;
-use std::sync::atomic::AtomicBool;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const REPO_URL: &str = "https://github.com/open-telemetry/semantic-conventions.git";
+const REPO_URL: &str = "https://github.com/open-telemetry/semantic-conventions";
+const TEMP_DIR: &str = "history-temp";
 /// Minimum supported semantic-conventions tag (v1.26.0 and v1.27.0 contain
 /// non-compliant YAML 1.2 multiline quoted scalar indentation in exception.yaml).
 const START_TAG: &str = "v1.28.0";
-const TEMP_REPO_DIR: &str = "history-temp-repo";
+/// Minimum semantic-conventions tag checked with `--v2`.
+const V2_START_TAG: &str = "v1.46.0";
 
-/// Get the git repository, no checkout
-#[cfg(not(tarpaulin_include))]
-fn get_repo() -> anyhow::Result<Repository> {
-    let _ = fs::remove_dir_all(TEMP_REPO_DIR);
-    let _ = fs::create_dir(TEMP_REPO_DIR);
-    let mut fetch = PrepareFetch::new(
-        REPO_URL,
-        TEMP_REPO_DIR,
-        Kind::WithWorktree,
-        create::Options {
-            destination_must_be_empty: Some(true),
-            fs_capabilities: None,
-            object_hash: None,
-        },
-        open::Options::isolated(),
-    )?;
-
-    let (repo, _) = fetch.fetch_only(progress::Discard, &AtomicBool::new(false))?;
-    Ok(repo)
+fn parse_version(tag: &str) -> anyhow::Result<Version> {
+    Version::parse(tag.trim_start_matches(char::is_alphabetic))
+        .with_context(|| format!("The provided version `{tag}` is not a valid semver."))
 }
 
-/// Get the list of tags from the git repository filtered by the start version
+/// Downloads the release archive of `tag` into `TEMP_DIR`.
 #[cfg(not(tarpaulin_include))]
-fn get_versions_from_git(repo: &Repository, start_semver: Version) -> anyhow::Result<Vec<String>> {
-    let tags: Vec<String> = repo
-        .references()?
-        .tags()?
-        .filter_map(|reference| {
-            let reference = reference.ok()?;
-            let tag = reference.name().shorten().to_string();
-
-            // Ignore tags with a lower version than the start tag
-            let version_str = tag.trim_start_matches(char::is_alphabetic);
-            if let Ok(version) = Version::parse(version_str) {
-                if version >= start_semver {
-                    Some(tag)
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        })
-        .collect();
-    Ok(tags)
+fn download(tag: &str) -> anyhow::Result<PathBuf> {
+    let path = Path::new(TEMP_DIR).join(format!("{tag}.zip"));
+    let status = std::process::Command::new("curl")
+        .args(["-fsSL", "--retry", "3", "-o"])
+        .arg(&path)
+        .arg(format!("{REPO_URL}/archive/refs/tags/{tag}.zip"))
+        .status()
+        .context("Failed to run curl.")?;
+    anyhow::ensure!(status.success(), "Failed to download the {tag} archive.");
+    Ok(path)
 }
 
-/// Run registry check on every semconv version starting from start_version
+/// Runs `weaver registry check` on a release archive; returns true on success.
+#[cfg(not(tarpaulin_include))]
+fn check(tag: &str, archive: &Path, v2: bool) -> anyhow::Result<bool> {
+    let label = if v2 {
+        format!("{tag} --v2")
+    } else {
+        tag.to_owned()
+    };
+    let mut cmd = Command::cargo_bin("weaver").context("Failed to create the cargo command.")?;
+    cmd.args(["--quiet", "registry", "check", "-r"])
+        .arg(format!("{}[model]", archive.display()));
+    if v2 {
+        cmd.arg("--v2");
+    }
+    let output = cmd
+        .timeout(Duration::from_secs(120))
+        .output()
+        .context("Failed to execute the weaver process.")?;
+
+    if output.status.success() {
+        println!("Success for: {label}");
+        return Ok(true);
+    }
+    println!("Failure for: {label}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    if !stdout.is_empty() {
+        println!("{stdout}");
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !stderr.is_empty() {
+        eprintln!("{stderr}");
+    }
+    Ok(false)
+}
+
+/// Runs registry check on every semconv release starting from start_version,
+/// and with `--v2` on releases starting from `V2_START_TAG`.
 #[cfg(not(tarpaulin_include))]
 pub fn run(start_version: Option<String>) -> anyhow::Result<()> {
-    use anyhow::Context;
+    let start = parse_version(start_version.as_deref().unwrap_or(START_TAG))?;
+    let v2_start = parse_version(V2_START_TAG)?.max(start.clone());
+    let tags: Vec<_> = remote_tags(&format!("{REPO_URL}.git"))
+        .context("Failed to list the semconv tags.")?
+        .into_iter()
+        .filter(|(version, _)| *version >= start)
+        .collect();
+    println!(
+        "Checking versions: {:?}",
+        tags.iter().map(|(_, tag)| tag).collect::<Vec<_>>()
+    );
 
-    let start_version = start_version.unwrap_or(START_TAG.to_string());
-    let start_semver = Version::parse(start_version.trim_start_matches(char::is_alphabetic))
-        .context(format!(
-            "The provided version `{start_version}` is not a valid semver."
-        ))?;
-    let repo = get_repo().context("Failed to fetch the semconv repo.")?;
-    let versions =
-        get_versions_from_git(&repo, start_semver).context("Failed to get the tag list.")?;
-    let _ = fs::remove_dir_all(TEMP_REPO_DIR);
-    println!("Checking versions: {versions:?}");
-    let mut failed = false;
-    for version in versions {
-        let mut cmd =
-            Command::cargo_bin("weaver").context("Failed to create the cargo command.")?;
-        let output = cmd
-            .arg("--quiet")
-            .arg("registry")
-            .arg("check")
-            .arg("-r")
-            .arg(format!("{REPO_URL}@{version}[model]"))
-            .timeout(Duration::from_secs(60))
-            .output()
-            .context("Failed to execute the weaver process.")?;
-
-        if output.status.success() {
-            println!("Success for: {version}");
-        } else {
-            failed = true;
-            println!("Failure for: {version}");
-            let stdout = String::from_utf8(output.stdout).context("Invalid UTF-8")?;
-            if !stdout.is_empty() {
-                println!("{stdout}");
-            }
-            let stderr = String::from_utf8(output.stderr).context("Invalid UTF-8")?;
-            if !stderr.is_empty() {
-                eprintln!("{stderr}");
-            }
-        }
-    }
-    if failed {
+    let _ = fs::remove_dir_all(TEMP_DIR);
+    fs::create_dir_all(TEMP_DIR)?;
+    let result = check_all(&tags, &v2_start);
+    let _ = fs::remove_dir_all(TEMP_DIR);
+    if !result? {
         anyhow::bail!("Some versions failed the registry check.");
     }
     Ok(())
+}
+
+/// Returns true if every check passed.
+#[cfg(not(tarpaulin_include))]
+fn check_all(tags: &[(Version, String)], v2_start: &Version) -> anyhow::Result<bool> {
+    let mut ok = true;
+    for (version, tag) in tags {
+        let archive = download(tag)?;
+        ok &= check(tag, &archive, false)?;
+        if version >= v2_start {
+            ok &= check(tag, &archive, true)?;
+        }
+    }
+    Ok(ok)
 }

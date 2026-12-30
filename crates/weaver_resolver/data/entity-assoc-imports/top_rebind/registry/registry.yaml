@@ -12,7 +12,6 @@ entities:
   # Shares a name with the `host` of base, and nothing else. The imported
   # metric is not associated with this entity.
   - type: host
-    requirement_level: recommended
     stability: stable
     brief: A host, defined independently in top_rebind.
     identity:

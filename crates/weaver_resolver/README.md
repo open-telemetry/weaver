@@ -121,8 +121,8 @@ verify schema correctness and engine parity:
   is irrelevant, but array order remains significant (e.g. span name template evaluation order, attribute
   catalog indices, enum member order). On mismatch, the test prints a colored unified diff.
 - **Warnings policy**: By default, unexpected non-fatal errors fail the test. The harness ignores a fixed set
-  of known non-fatal warnings (`UnstableFileFormat`, `LegacyRegistryManifest`, `DeprecatedVersionField`,
-  `MissingManifestFileFormat`, and `InvalidGroupUsesPrefix` for prefix fixtures). Any additional non-fatal
+  of known non-fatal warnings (`LegacyRegistryManifest`, `DeprecatedVersionField`, `MissingManifestFileFormat`,
+  and `InvalidGroupUsesPrefix` for prefix fixtures). Any additional non-fatal
   warnings must be captured in `expected-warnings.json`.
 - **Per-fixture settings**: An optional `settings.yaml` can be placed in any test directory to configure:
   - `schema_url`: Fixed schema URL for the registry.

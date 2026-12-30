@@ -37,7 +37,6 @@ attribute_groups:
 
 metrics:
   - name: base.metric
-    requirement_level: recommended
     instrument: histogram
     unit: s
     brief: Base metric
@@ -53,7 +52,7 @@ metrics:
       - ref_group: test.group
 
 metric_refinements:
-  - id: metric.refined.metric
+  - id: refined.metric
     ref: base.metric
     brief: Refined metric
     annotations:
@@ -67,7 +66,6 @@ metric_refinements:
       - ref_group: test.refine.extras
 spans:
   - type: base.span
-    requirement_level: recommended
     kind: client
     name:
       note: "base span"
@@ -75,24 +73,22 @@ spans:
     stability: stable
 
 span_refinements:
-  - id: span.refined.span
+  - id: refined.span
     ref: base.span
     brief: Refined span
 
 events:
   - name: base.event
-    requirement_level: recommended
     brief: Base event
     stability: stable
 
 event_refinements:
-  - id: event.refined.event
+  - id: refined.event
     ref: base.event
     brief: Refined event
 
 entities:
   - type: base.entity
-    requirement_level: recommended
     identity:
       - ref: test.attr
     description:
@@ -101,7 +97,7 @@ entities:
     stability: stable
 
 entity_refinements:
-  - id: entity.refined.entity
+  - id: refined.entity
     ref: base.entity
     brief: Refined entity
     identity:

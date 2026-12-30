@@ -20,7 +20,6 @@ registry:
       requirement_level: recommended
     entity_associations:
     - type: imported.entity.a
-    requirement_level: recommended
     brief: a fun span
     note: my fun span
     stability: beta
@@ -71,7 +70,6 @@ refinements:
       requirement_level: recommended
     entity_associations:
     - type: imported.entity.a
-    requirement_level: recommended
     brief: a fun span
     note: my fun span
     stability: beta

@@ -203,5 +203,5 @@ See [Semantic Conventions Schemas](/schemas/semconv-schemas.md) and [Define Your
 
 | Manifest Field | Manifest Type | Description |
 | :--- | :--- | :--- |
-| `dependencies[].registry_path` | Definition & Publication (`manifest/2.0` and legacy v1) | Optional `vdir` location of the dependency registry when it is not hosted directly at its `schema_url`. |
+| `dependencies[].registry_path` | Definition & Publication (`manifest/2.0` and legacy v1) | Optional `vdir` location of the dependency registry. When omitted, the `schema_url` is fetched instead: as a remote file (a publication manifest), or as a remote archive when it ends with `.zip`/`.tar.gz`. |
 | `resolved_registry_uri` | Publication (`manifest/2.0`) | Location of the packaged resolved schema (`resolved.yaml`). Can be a relative path (resolved relative to the manifest's `vdir`) or a standalone `vdir` string. |

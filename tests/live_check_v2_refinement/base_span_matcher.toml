@@ -1,0 +1,4 @@
+[[live-check.matchers]]
+id = "base.span"
+sample_type = "span"
+signal = "myapp.request"

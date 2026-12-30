@@ -33,10 +33,14 @@ dependencies:
 
 The `schema_url` of a dependency is required. It uniquely identifies the
 dependency registry and its version, and is what provenance tracking and
-version conflict resolution key on. It does not have to be a URL the registry
-can actually be fetched from — the files themselves are located via
-`registry_path` (a [Virtual Directory (`vdir`)](vdir.md) string) — but it must
-follow the OTel schema URL format and include a version segment.
+version conflict resolution key on. It must follow the OTel schema URL format
+and include a version segment.
+
+`registry_path` (a [Virtual Directory (`vdir`)](vdir.md) string) is optional.
+Without it, weaver fetches the dependency from its `schema_url`, which must then
+serve a publication manifest (`manifest/2.0`), or a `.zip`/`.tar.gz` archive if
+the URL ends with that extension. Set `registry_path` when the registry is
+hosted elsewhere.
 
 Legacy manifests that identify themselves with `schema_base_url` +
 `semconv_version` instead of `schema_url` may still declare a dependency by

@@ -397,7 +397,7 @@ pub enum Error {
         id: String,
         /// The signal the matcher names.
         signal: String,
-        /// The kind of name the signal must be, for example `a span type`.
+        /// The kind of signal it must name, for example `a span or span refinement`.
         expected: String,
     },
 

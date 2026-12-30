@@ -19,7 +19,6 @@ refinements:
     - type: host
       provenance:
         source: 0
-    requirement_level: recommended
     brief: Refined in middle.
     stability: stable
   events: []

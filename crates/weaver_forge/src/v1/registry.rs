@@ -18,7 +18,6 @@ use weaver_semconv::deprecated::Deprecated;
 use weaver_semconv::v1::any_value::AnyValueSpec;
 use weaver_semconv::v1::entity_association::EntityAssociation;
 use weaver_semconv::v1::group::{GroupType, InstrumentSpec, SpanKindSpec};
-use weaver_semconv::v1::signal_requirement_level::SignalRequirementLevel;
 use weaver_semconv::v1::stability::Stability;
 use weaver_semconv::YamlValue;
 
@@ -103,13 +102,6 @@ pub struct ResolvedGroup {
     /// Note: This field is required if type is metric.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,
-    /// The requirement level of the signal (metric, span, event, entity).
-    /// This is a v2-only concept carried through the v1 intermediate
-    /// representation; it is omitted from v1 serialization and the v1 json schema.
-    #[serde(default)]
-    #[serde(skip_serializing)]
-    #[schemars(skip)]
-    pub requirement_level: Option<SignalRequirementLevel>,
     /// The name of the event. If not specified, the prefix is used.
     /// If prefix is empty (or unspecified), name is required.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -182,7 +174,6 @@ impl ResolvedGroup {
             metric_name: group.metric_name.clone(),
             instrument: group.instrument.clone(),
             unit: group.unit.clone(),
-            requirement_level: group.requirement_level.clone(),
             name: group.name.clone(),
             lineage,
             display_name: group.display_name.clone(),
@@ -255,7 +246,6 @@ impl ResolvedRegistry {
                     metric_name: group.metric_name.clone(),
                     instrument: group.instrument.clone(),
                     unit: group.unit.clone(),
-                    requirement_level: group.requirement_level.clone(),
                     name: group.name.clone(),
                     lineage,
                     display_name: group.display_name.clone(),
@@ -321,7 +311,6 @@ mod tests {
                     metric_name: None,
                     instrument: None,
                     unit: None,
-                    requirement_level: None,
                     name: None,
                     lineage: None,
                     display_name: None,
@@ -348,7 +337,6 @@ mod tests {
                     metric_name: None,
                     instrument: None,
                     unit: None,
-                    requirement_level: None,
                     name: None,
                     lineage: None,
                     display_name: None,
@@ -375,7 +363,6 @@ mod tests {
                     metric_name: None,
                     instrument: None,
                     unit: None,
-                    requirement_level: None,
                     name: None,
                     lineage: None,
                     display_name: None,
@@ -430,7 +417,6 @@ mod tests {
                 metric_name: Some("hw.errors".to_owned()),
                 instrument: None,
                 unit: None,
-                requirement_level: None,
                 name: None,
                 lineage: Some(lineage),
                 display_name: None,
@@ -491,7 +477,6 @@ mod tests {
             metric_name: None,
             instrument: None,
             unit: None,
-            requirement_level: None,
             name: None,
             lineage: None,
             display_name: None,

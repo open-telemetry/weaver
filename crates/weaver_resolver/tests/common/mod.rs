@@ -12,10 +12,12 @@ pub fn assert_resolved_v2_schema_eq(
     observed_schema: &ResolvedTelemetrySchema,
     observed_yaml: &str,
 ) {
-    let expected_val = serde_json::to_value(expected_schema)
+    let mut expected_val = serde_json::to_value(expected_schema)
         .expect("Failed to serialize expected schema to value");
-    let observed_val = serde_json::to_value(observed_schema)
+    let mut observed_val = serde_json::to_value(observed_schema)
         .expect("Failed to serialize observed schema to value");
+    sort_refinements_by_id(&mut expected_val);
+    sort_refinements_by_id(&mut observed_val);
 
     if expected_val != observed_val {
         let expected_yaml_reserialized = serde_saphyr::to_string(expected_schema)
@@ -24,6 +26,24 @@ pub fn assert_resolved_v2_schema_eq(
             "Observed and expected schema don't match for `{test_dir}`.\nDiff from expected:\n{}",
             diff_output(&expected_yaml_reserialized, observed_yaml)
         );
+    }
+}
+
+/// Sorts each refinement list by id.
+///
+/// The legacy engine orders refinements by v1 group id, which carries a `<signal>.` prefix for
+/// base signals only, so its order differs from native resolution for unprefixed refinement ids.
+pub fn sort_refinements_by_id(schema: &mut serde_json::Value) {
+    let Some(refinements) = schema
+        .get_mut("refinements")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return;
+    };
+    for list in refinements.values_mut() {
+        if let Some(items) = list.as_array_mut() {
+            items.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+        }
     }
 }
 

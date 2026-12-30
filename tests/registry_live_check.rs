@@ -8,7 +8,9 @@
 //! code respects the `--fail-on` threshold.
 
 use assert_cmd::Command;
+use serde_json::{Deserializer, Value};
 use std::process::Output;
+use std::time::Duration;
 use weaver_test_support::reserve_test_port;
 
 const REGISTRY: &str = "crates/weaver_live_check/model";
@@ -44,7 +46,7 @@ fn run_live_check_with(
         .arg("--output")
         .arg("none")
         .args(extra_args)
-        .timeout(std::time::Duration::from_secs(60))
+        .timeout(Duration::from_secs(60))
         .output()
         .expect("failed to execute weaver binary")
 }
@@ -243,7 +245,7 @@ fn run_with_advice_policies(advice_policies: &[&str]) -> Output {
                 .iter()
                 .flat_map(|policies| ["--advice-policies", policies]),
         )
-        .timeout(std::time::Duration::from_secs(60))
+        .timeout(Duration::from_secs(60))
         .output()
         .expect("failed to execute weaver binary")
 }
@@ -379,7 +381,7 @@ signal = "myapp.absent""#,
     assert_ne!(exit_code(&out), 0);
     let output = combined(&out);
     assert!(
-        output.contains("myapp.absent") && output.contains("span type"),
+        output.contains("myapp.absent") && output.contains("span or span refinement"),
         "got: {output}"
     );
 }
@@ -543,7 +545,7 @@ fn run_with_matcher_on_input(matcher: &str, input: &str) -> (Output, tempfile::T
         .args(["--format", "json"])
         .args(["--fail-on", "none"])
         .args(["--config", config.to_str().expect("utf-8 path")])
-        .timeout(std::time::Duration::from_secs(60))
+        .timeout(Duration::from_secs(60))
         .output()
         .expect("failed to execute weaver binary");
     (out, dir)
@@ -573,7 +575,7 @@ fn no_matchers_reports_no_match_problem() {
         .args(["--input-format", "json"])
         .args(["--format", "json"])
         .args(["--fail-on", "none"])
-        .timeout(std::time::Duration::from_secs(60))
+        .timeout(Duration::from_secs(60))
         .output()
         .expect("failed to execute weaver binary");
     let output = combined(&out);
@@ -604,12 +606,7 @@ when = '"myapp.checkout.id" in attributes'"#,
     );
     let output = combined(&out);
     assert!(!output.contains("applied to no samples"), "got: {output}");
-    // Streaming mode prints a document per sample, then the statistics.
-    let statistics = serde_json::Deserializer::from_slice(&out.stdout)
-        .into_iter::<serde_json::Value>()
-        .last()
-        .expect("something was printed")
-        .expect("the statistics parse");
+    let statistics = statistics(&out);
     let matchers = &statistics["matchers"];
     assert_eq!(matchers[0]["id"], "myapp.checkout", "got: {output}");
     assert_eq!(matchers[0]["matched"], 1, "got: {output}");
@@ -666,7 +663,7 @@ fn run_ansi(extra_args: &[&str]) -> String {
         .args(["--input-source", INPUT, "--input-format", "text"])
         .args(["--format", "ansi", "--fail-on", "none"])
         .args(extra_args)
-        .timeout(std::time::Duration::from_secs(60))
+        .timeout(Duration::from_secs(60))
         .output()
         .expect("failed to execute weaver binary");
     strip_ansi(&combined(&out))
@@ -740,7 +737,7 @@ fn run_emitting_live_check(
     .env_remove("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT")
     .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
     .envs(envs.iter().copied())
-    .timeout(std::time::Duration::from_secs(60))
+    .timeout(Duration::from_secs(60))
     .output()
     .expect("failed to execute weaver binary")
 }
@@ -823,4 +820,325 @@ fn the_logs_endpoint_variable_is_used_and_logged() {
         "{}",
         combined(&out)
     );
+}
+
+/// A registry with two refinements each of the metric, event and span of its
+/// dependency, with matchers and samples to check against them.
+const REFINEMENTS: &str = "tests/live_check_v2_refinement";
+
+/// Matchers that pick the `lenient` refinement of each signal.
+const REFINEMENT_MATCHERS: &str = "matchers.toml";
+
+/// A matcher that names the base span.
+const BASE_SPAN_MATCHER: &str = "base_span_matcher.toml";
+
+/// The statistics of a streamed JSON report, which follow a document per
+/// sample.
+fn statistics(out: &Output) -> Value {
+    Deserializer::from_slice(&out.stdout)
+        .into_iter::<Value>()
+        .last()
+        .expect("something was printed")
+        .expect("the statistics parse")
+}
+
+/// Runs `--v2` live-check on a registry under the refinements fixtures, with
+/// an optional config.
+fn live_check_fixture(
+    registry: &str,
+    config: Option<&str>,
+    input: &str,
+    extra_args: &[&str],
+) -> Output {
+    let mut command = Command::cargo_bin("weaver").expect("weaver binary not found");
+    let _ = command
+        .args(["registry", "live-check", "--v2"])
+        .args(["-r", &format!("{REFINEMENTS}/{registry}")])
+        .args(["--input-source", &format!("{REFINEMENTS}/{input}")])
+        .args(["--input-format", "json"]);
+    if let Some(config) = config {
+        let _ = command.args(["--config", &format!("{REFINEMENTS}/{config}")]);
+    }
+    command
+        .args(extra_args)
+        .timeout(Duration::from_secs(60))
+        .output()
+        .expect("failed to execute weaver binary")
+}
+
+/// Runs live-check on the refinements registry.
+fn refinement_live_check(config: &str, input: &str, extra_args: &[&str]) -> Output {
+    live_check_fixture("registry", Some(config), input, extra_args)
+}
+
+/// Runs live-check on the refinements registry with ansi output labelled by
+/// finding id, with the colors removed and `\n` line endings.
+fn run_refinement_check(config: &str, input: &str, extra_args: &[&str]) -> (i32, String) {
+    let mut args = vec!["--format", "ansi", "-D", "show_finding_id=true"];
+    args.extend_from_slice(extra_args);
+    let out = refinement_live_check(config, input, &args);
+    (
+        exit_code(&out),
+        strip_ansi(&combined(&out)).replace("\r\n", "\n"),
+    )
+}
+
+#[test]
+fn a_matcher_can_name_a_refinement() {
+    let (code, output) = run_refinement_check(REFINEMENT_MATCHERS, "samples.json", &[]);
+    assert_eq!(code, 0, "got: {output}");
+    assert_eq!(
+        output
+            .matches("[conditionally_required_attribute_not_present] Conditionally required attribute 'myapp.host'")
+            .count(),
+        3,
+        "got: {output}"
+    );
+    assert!(
+        !output.contains("[required_attribute_not_present]"),
+        "got: {output}"
+    );
+    for (matcher, refinement) in [
+        ("lenient.metric", "lenient.request.duration"),
+        ("lenient.event", "lenient.request.failed"),
+        ("lenient.span", "lenient.request"),
+    ] {
+        assert!(
+            output.contains(&format!("{matcher} -> signal: {refinement}\n")),
+            "{refinement}, got: {output}"
+        );
+    }
+}
+
+#[test]
+fn a_refined_signal_is_checked_against_its_base_by_default() {
+    let (code, output) = run_refinement_check(BASE_SPAN_MATCHER, "samples.json", &[]);
+    assert_eq!(code, 1, "got: {output}");
+    assert_eq!(
+        output
+            .matches("[required_attribute_not_present] Required attribute 'myapp.host'")
+            .count(),
+        3,
+        "got: {output}"
+    );
+}
+
+/// Runs live-check on samples that carry `myapp.host`, with a policy that
+/// reports whether it received the base or the `lenient` definitions.
+fn run_refinement_policy(config: &str) -> String {
+    let policy = format!("{REFINEMENTS}/policies");
+    let (_, output) = run_refinement_check(
+        config,
+        "samples_with_host.json",
+        &["--advice-policies", &policy],
+    );
+    output
+}
+
+#[test]
+fn advice_policies_receive_the_refinement_a_matcher_names() {
+    let output = run_refinement_policy(REFINEMENT_MATCHERS);
+    for signal in [
+        "myapp.request.duration",
+        "myapp.request.failed",
+        "myapp.request",
+    ] {
+        assert!(
+            output.contains(&format!("[refined_group] {signal}\n")),
+            "{signal}, got: {output}"
+        );
+    }
+    assert_eq!(
+        output.matches("[refined_attribute] Refined host.").count(),
+        3,
+        "got: {output}"
+    );
+    assert!(!output.contains("[base_"), "got: {output}");
+}
+
+#[test]
+fn advice_policies_receive_the_base_signal_by_default() {
+    let output = run_refinement_policy(BASE_SPAN_MATCHER);
+    for signal in [
+        "myapp.request.duration",
+        "myapp.request.failed",
+        "myapp.request",
+    ] {
+        assert!(
+            output.contains(&format!("[base_group] {signal}\n")),
+            "{signal}, got: {output}"
+        );
+    }
+    assert_eq!(
+        output.matches("[base_attribute] The host.").count(),
+        3,
+        "got: {output}"
+    );
+    assert!(!output.contains("[refined_"), "got: {output}");
+}
+
+/// The statistics of a JSON report on the refinements registry.
+fn refinement_statistics(config: &str, input: &str) -> Value {
+    statistics(&refinement_live_check(config, input, &["--format", "json"]))
+}
+
+#[test]
+fn coverage_counts_refinements_and_their_base() {
+    let statistics = refinement_statistics(REFINEMENT_MATCHERS, "samples.json");
+    for (kind, base, matched, other) in [
+        (
+            "seen_registry_metrics",
+            "myapp.request.duration",
+            "lenient.request.duration",
+            "other.request.duration",
+        ),
+        (
+            "seen_registry_events",
+            "myapp.request.failed",
+            "lenient.request.failed",
+            "other.request.failed",
+        ),
+        (
+            "seen_registry_spans",
+            "myapp.request",
+            "lenient.request",
+            "other.request",
+        ),
+    ] {
+        let seen = &statistics[kind];
+        assert_eq!(seen[base], 1, "{kind}: {seen}");
+        assert_eq!(seen[matched], 1, "{kind}: {seen}");
+        assert_eq!(seen[other], 0, "{kind}: {seen}");
+    }
+}
+
+#[test]
+fn refinements_are_unseen_by_default() {
+    let statistics = refinement_statistics(BASE_SPAN_MATCHER, "samples.json");
+    assert_eq!(
+        statistics["seen_registry_metrics"]["myapp.request.duration"],
+        1
+    );
+    for (kind, refinement) in [
+        ("seen_registry_metrics", "lenient.request.duration"),
+        ("seen_registry_events", "lenient.request.failed"),
+        ("seen_registry_spans", "lenient.request"),
+    ] {
+        assert_eq!(statistics[kind][refinement], 0, "{kind}: {statistics}");
+    }
+}
+
+#[test]
+fn an_unmatched_sample_named_like_a_refinement_is_not_registry_coverage() {
+    let statistics =
+        refinement_statistics(BASE_SPAN_MATCHER, "samples_named_like_refinements.json");
+    for (kind, non_registry, refinement) in [
+        (
+            "seen_registry_metrics",
+            "seen_non_registry_metrics",
+            "lenient.request.duration",
+        ),
+        (
+            "seen_registry_events",
+            "seen_non_registry_events",
+            "lenient.request.failed",
+        ),
+    ] {
+        assert_eq!(statistics[kind][refinement], 0, "{kind}: {statistics}");
+        assert_eq!(
+            statistics[non_registry][refinement], 1,
+            "{non_registry}: {statistics}"
+        );
+    }
+}
+
+/// The registry refines signals of its dependency without importing them; one
+/// metric refinement has the base metric's name as its id.
+const UNIMPORTED: &str = "unimported";
+
+#[test]
+fn a_matcher_can_name_a_refinement_whose_id_is_its_base_name() {
+    let out = live_check_fixture(
+        UNIMPORTED,
+        Some("unimported_base_matcher.toml"),
+        "samples.json",
+        &["--format", "json"],
+    );
+    let statistics = statistics(&out);
+    assert_eq!(
+        statistics["seen_registry_metrics"]["myapp.request.duration"], 1,
+        "{statistics}"
+    );
+    assert_eq!(
+        statistics["seen_non_registry_metrics"],
+        serde_json::json!({}),
+        "{statistics}"
+    );
+}
+
+#[test]
+fn a_refinement_of_an_unimported_signal_is_not_non_registry_coverage() {
+    let out = live_check_fixture(
+        UNIMPORTED,
+        Some(REFINEMENT_MATCHERS),
+        "samples.json",
+        &["--format", "json"],
+    );
+    let statistics = statistics(&out);
+    for (kind, non_registry, refinement) in [
+        (
+            "seen_registry_metrics",
+            "seen_non_registry_metrics",
+            "lenient.request.duration",
+        ),
+        (
+            "seen_registry_events",
+            "seen_non_registry_events",
+            "lenient.request.failed",
+        ),
+    ] {
+        assert_eq!(statistics[kind][refinement], 1, "{kind}: {statistics}");
+        assert_eq!(
+            statistics[non_registry],
+            serde_json::json!({}),
+            "{non_registry}: {statistics}"
+        );
+    }
+    assert_eq!(
+        statistics["seen_registry_spans"]["lenient.request"], 1,
+        "{statistics}"
+    );
+}
+
+/// In `v1_collision`, the v1 group `metric.b` refines metric `a` and converts
+/// to a refinement with the id `b`, the name of another metric.
+#[test]
+fn a_v1_refinement_id_does_not_replace_a_metric_with_that_name() {
+    let out = live_check_fixture(
+        "v1_collision",
+        None,
+        "v1_collision_samples.json",
+        &["--format", "ansi", "-D", "show_finding_id=true"],
+    );
+    let output = strip_ansi(&combined(&out));
+    assert_eq!(exit_code(&out), 0, "got: {output}");
+    assert!(
+        !output.contains("[unexpected_attribute]") && !output.contains("[missing_attribute]"),
+        "got: {output}"
+    );
+}
+
+/// In `v1_span_chain`, span `c` refines `b`, which refines span `a`.
+#[test]
+fn a_v1_span_refinement_chain_counts_toward_its_root_span() {
+    let out = live_check_fixture(
+        "v1_span_chain",
+        Some("v1_span_chain_matcher.toml"),
+        "v1_span_chain_samples.json",
+        &["--format", "json"],
+    );
+    let seen = &statistics(&out)["seen_registry_spans"];
+    assert_eq!(seen["c"], 1, "{seen}");
+    assert_eq!(seen["b"], 0, "{seen}");
+    assert_eq!(seen["a"], 1, "{seen}");
 }

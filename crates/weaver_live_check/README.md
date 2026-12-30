@@ -214,7 +214,7 @@ The maps exist only in the policy input. They are not in the report.
 
 `input.registry_attribute`, when present, contains the matching attribute definition from the supplied registry. For a v2 registry it is a [materialized](/schemas/semconv-schemas.md#materialized-resolved-schema) base attribute definition, taken from the matched signal, attribute groups, or top-level registry attributes, including dependencies. Because it is the base definition, signal-level fields such as `requirement_level` are not present. For a v1 registry it is a resolved attribute.
 
-`input.registry_group`, when present, contains the matching group definition from the supplied registry. For a v2 registry it is a [materialized](/schemas/semconv-schemas.md#materialized-resolved-schema) metric, span or event. For a v1 registry it is a resolved group.
+`input.registry_group`, when present, contains the matching group definition from the supplied registry. For a v2 registry it is a [materialized](/schemas/semconv-schemas.md#materialized-resolved-schema) metric, span or event, or the refinement a [matcher](docs/matchers.md#refinements) names, which `input.registry_attribute` then also comes from. For a v1 registry it is a resolved group.
 
 #### Policy `data`
 
@@ -337,7 +337,7 @@ sample_names = ["http.*"]
 
 ### Coverage
 
-`registry_coverage` in the [statistics](#statistics) is the fraction of the names the registry declares that the samples used: attributes, metrics and events, and for a v2 registry also spans. Against a large registry a focused test uses only a small part of it, so `[live-check.coverage]` sets which names are counted:
+`registry_coverage` in the [statistics](#statistics) is the fraction of the names the registry declares that the samples used: attributes, metrics and events, and for a v2 registry also spans and the refinements of metrics, events and spans. Against a large registry a focused test uses only a small part of it, so `[live-check.coverage]` sets which names are counted:
 
 ```toml
 [live-check.coverage]
@@ -346,7 +346,7 @@ exclude = ["http.response.*"]     # then leave these out
 fail_below = 0.8                  # exit non-zero when coverage is below this fraction
 ```
 
-`include` and `exclude` match attribute keys, metric names, event names and span types, and support glob wildcards. They change only what `registry_coverage` counts; samples outside the scope are still checked.
+`include` and `exclude` match attribute keys, metric names, event names, span types and refinement ids, and support glob wildcards. They change only what `registry_coverage` counts; samples outside the scope are still checked.
 
 `fail_below` can also be set with `--fail-on-coverage-below`. When the coverage is below it, live-check exits non-zero and lists the names that were not seen. `fail_below = 1.0` requires every name in scope to be seen at least once.
 
@@ -451,7 +451,7 @@ These should be self-explanatory, but:
 - `no_advice_count` is the number of samples that received no advice
 - `seen_registry_attributes` is a record of how many times each attribute in the registry was seen in the samples
 - `seen_non_registry_attributes` is a record of how many times each non-registry attribute was seen in the samples
-- `seen_registry_metrics` is a record of how many times each metric in the registry was seen in the samples
+- `seen_registry_metrics` is a record of how many times each metric in the registry was seen in the samples. For a v2 registry it also holds each metric refinement, by id. A refinement counts only when a [matcher](docs/matchers.md#refinements) names it, and that sample counts toward its base metric too. The same applies to event and span refinements in `seen_registry_events` and `seen_registry_spans`
 - `seen_non_registry_metrics` is a record of how many times each non-registry metric was seen in the samples
 - `seen_registry_events` is a record of how many times each event in the registry was seen in the samples. Only logs count toward events; span events do not (see [Matchers](docs/matchers.md#what-signal-can-name))
 - `seen_non_registry_events` is a record of how many times each non-registry event was seen in the samples

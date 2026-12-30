@@ -42,6 +42,18 @@ impl ImportField {
         }
     }
 
+    /// Returns the `signal_type` used in diagnostics for items of this category.
+    #[must_use]
+    pub(crate) fn signal_type(&self) -> &'static str {
+        match self {
+            Self::Metrics => "metric",
+            Self::Events => "event",
+            Self::Spans => "span",
+            Self::Entities => "entity",
+            Self::AttributeGroups => "attribute_group",
+        }
+    }
+
     /// Returns the wildcard patterns configured for this category in a V2 `Imports` block.
     #[must_use]
     pub(crate) fn patterns<'a>(&self, imports: &'a Imports) -> &'a [GroupWildcard] {

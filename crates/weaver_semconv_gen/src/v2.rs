@@ -134,7 +134,6 @@ fn resolved_metric<AC: AttributeCatalog>(
             name: m.name.clone(),
             instrument: m.instrument,
             unit: m.unit.clone(),
-            requirement_level: m.requirement_level.clone(),
             attributes,
             entity_associations: from_resolved_associations(&m.entity_associations, deps),
             common: m.common.clone(),
@@ -172,7 +171,6 @@ fn resolved_span<AC: AttributeCatalog>(s: &Span, catalog: &AC, deps: &[SchemaUrl
             attributes,
             kind: s.kind,
             entity_associations: from_resolved_associations(&s.entity_associations, deps),
-            requirement_level: s.requirement_level.clone(),
             common: s.common.clone(),
             provenance: Default::default(),
             status: None,
@@ -206,7 +204,6 @@ fn resolved_event<AC: AttributeCatalog>(s: &Event, catalog: &AC, deps: &[SchemaU
             name: s.name.clone(),
             attributes,
             entity_associations: from_resolved_associations(&s.entity_associations, deps),
-            requirement_level: s.requirement_level.clone(),
             common: s.common.clone(),
             provenance: Default::default(),
         },
@@ -256,7 +253,6 @@ fn resolved_entity<AC: AttributeCatalog>(s: &Entity, catalog: &AC) -> ResolvedId
             r#type: s.r#type.clone(),
             identity,
             description,
-            requirement_level: s.requirement_level.clone(),
             provenance: Default::default(),
         },
     })
@@ -449,7 +445,6 @@ mod tests {
             AttributeType, BasicRequirementLevelSpec, PrimitiveOrArrayTypeSpec, RequirementLevel,
         },
         metric::InstrumentSpec,
-        signal_requirement_level::SignalRequirementLevel,
         span::{SpanKindSpec, SpanName},
         CommonFields,
     };
@@ -525,7 +520,7 @@ mod tests {
                     provenance: Default::default(),
                 }],
                 spans: vec![Span {
-                    requirement_level: Some(SignalRequirementLevel::Recommended),
+                    requirement_level: None,
                     r#type: "trace.test".to_owned().into(),
                     kind: SpanKindSpec::Client,
                     name: SpanName {
@@ -546,10 +541,10 @@ mod tests {
                     status: None,
                 }],
                 metrics: vec![Metric {
+                    requirement_level: None,
                     name: "test.metric".to_owned().into(),
                     instrument: InstrumentSpec::Counter,
                     unit: "{1}".to_owned(),
-                    requirement_level: Some(SignalRequirementLevel::Recommended),
                     attributes: vec![MetricAttributeRef {
                         base: AttributeRef(0),
                         requirement_level: RequirementLevel::Basic(
@@ -574,7 +569,7 @@ mod tests {
                     provenance: Default::default(),
                 }],
                 entities: vec![Entity {
-                    requirement_level: Some(SignalRequirementLevel::OptIn),
+                    requirement_level: None,
                     r#type: "test.entity".to_owned().into(),
                     identity: vec![AttributeRef(0)],
                     description: vec![],
@@ -610,10 +605,10 @@ mod tests {
                 metrics: vec![MetricRefinement {
                     id: "test".to_owned().into(),
                     metric: Metric {
+                        requirement_level: None,
                         name: "test.metric".to_owned().into(),
                         instrument: InstrumentSpec::Counter,
                         unit: "{1}".to_owned(),
-                        requirement_level: Some(SignalRequirementLevel::OptIn),
                         attributes: vec![MetricAttributeRef {
                             base: AttributeRef(0),
                             requirement_level: RequirementLevel::Basic(
@@ -628,7 +623,7 @@ mod tests {
                 events: vec![EventRefinement {
                     id: "test".to_owned().into(),
                     event: Event {
-                        requirement_level: Some(SignalRequirementLevel::Recommended),
+                        requirement_level: None,
                         name: "test.event".to_owned().into(),
                         attributes: vec![EventAttributeRef {
                             base: AttributeRef(0),
@@ -644,7 +639,7 @@ mod tests {
                 entities: vec![EntityRefinement {
                     id: "test".to_owned().into(),
                     entity: Entity {
-                        requirement_level: Some(SignalRequirementLevel::Recommended),
+                        requirement_level: None,
                         r#type: "test.entity".to_owned().into(),
                         identity: vec![AttributeRef(0)],
                         description: vec![],

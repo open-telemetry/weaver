@@ -35,7 +35,6 @@ regorus = { version = "0.10.0", default-features = false, features = [
     "glob",
     "graph",
     "hex",
-    "http",
     "jsonschema",
     "regex",
     "semver",

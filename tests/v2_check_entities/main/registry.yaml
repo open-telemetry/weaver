@@ -7,7 +7,6 @@ attributes:
 metrics:
   - name: main.request.count
     brief: Count of requests.
-    requirement_level: recommended
     instrument: counter
     unit: "{request}"
     stability: stable

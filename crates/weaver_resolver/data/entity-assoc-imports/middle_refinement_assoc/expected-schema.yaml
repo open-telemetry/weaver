@@ -13,7 +13,6 @@ registry:
     - type: host.windows
       provenance:
         source: 0
-    requirement_level: recommended
     brief: Count of requests, defined in middle.
     stability: stable
   events: []
@@ -29,7 +28,6 @@ refinements:
     - type: host.windows
       provenance:
         source: 0
-    requirement_level: recommended
     brief: Count of requests, defined in middle.
     stability: stable
   events: []

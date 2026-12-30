@@ -1,0 +1,4 @@
+[[live-check.matchers]]
+id = "same.id"
+sample_type = "metric"
+signal = "myapp.request.duration"

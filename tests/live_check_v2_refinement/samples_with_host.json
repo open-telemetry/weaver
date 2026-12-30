@@ -1,0 +1,9 @@
+[
+  {"metric": {"name": "myapp.request.duration", "unit": "s", "instrument": "histogram",
+    "data_points": [{"attributes": [{"name": "myapp.method", "value": "GET"}, {"name": "myapp.host", "value": "example.com"}],
+      "bucket_counts": [0, 1, 0], "explicit_bounds": [0.1, 1.0], "count": 1, "sum": 0.5, "min": 0.5, "max": 0.5}]}},
+  {"log": {"event_name": "myapp.request.failed", "severity_number": 17,
+    "attributes": [{"name": "myapp.method", "value": "GET"}, {"name": "myapp.host", "value": "example.com"}]}},
+  {"span": {"name": "GET", "kind": "client",
+    "attributes": [{"name": "myapp.method", "value": "GET"}, {"name": "myapp.host", "value": "example.com"}]}}
+]

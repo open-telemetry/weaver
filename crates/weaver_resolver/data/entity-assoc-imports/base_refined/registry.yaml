@@ -12,13 +12,12 @@ attributes:
     examples: ["22621"]
 entities:
   - type: host
-    requirement_level: recommended
     stability: stable
     brief: A host, defined in base.
     identity:
       - ref: host.id
 entity_refinements:
-  - id: entity.host.windows
+  - id: host.windows
     ref: host
     brief: A host running Windows.
     description:

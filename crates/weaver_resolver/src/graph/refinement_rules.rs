@@ -11,6 +11,7 @@ use crate::error::{AttributeRole, Error};
 #[allow(clippy::too_many_arguments)]
 #[must_use]
 pub(crate) fn validate_attribute_unrefs<'a>(
+    signal_type: &str,
     refinement_id: &str,
     parent_ref: &str,
     unrefs: impl IntoIterator<Item = &'a str>,
@@ -42,7 +43,8 @@ pub(crate) fn validate_attribute_unrefs<'a>(
         };
 
         errors.push(Error::InvalidAttributeUnref {
-            refinement_id: refinement_id.to_owned(),
+            signal_type: signal_type.to_owned(),
+            signal_name: refinement_id.to_owned(),
             attribute_key: key.to_owned(),
             reason,
             provenance: provenance.cloned().map(Box::new),
@@ -63,7 +65,8 @@ pub(crate) fn validate_entity_identity_refinements<'a>(
 ) -> Vec<Error> {
     if parent_identifying_keys.is_empty() {
         return vec![Error::EntityRefinementWithoutIdentity {
-            refinement_id: refinement_id.to_owned(),
+            signal_type: "entity".to_owned(),
+            signal_name: refinement_id.to_owned(),
             r#ref: parent_ref.to_owned(),
             provenance: provenance.cloned().map(Box::new),
         }];
@@ -77,9 +80,10 @@ pub(crate) fn validate_entity_identity_refinements<'a>(
                 AttributeRole::Descriptive => parent_identifying_keys.contains(key),
             };
             changes_identity.then(|| Error::EntityRefinementChangedIdentity {
-                refinement_id: refinement_id.to_owned(),
+                signal_type: "entity".to_owned(),
+                signal_name: refinement_id.to_owned(),
                 r#ref: parent_ref.to_owned(),
-                attribute_id: key.to_owned(),
+                attribute_key: key.to_owned(),
                 role,
                 provenance: provenance.cloned().map(Box::new),
             })

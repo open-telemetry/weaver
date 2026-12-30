@@ -9,22 +9,14 @@ use weaver_semconv::v2::attribute::{
     AttributeRef, AttributeUnref, BasicRequirementLevelSpec, RequirementLevel,
 };
 use weaver_semconv::v2::deprecated::Deprecated;
-use weaver_semconv::v2::signal_id::SignalId;
 use weaver_semconv::v2::span::{SpanName, SpanStatus};
 use weaver_semconv::v2::stability::Stability;
 use weaver_semconv::v2::CommonFields;
 use weaver_semconv::YamlValue;
 
-use super::signals::SignalKind;
 use crate::error::{AttributeRole, Error};
 pub(crate) use crate::graph::merge::merge_annotations;
 use crate::graph::refinement_rules;
-
-/// Strips an optional leading `<kind>.` prefix from a refinement ID.
-#[must_use]
-pub(crate) fn normalize_refinement_id(kind: SignalKind, id: &str) -> SignalId {
-    kind.normalize_id(id)
-}
 
 /// Uses `refinement_brief` when non-empty; otherwise inherits `parent_brief`.
 #[must_use]
@@ -99,6 +91,7 @@ pub(crate) fn inherit_annotations(
 #[allow(clippy::too_many_arguments)]
 #[must_use]
 pub(crate) fn validate_attribute_unrefs(
+    signal_type: &str,
     refinement_id: &str,
     parent_ref: &str,
     unrefs: &[AttributeUnref],
@@ -110,6 +103,7 @@ pub(crate) fn validate_attribute_unrefs(
     provenance: Option<&Provenance>,
 ) -> Vec<Error> {
     refinement_rules::validate_attribute_unrefs(
+        signal_type,
         refinement_id,
         parent_ref,
         unrefs.iter().map(|u| u.unref.as_str()),
@@ -396,42 +390,6 @@ mod tests {
     }
 
     #[test]
-    fn test_normalize_refinement_id() {
-        assert_eq!(
-            &*normalize_refinement_id(SignalKind::Metric, "metric.foo.bar"),
-            "foo.bar"
-        );
-        assert_eq!(
-            &*normalize_refinement_id(SignalKind::Span, "span.my_span"),
-            "my_span"
-        );
-        assert_eq!(
-            &*normalize_refinement_id(SignalKind::Event, "event.user.login"),
-            "user.login"
-        );
-        assert_eq!(
-            &*normalize_refinement_id(SignalKind::Entity, "entity.host.vm"),
-            "host.vm"
-        );
-
-        // Non-prefixed ids are preserved
-        assert_eq!(
-            &*normalize_refinement_id(SignalKind::Metric, "foo.bar"),
-            "foo.bar"
-        );
-        assert_eq!(
-            &*normalize_refinement_id(SignalKind::Entity, "host.vm"),
-            "host.vm"
-        );
-
-        // Different kind prefix is NOT stripped
-        assert_eq!(
-            &*normalize_refinement_id(SignalKind::Metric, "span.foo"),
-            "span.foo"
-        );
-    }
-
-    #[test]
     fn test_inherit_brief() {
         assert_eq!(inherit_brief(Some("new brief"), "base brief"), "new brief");
         assert_eq!(inherit_brief(None, "base brief"), "base brief");
@@ -526,6 +484,7 @@ mod tests {
             unref: "inherited.opt".to_owned(),
         }];
         let errs = validate_attribute_unrefs(
+            "metric",
             "my.refinement",
             "my.base",
             &unrefs,
@@ -547,6 +506,7 @@ mod tests {
             },
         ];
         let errs = validate_attribute_unrefs(
+            "metric",
             "my.refinement",
             "my.base",
             &unrefs,
@@ -569,6 +529,7 @@ mod tests {
             unref: "local.ref".to_owned(),
         }];
         let errs = validate_attribute_unrefs(
+            "metric",
             "my.refinement",
             "my.base",
             &unrefs,
@@ -591,6 +552,7 @@ mod tests {
             unref: "inc.attr".to_owned(),
         }];
         let errs = validate_attribute_unrefs(
+            "metric",
             "my.refinement",
             "my.base",
             &unrefs,
@@ -613,6 +575,7 @@ mod tests {
             unref: "host.id".to_owned(),
         }];
         let errs = validate_attribute_unrefs(
+            "metric",
             "my.refinement",
             "my.base",
             &unrefs,
@@ -636,6 +599,7 @@ mod tests {
             unref: "inherited.req".to_owned(),
         }];
         let errs = validate_attribute_unrefs(
+            "metric",
             "my.refinement",
             "my.base",
             &unrefs,
@@ -658,6 +622,7 @@ mod tests {
             unref: "not.inherited".to_owned(),
         }];
         let errs = validate_attribute_unrefs(
+            "metric",
             "my.refinement",
             "my.base",
             &unrefs,
@@ -720,7 +685,9 @@ mod tests {
         assert_eq!(errs.len(), 1);
         match &errs[0] {
             Error::EntityRefinementChangedIdentity {
-                attribute_id, role, ..
+                attribute_key: attribute_id,
+                role,
+                ..
             } => {
                 assert_eq!(attribute_id, "new.id");
                 assert_eq!(*role, AttributeRole::Identifying);
@@ -740,7 +707,9 @@ mod tests {
         assert_eq!(errs.len(), 1);
         match &errs[0] {
             Error::EntityRefinementChangedIdentity {
-                attribute_id, role, ..
+                attribute_key: attribute_id,
+                role,
+                ..
             } => {
                 assert_eq!(attribute_id, "host.id");
                 assert_eq!(*role, AttributeRole::Descriptive);

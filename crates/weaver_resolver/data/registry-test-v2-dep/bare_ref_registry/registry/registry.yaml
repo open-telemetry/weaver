@@ -3,7 +3,6 @@ file_format: definition/2
 # `requirement_level`, so each must resolve to the default, `recommended`.
 metrics:
   - name: bare.request.count
-    requirement_level: recommended
     brief: Count of requests.
     instrument: counter
     unit: "{request}"

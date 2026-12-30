@@ -151,7 +151,7 @@ fn test_attribute_upgrade_success_and_failure() {
 
     match upgrade_attribute(missing_aws, &lookup_ctx) {
         Err(Error::AttributeNotFoundInUpgradedSchema {
-            attribute_name,
+            attribute_key: attribute_name,
             original_url,
             upgraded_url,
         }) => {
@@ -193,7 +193,6 @@ fn test_refinement_parent_upgrade() {
         is_v2: false,
         span_name: None,
         span_links: Vec::new(),
-        requirement_level: Default::default(),
     };
 
     let schema_v1_1 = WeaverResolvedSchema::V1(ResolvedTelemetrySchema {

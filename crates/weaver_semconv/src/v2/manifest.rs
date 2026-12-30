@@ -11,6 +11,7 @@
 use std::vec;
 
 use crate::schema_url::SchemaUrl;
+use crate::v2::is_v2_file_format;
 use crate::v2::stability::Stability;
 use crate::Error::{
     DeprecatedSyntaxInRegistryManifest, InvalidRegistryManifest, MissingManifestFileFormat,
@@ -153,8 +154,14 @@ impl RawManifestFields {
         path: &std::path::Path,
         nfes: &mut Vec<Error>,
     ) -> Result<RegistryManifest, Error> {
-        let is_publication = self.file_format.as_deref() == Some(PUBLICATION_MANIFEST_FILE_FORMAT);
-        let is_definition = self.file_format.as_deref() == Some(DEFINITION_MANIFEST_FILE_FORMAT);
+        let is_publication = self
+            .file_format
+            .as_deref()
+            .is_some_and(|f| is_v2_file_format(f, "manifest"));
+        let is_definition = self
+            .file_format
+            .as_deref()
+            .is_some_and(|f| is_v2_file_format(f, "definition_manifest"));
         let is_empty = self.file_format.is_none();
         let has_legacy_url_fields =
             self.schema_base_url.is_some() || self.semconv_version.is_some();
@@ -602,6 +609,42 @@ resolved_registry_uri: "https://example.com/resolved/1.0.0/resolved.yaml"
         )
         .expect("Failed to load RegistryManifest");
         assert!(matches!(manifest, RegistryManifest::Publication(_)));
+    }
+
+    #[test]
+    fn test_newer_minor_manifests_are_accepted() {
+        let publication = manifest_from_yaml(
+            r#"
+file_format: "manifest/2.1"
+schema_url: "https://example.com/schemas/1.0.0"
+resolved_registry_uri: "https://example.com/resolved/1.0.0/resolved.yaml"
+"#,
+            &mut vec![],
+        )
+        .expect("Failed to load publication manifest");
+        assert!(matches!(publication, RegistryManifest::Publication(_)));
+
+        let definition = manifest_from_yaml(
+            r#"
+file_format: "definition_manifest/2.1"
+schema_url: "https://example.com/schemas/1.0.0"
+"#,
+            &mut vec![],
+        )
+        .expect("Failed to load definition manifest");
+        assert!(matches!(definition, RegistryManifest::Definition(_)));
+
+        let result = manifest_from_yaml(
+            r#"
+file_format: "manifest/3.0"
+schema_url: "https://example.com/schemas/1.0.0"
+"#,
+            &mut vec![],
+        );
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("Unknown file_format"));
     }
 
     #[test]

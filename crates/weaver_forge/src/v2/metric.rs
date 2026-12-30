@@ -6,8 +6,7 @@ use crate::v2::provenance::Provenance;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use weaver_semconv::v2::{
-    attribute::RequirementLevel, metric::InstrumentSpec, signal_id::SignalId,
-    signal_requirement_level::SignalRequirementLevel, CommonFields,
+    attribute::RequirementLevel, metric::InstrumentSpec, signal_id::SignalId, CommonFields,
 };
 
 /// The definition of a metric signal.
@@ -38,10 +37,6 @@ pub struct Metric {
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub entity_associations: Vec<EntityAssociation>,
-
-    /// The requirement level of the metric. Defaults to 'recommended' when omitted.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub requirement_level: Option<SignalRequirementLevel>,
 
     /// Common fields (like brief, note, annotations).
     #[serde(flatten)]

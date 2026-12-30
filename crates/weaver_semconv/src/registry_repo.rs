@@ -217,6 +217,16 @@ fn find_manifest_path(registry_path: &Path) -> ManifestPath {
     }
 }
 
+/// Without a registry path, the schema URL itself is fetched: usually a published manifest,
+/// or an archive when it ends with `.zip`/`.tar.gz`.
+fn dependency_vdir_path(dependency: &Dependency) -> Result<VirtualDirectoryPath, Error> {
+    match &dependency.registry_path {
+        Some(path) => Ok(path.clone()),
+        None => VirtualDirectoryPath::try_from(dependency.schema_url.as_str())
+            .map_err(Error::VirtualDirectoryError),
+    }
+}
+
 /// A semantic convention registry repository that can be:
 /// - A definition repository, which is one of:
 ///   - A simple wrapper around a local directory
@@ -271,13 +281,7 @@ impl RegistryRepo {
         loader: &VirtualDirectoryLoader,
         max_yaml_file_size: Option<u64>,
     ) -> Result<Self, Error> {
-        let path = dependency.registry_path.clone().unwrap_or_else(|| {
-            // If no registry path is provided, we assume it's the same schema_url.
-            VirtualDirectoryPath::RemoteArchive {
-                url: dependency.schema_url.to_string(),
-                sub_folder: None,
-            }
-        });
+        let path = dependency_vdir_path(dependency)?;
         Self::try_new_with_loader_and_limit(
             Some(dependency.schema_url.clone()),
             &path,
@@ -847,5 +851,71 @@ mod tests {
             None,
         )
         .is_ok());
+    }
+
+    #[test]
+    fn test_dependency_vdir_path_falls_back_to_schema_url() {
+        let dep = |schema_url: &str| Dependency {
+            schema_url: schema_url.try_into().unwrap(),
+            registry_path: None,
+        };
+
+        let path = dependency_vdir_path(&dep("https://example.com/schemas/1.0.0")).unwrap();
+        assert!(
+            matches!(&path, VirtualDirectoryPath::RemoteFile { url } if url == "https://example.com/schemas/1.0.0"),
+            "Expected RemoteFile, got {path:?}"
+        );
+
+        for url in [
+            "https://example.com/schemas/1.0.0.zip",
+            "https://example.com/schemas/1.0.0.tar.gz",
+        ] {
+            let path = dependency_vdir_path(&dep(url)).unwrap();
+            assert!(
+                matches!(&path, VirtualDirectoryPath::RemoteArchive { url: u, sub_folder: None } if u == url),
+                "Expected RemoteArchive, got {path:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_dependency_without_registry_path_loads_manifest_from_schema_url() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
+        let port = listener.local_addr().unwrap().port();
+        let schema_url = format!("http://127.0.0.1:{port}/schemas/1.0.0");
+        let manifest_body = format!(
+            "file_format: manifest/2.0\nschema_url: {schema_url}\nstability: stable\nresolved_registry_uri: https://example.com/releases/v1.0.0/registry.yaml\n"
+        );
+        let handle = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut buf = [0u8; 512];
+            let _ = stream.read(&mut buf);
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{manifest_body}",
+                manifest_body.len()
+            );
+            stream.write_all(resp.as_bytes()).unwrap();
+        });
+
+        let dep = Dependency {
+            schema_url: schema_url.as_str().try_into().unwrap(),
+            registry_path: None,
+        };
+        let repo = RegistryRepo::try_new_dependency(&dep, &mut vec![])
+            .expect("schema URL serving a manifest should load");
+        handle.join().unwrap();
+
+        assert_eq!(repo.schema_url().as_str(), schema_url);
+        let resolved = repo
+            .resolved_registry_uri()
+            .expect("publication manifest should expose resolved_registry_uri");
+        assert!(
+            matches!(&resolved, VirtualDirectoryPath::RemoteFile { url } if url == "https://example.com/releases/v1.0.0/registry.yaml"),
+            "Expected RemoteFile, got {resolved:?}"
+        );
     }
 }

@@ -4,91 +4,51 @@
 //! with the schemas published in the latest GitHub release.
 //!
 //! A removed property path is a breaking change; an added path requires a minor version
-//! bump in both `PUBLICATION_MANIFEST_FILE_FORMAT` and `V2_RESOLVED_FILE_FORMAT`.
+//! bump of the schema's `file_format`.
 
+use crate::git::{read_files_at_tag, remote_tags};
 use anyhow::{bail, Context};
 use assert_cmd::Command;
-use gix::clone::PrepareFetch;
-use gix::create::{self, Kind};
-use gix::{open, progress, Repository};
-use semver::Version;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
-use std::sync::atomic::AtomicBool;
+use std::path::Path;
 
 const WEAVER_REPO_URL: &str = "https://github.com/open-telemetry/weaver.git";
 const TEMP_REPO_DIR: &str = "schema-compat-temp-repo";
 
-/// (weaver json-schema CLI arg, path in repo, display name)
-// Temporarily disabled compat testing for V2 schemas.
-// TODO: Enable testing when V2 schemas are marked stable.
-const CHECKS: &[(&str, &str, &str)] = &[
-    //     (
-    //         "publication-manifest-v2",
-    //         "schemas/publication-manifest.v2.json",
-    //         "PublicationManifestV2",
-    //     ),
-    //     (
-    //         "resolved-registry-v2",
-    //         "schemas/semconv.resolved.v2.json",
-    //         "ResolvedRegistryV2",
-    //     ),
+/// (weaver json-schema CLI arg, path in repo, display name, how to bump the version)
+const CHECKS: &[(&str, &str, &str, &str)] = &[
+    (
+        "publication-manifest-v2",
+        "schemas/publication-manifest.v2.json",
+        "PublicationManifestV2",
+        "PUBLICATION_MANIFEST_FILE_FORMAT (weaver_semconv)",
+    ),
+    (
+        "definition-manifest-v2",
+        "schemas/definition-manifest.v2.json",
+        "DefinitionManifestV2",
+        "DEFINITION_MANIFEST_FILE_FORMAT (weaver_semconv)",
+    ),
+    (
+        "semconv-definition-v2",
+        "schemas/semconv.schema.v2.json",
+        "SemconvDefinitionV2",
+        "none: `definition/2` has no minor version",
+    ),
+    (
+        "resolved-registry-v2",
+        "schemas/semconv.resolved.v2.json",
+        "ResolvedRegistryV2",
+        "V2_RESOLVED_FILE_FORMAT (weaver_resolved_schema)",
+    ),
+    (
+        "materialized-registry-v2",
+        "schemas/semconv.materialized.v2.json",
+        "MaterializedRegistryV2",
+        "none: the materialized registry has no `file_format`",
+    ),
 ];
-
-#[cfg(not(tarpaulin_include))]
-fn fetch_repo() -> anyhow::Result<Repository> {
-    let _ = fs::remove_dir_all(TEMP_REPO_DIR);
-    let _ = fs::create_dir(TEMP_REPO_DIR);
-    let mut fetch = PrepareFetch::new(
-        WEAVER_REPO_URL,
-        TEMP_REPO_DIR,
-        Kind::WithWorktree,
-        create::Options {
-            destination_must_be_empty: Some(true),
-            fs_capabilities: None,
-            object_hash: None,
-        },
-        open::Options::isolated(),
-    )?;
-    let (repo, _) = fetch.fetch_only(progress::Discard, &AtomicBool::new(false))?;
-    Ok(repo)
-}
-
-#[cfg(not(tarpaulin_include))]
-fn latest_release_tag(repo: &Repository) -> anyhow::Result<String> {
-    repo.references()?
-        .tags()?
-        .filter_map(|r| {
-            let r = r.ok()?;
-            let tag = r.name().shorten().to_string();
-            let ver = Version::parse(tag.trim_start_matches('v')).ok()?;
-            Some((ver, tag))
-        })
-        .max_by_key(|(ver, _)| ver.clone())
-        .map(|(_, tag)| tag)
-        .context("no release tags found in weaver repo")
-}
-
-#[cfg(not(tarpaulin_include))]
-fn read_file_at_tag(repo: &Repository, tag: &str, file_path: &str) -> anyhow::Result<String> {
-    let reference = repo
-        .find_reference(tag)
-        .with_context(|| format!("tag {tag} not found"))?;
-    let id = reference
-        .into_fully_peeled_id()
-        .context("failed to peel tag to commit")?;
-    let commit = id.object().context("failed to get object")?.into_commit();
-    let tree = commit.tree().context("failed to get tree")?;
-    let entry = tree
-        .lookup_entry_by_path(file_path)
-        .with_context(|| format!("failed to look up {file_path}"))?
-        .with_context(|| format!("{file_path} not found at tag {tag}"))?;
-    let blob = entry
-        .object()
-        .context("failed to get blob object")?
-        .into_blob();
-    String::from_utf8(blob.data.clone()).with_context(|| format!("{file_path} is not valid UTF-8"))
-}
 
 #[cfg(not(tarpaulin_include))]
 fn generate_current(json_schema_arg: &str) -> anyhow::Result<serde_json::Value> {
@@ -160,6 +120,9 @@ fn collect_paths(
     if let Some(items) = node.get("items") {
         collect_paths(items, defs, &format!("{prefix}[]"), visited, paths);
     }
+    if let Some(values) = node.get("additionalProperties").filter(|v| v.is_object()) {
+        collect_paths(values, defs, &format!("{prefix}.*"), visited, paths);
+    }
 }
 
 fn schema_paths(schema: &serde_json::Value) -> BTreeSet<String> {
@@ -185,7 +148,7 @@ fn file_format_const(schema: &serde_json::Value) -> String {
         .to_owned()
 }
 
-/// Parse `(major, minor)` from a `file_format` const like `"manifest/2.1"` or `"resolved/2.0"`.
+/// Parse `(major, minor)` from a `file_format` const like `"manifest/2.1"` or `"definition/2"`.
 fn schema_version(schema: &serde_json::Value) -> Option<(u64, u64)> {
     let ver_str = schema
         .get("properties")?
@@ -196,26 +159,33 @@ fn schema_version(schema: &serde_json::Value) -> Option<(u64, u64)> {
         .nth(1)?;
     let mut parts = ver_str.split('.');
     let major: u64 = parts.next()?.parse().ok()?;
-    let minor: u64 = parts.next()?.parse().ok()?;
+    let minor: u64 = match parts.next() {
+        Some(minor) => minor.parse().ok()?,
+        None => 0,
+    };
     Some((major, minor))
 }
 
 #[cfg(not(tarpaulin_include))]
 pub fn run() -> anyhow::Result<()> {
-    println!("Fetching weaver repo tags...");
-    let repo = fetch_repo().context("failed to fetch weaver repo")?;
-    let tag = latest_release_tag(&repo).context("failed to determine latest release tag")?;
+    let (_, tag) = remote_tags(WEAVER_REPO_URL)
+        .context("failed to list weaver tags")?
+        .pop()
+        .context("no release tags found in weaver repo")?;
     println!("Comparing schemas against {tag}");
 
-    // name → (baseline_format, current_format, removed, added)
-    type FailureEntry = (String, String, Vec<String>, Vec<String>);
-    let mut failures: BTreeMap<&str, FailureEntry> = BTreeMap::new();
+    let repo_paths: Vec<&str> = CHECKS.iter().map(|(_, path, _, _)| *path).collect();
+    let baselines = read_files_at_tag(WEAVER_REPO_URL, &tag, &repo_paths, Path::new(TEMP_REPO_DIR));
+    let _ = fs::remove_dir_all(TEMP_REPO_DIR);
+    let baselines = baselines.with_context(|| format!("failed to read schemas at {tag}"))?;
 
-    for (cli_arg, repo_path, name) in CHECKS {
+    // name → (baseline_format, current_format, bump hint, removed, added)
+    type FailureEntry<'a> = (String, String, &'a str, Vec<String>, Vec<String>);
+    let mut failures: BTreeMap<&str, FailureEntry<'_>> = BTreeMap::new();
+
+    for ((cli_arg, repo_path, name, bump), baseline_text) in CHECKS.iter().zip(baselines) {
         print!("  Checking {name} ... ");
 
-        let baseline_text = read_file_at_tag(&repo, &tag, repo_path)
-            .with_context(|| format!("failed to read {repo_path} at {tag}"))?;
         let baseline: serde_json::Value = serde_json::from_str(&baseline_text)
             .with_context(|| format!("{repo_path} at {tag} is not valid JSON"))?;
 
@@ -247,11 +217,9 @@ pub fn run() -> anyhow::Result<()> {
             println!("OK");
         } else {
             println!("DIFF");
-            failures.insert(name, (baseline_fmt, current_fmt, removed, added));
+            failures.insert(name, (baseline_fmt, current_fmt, bump, removed, added));
         }
     }
-
-    let _ = fs::remove_dir_all(TEMP_REPO_DIR);
 
     if failures.is_empty() {
         return Ok(());
@@ -260,14 +228,13 @@ pub fn run() -> anyhow::Result<()> {
     use std::fmt::Write as _;
     let mut msg = format!(
         "\nSchema compatibility check failed against {tag}.\n\
-         To fix: bump the minor version in PUBLICATION_MANIFEST_FILE_FORMAT \
-         (weaver_semconv) and V2_RESOLVED_FILE_FORMAT (weaver_resolved_schema) \
-         when adding fields, or bump the major version for removals.\n\n"
+         To fix: bump the minor version of the schema's file_format when adding fields, \
+         or the major version for removals.\n\n"
     );
-    for (name, (baseline_fmt, current_fmt, removed, added)) in &failures {
+    for (name, (baseline_fmt, current_fmt, bump, removed, added)) in &failures {
         writeln!(
             msg,
-            "=== {name} === (baseline: {baseline_fmt}, current: {current_fmt})"
+            "=== {name} === (baseline: {baseline_fmt}, current: {current_fmt}, version: {bump})"
         )?;
         if !removed.is_empty() {
             writeln!(
@@ -306,6 +273,7 @@ mod tests {
         assert_eq!(schema_version(&make_schema("manifest/2.0")), Some((2, 0)));
         assert_eq!(schema_version(&make_schema("manifest/2.0.0")), Some((2, 0)));
         assert_eq!(schema_version(&make_schema("resolved/2.1")), Some((2, 1)));
+        assert_eq!(schema_version(&make_schema("definition/2")), Some((2, 0)));
         assert_eq!(schema_version(&json!({})), None);
         // When baseline lacks version info, unwrap_or(current_ver) makes them equal,
         // so added fields are still flagged (conservative fallback).
@@ -344,5 +312,27 @@ mod tests {
         let paths = schema_paths(&schema);
         assert!(paths.contains("child"));
         assert!(paths.contains("child.x"));
+    }
+
+    #[test]
+    fn test_collect_paths_map_values() {
+        let schema = json!({
+            "$defs": {
+                "Edge": { "properties": { "schema_url": { "type": "string" } } }
+            },
+            "properties": {
+                "graph": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": { "$ref": "#/$defs/Edge" }
+                    }
+                },
+                "strict": { "type": "object", "additionalProperties": false }
+            }
+        });
+        let paths = schema_paths(&schema);
+        assert!(paths.contains("graph.*[].schema_url"));
+        assert!(!paths.iter().any(|p| p.starts_with("strict.")));
     }
 }

@@ -29,10 +29,10 @@ log.workspace = true
 url.workspace = true
 
 tempfile.workspace = true
-gix = { version = "0.85.0", default-features = false, features = [
+gix = { version = "0.90.0", default-features = false, features = [
     "comfort",
     "blocking-http-transport-reqwest",
-    "max-performance-safe",
+    "max-control",
     "worktree-mutation",
     "sha1",
 ] }
@@ -45,6 +45,6 @@ zip.workspace = true
 axum.workspace = true
 rustls = { workspace = true, features = ["ring"] }
 tokio.workspace = true
-tower-http = { version = "0.6", features = ["fs"] }
+tower-http = { version = "=0.6.10", features = ["fs"] }
 ureq.workspace = true
 walkdir.workspace = true

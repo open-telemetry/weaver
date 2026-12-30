@@ -1,0 +1,16 @@
+[[live-check.matchers]]
+id = "lenient.metric"
+sample_type = "metric"
+when = 'name == "myapp.request.duration"'
+signal = "lenient.request.duration"
+
+[[live-check.matchers]]
+id = "lenient.event"
+sample_type = "log"
+when = 'event_name == "myapp.request.failed"'
+signal = "lenient.request.failed"
+
+[[live-check.matchers]]
+id = "lenient.span"
+sample_type = "span"
+signal = "lenient.request"

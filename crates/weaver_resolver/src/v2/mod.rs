@@ -113,7 +113,7 @@ pub(crate) fn resolve(
         return WResult::FatalErr(e);
     }
 
-    let expanded_groups = match groups::expand(&local_index, &mut catalog, &mut non_fatal_errors) {
+    let expanded_groups = match groups::expand(&local_index, &mut catalog) {
         Ok(g) => g,
         Err(e) => return WResult::FatalErr(e),
     };
@@ -131,7 +131,6 @@ pub(crate) fn resolve(
         &expanded_groups,
         &mut catalog,
         &lookup_ctx,
-        &mut non_fatal_errors,
     ) {
         Ok(r) => r,
         Err(e) => return WResult::FatalErr(e),

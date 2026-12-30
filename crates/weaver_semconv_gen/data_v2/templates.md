@@ -1,21 +1,21 @@
 <!-- semconv registry.spans.trace.test -->
-trace.test param recommended
+trace.test param
 <!-- endsemconv -->
 
 <!-- semconv refinements.metrics.test(metric_table) -->
-test.metric param opt_in
+test.metric param
 <!-- endsemconv -->
 
 <!-- semconv refinements.events.test -->
-test.event param recommended
+test.event param
 <!-- endsemconv -->
 
 <!-- semconv refinements.entities.test -->
-test.entity param recommended
+test.entity param
 <!-- endsemconv -->
 
 <!-- semconv registry.entities.test.entity -->
-test.entity param opt_in
+test.entity param
 <!-- endsemconv -->
 
 <!-- semconv registry.attribute_groups.test.common -->

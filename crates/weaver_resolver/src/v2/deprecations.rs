@@ -35,15 +35,14 @@ pub(crate) fn validate_renamed_to_targets<C: SchemaCacheLookup>(
             .attributes()
             .get(target)
             .map(|t| Meta::of(&t.item.common));
-        let not_found = |upgraded_url| Error::RenamedToTargetNotFound {
-            signal: "Attribute".to_owned(),
-            id: key.clone(),
+        let not_found = |upgraded_url| Error::AttributeRenamedToTargetNotFound {
+            attribute_key: key.clone(),
             renamed_to: target.to_owned(),
             upgraded_url,
             provenance: Some(Box::new(def.provenance.clone())),
         };
         if check_local(
-            "Attribute",
+            None,
             key,
             target,
             &source,
@@ -130,9 +129,10 @@ impl<'a> Meta<'a> {
 }
 
 /// Reports self-renames and renames to excluded local definitions. Returns `true` when no
-/// dependency lookup is needed.
+/// dependency lookup is needed. `signal_type` is `None` for attributes.
+#[allow(clippy::too_many_arguments)]
 fn check_local(
-    signal: &str,
+    signal_type: Option<&str>,
     id: &str,
     target: &str,
     source: &Meta<'_>,
@@ -141,10 +141,17 @@ fn check_local(
     errors: &mut Vec<Error>,
 ) -> bool {
     if id == target {
-        errors.push(Error::RenamedToItself {
-            signal: signal.to_owned(),
-            id: id.to_owned(),
-            provenance: Some(Box::new(provenance.clone())),
+        let provenance = Some(Box::new(provenance.clone()));
+        errors.push(match signal_type {
+            Some(signal_type) => Error::RenamedToItself {
+                signal_type: signal_type.to_owned(),
+                signal_name: id.to_owned(),
+                provenance,
+            },
+            None => Error::AttributeRenamedToItself {
+                attribute_key: id.to_owned(),
+                provenance,
+            },
         });
         return true;
     }
@@ -152,11 +159,20 @@ fn check_local(
         return false;
     };
     if is_excluded(local_target.annotations) && !is_excluded(source.annotations) {
-        errors.push(Error::ExcludedFromDependencyResolution {
-            id: target.to_owned(),
-            r#type: signal.to_owned(),
-            used_in: id.to_owned(),
-            provenance: Some(Box::new(provenance.clone())),
+        let provenance = Some(Box::new(provenance.clone()));
+        errors.push(match signal_type {
+            Some(signal_type) => Error::ReferencesExcludedDefinition {
+                r#ref: target.to_owned(),
+                ref_signal_type: signal_type.to_owned(),
+                signal_type: signal_type.to_owned(),
+                signal_name: id.to_owned(),
+                provenance,
+            },
+            None => Error::AttributeRenamedToExcluded {
+                attribute_key: id.to_owned(),
+                renamed_to: target.to_owned(),
+                provenance,
+            },
         });
     }
     true
@@ -182,11 +198,9 @@ impl<C: SchemaCacheLookup> SignalCheck<'_, '_, C> {
         let local_any = |id: &SignalId| {
             local_base(id).or_else(|| refinements.get(id).map(|t| refinement_meta(&t.item)))
         };
-        let label = kind.title();
         for (id, indexed) in bases {
             self.check(
                 kind,
-                label,
                 id,
                 indexed,
                 base_meta(&indexed.item),
@@ -194,11 +208,9 @@ impl<C: SchemaCacheLookup> SignalCheck<'_, '_, C> {
                 false,
             );
         }
-        let label = format!("{} refinement", kind.title());
         for (id, indexed) in refinements {
             self.check(
                 kind,
-                &label,
                 id,
                 indexed,
                 refinement_meta(&indexed.item),
@@ -212,7 +224,6 @@ impl<C: SchemaCacheLookup> SignalCheck<'_, '_, C> {
     fn check<'m, T>(
         &mut self,
         kind: SignalKind,
-        label: &str,
         id: &SignalId,
         indexed: &Indexed<T>,
         source: Meta<'_>,
@@ -224,7 +235,7 @@ impl<C: SchemaCacheLookup> SignalCheck<'_, '_, C> {
         };
         let target_id = SignalId::from(target);
         if check_local(
-            label,
+            Some(kind.as_str()),
             id.as_ref(),
             target,
             &source,
@@ -235,8 +246,8 @@ impl<C: SchemaCacheLookup> SignalCheck<'_, '_, C> {
             return;
         }
         let not_found = |upgraded_url| Error::RenamedToTargetNotFound {
-            signal: label.to_owned(),
-            id: id.to_string(),
+            signal_type: kind.as_str().to_owned(),
+            signal_name: id.to_string(),
             renamed_to: target.to_owned(),
             upgraded_url,
             provenance: Some(Box::new(indexed.provenance.clone())),
@@ -253,7 +264,7 @@ impl<C: SchemaCacheLookup> SignalCheck<'_, '_, C> {
             Ok(_)
             | Err(Error::UnresolvedRefinementParent { .. })
             | Err(Error::InvalidRefinement { .. }) => self.errors.push(not_found(None)),
-            Err(Error::GroupNotFoundInUpgradedSchema { upgraded_url, .. }) => {
+            Err(Error::SignalNotFoundInUpgradedSchema { upgraded_url, .. }) => {
                 self.errors.push(not_found(Some(upgraded_url)));
             }
             Err(e) => self.errors.push(e),

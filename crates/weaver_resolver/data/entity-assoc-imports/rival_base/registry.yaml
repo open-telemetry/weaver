@@ -7,7 +7,6 @@ attributes:
     examples: ["xyz789"]
 entities:
   - type: host
-    requirement_level: recommended
     stability: stable
     brief: A host, defined independently in rival.
     identity:

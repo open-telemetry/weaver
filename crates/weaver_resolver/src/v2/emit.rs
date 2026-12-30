@@ -99,12 +99,12 @@ fn emit_metric(cat: &FinalCatalog, m: ResolvedMetric) -> V2Metric {
     );
     let entity_associations = emit_resolved_associations(&m.entity_associations);
     V2Metric {
+        requirement_level: None,
         name: m.name,
         instrument: m.instrument,
         unit: m.unit,
         attributes,
         entity_associations,
-        requirement_level: m.requirement_level,
         common: m.common,
         provenance: m.provenance,
     }
@@ -135,6 +135,7 @@ fn emit_span(cat: &FinalCatalog, s: ResolvedSpan) -> V2Span {
         })
         .collect();
     V2Span {
+        requirement_level: None,
         r#type: s.r#type,
         kind: s.kind,
         name: s.name,
@@ -142,7 +143,6 @@ fn emit_span(cat: &FinalCatalog, s: ResolvedSpan) -> V2Span {
         attributes,
         entity_associations,
         links,
-        requirement_level: s.requirement_level,
         common: s.common,
         provenance: s.provenance,
     }
@@ -160,10 +160,10 @@ fn emit_event(cat: &FinalCatalog, e: ResolvedEvent) -> V2Event {
     );
     let entity_associations = emit_resolved_associations(&e.entity_associations);
     V2Event {
+        requirement_level: None,
         name: e.name,
         attributes,
         entity_associations,
-        requirement_level: e.requirement_level,
         common: e.common,
         provenance: e.provenance,
     }
@@ -188,10 +188,10 @@ fn emit_entity(cat: &FinalCatalog, en: ResolvedEntity, sort_identity: bool) -> V
         },
     );
     V2Entity {
+        requirement_level: None,
         r#type: en.r#type,
         identity,
         description,
-        requirement_level: en.requirement_level,
         common: en.common,
         provenance: en.provenance,
     }

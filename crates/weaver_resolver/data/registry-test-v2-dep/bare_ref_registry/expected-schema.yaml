@@ -54,7 +54,6 @@ registry:
     # Bare `ref: server.port`: the default applies.
     - base: 3
       requirement_level: recommended
-    requirement_level: recommended
     brief: Count of requests.
     stability: stable
   events: []
@@ -85,7 +84,6 @@ refinements:
     # Bare `ref: server.port`: the default applies.
     - base: 3
       requirement_level: recommended
-    requirement_level: recommended
     brief: Count of requests.
     stability: stable
   events: []

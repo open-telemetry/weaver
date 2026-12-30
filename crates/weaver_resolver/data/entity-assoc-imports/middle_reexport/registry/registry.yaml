@@ -5,7 +5,6 @@ imports:
 metrics:
   - name: middle.request.count
     brief: Count of requests, defined in middle.
-    requirement_level: recommended
     instrument: counter
     unit: "{request}"
     stability: stable

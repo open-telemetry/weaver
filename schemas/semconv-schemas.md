@@ -1,6 +1,6 @@
 # Semantic Conventions Schemas
 
-**Status**: [Alpha][DocumentStatus]
+**Status**: [Mixed][DocumentStatus]
 
 <!-- toc -->
 
@@ -23,10 +23,6 @@
 
 <!-- tocstop -->
 
-> [!WARNING]
-> This document describes the v2 Semantic Conventions YAML model,
-> which is under active development.
-
 This document describes schemas that govern the lifecycle of semantic conventions,
 organized by how they are used:
 
@@ -37,6 +33,8 @@ organized by how they are used:
 ## Authoring schemas
 
 ### Definition manifest
+
+**Status**: [Release Candidate][DocumentStatus]
 
 The *definition manifest* is a YAML file that describes a registry under development — its identity,
 stability, and dependencies on other registries. It is the starting point for any registry project.
@@ -75,6 +73,8 @@ dependencies:
 
 ### Definition schema
 
+**Status**: [Release Candidate][DocumentStatus]
+
 The *definition* schema is used to write conventions. Conventions can be defined in multiple files. The
 syntax is focused on avoiding duplication, maximizing consistency, and easing authoring.
 See the [definition schema syntax](/schemas/semconv-syntax.v2.md) for details and examples,
@@ -110,6 +110,8 @@ Produced by [`weaver registry package`](/docs/usage.md#weaver-registry-package).
 
 ### Publication manifest
 
+**Status**: [Release Candidate][DocumentStatus]
+
 The *publication manifest* is produced by `weaver registry package` alongside the resolved schema.
 Together they form a self-contained, distributable registry artifact. The publication manifest is the
 stricter counterpart of the definition manifest — it requires a resolved schema to be present and
@@ -138,6 +140,8 @@ dependencies:
 ```
 
 ### Resolved schema
+
+**Status**: [Release Candidate][DocumentStatus]
 
 The *resolved* schema is a single file produced from a set of definition schemas. It contains all
 registry signals and refinements in a single, self-contained file. It is optimized for
@@ -259,6 +263,8 @@ passed to jq filters, templates, and Rego policies.
 
 ### Materialized resolved schema
 
+**Status**: [Release Candidate][DocumentStatus]
+
 The *materialized resolved* schema, or *materialized* for short, is based on the *resolved* schema.
 It expands all attribute indexes into full attribute definitions, making it self-contained for code
 generation, documentation, and telemetry validation.
@@ -345,6 +351,8 @@ refinements:
 - **refinements**: Same structure as in the *resolved* schema, but attribute references are fully expanded.
 
 ### Diff schema
+
+**Status**: [Alpha][DocumentStatus]
 
 The *diff* schema represents changes between two versions of a semantic convention registry.
 It is produced by [`weaver registry diff`](/docs/usage.md#weaver-registry-diff). If templates are
