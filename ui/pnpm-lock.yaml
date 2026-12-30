@@ -68,8 +68,8 @@ importers:
         specifier: 6.3.1
         version: 6.3.1(vite@8.3.8(@types/node@25.9.13)(jiti@2.7.0)(yaml@2.9.1))
       daisyui:
-        specifier: 5.7.50
-        version: 5.7.50
+        specifier: 5.8.3
+        version: 5.8.3
       eslint:
         specifier: 10.14.0
         version: 10.14.0(jiti@2.7.0)
@@ -1006,8 +1006,8 @@ packages:
     resolution: {integrity: sha512-ndfJ/JxxMd3nw31uyKoY2naivF+r29V+Lc0svZxe1JvvIRmi8hUsrMvdOwgS1o6uBHmiz91geQ0ylPP0aj1VUA==}
     engines: {node: '>=12'}
 
-  daisyui@5.7.50:
-    resolution: {integrity: sha512-+/LRqnTCoc7s/bJEKKwtJSwzeXCVdAmRdNmZeZzgHCaQ9PJyl7j+2V2U32GQDMyD+VDkP9e/+JGoC72Y1hLk7w==}
+  daisyui@5.8.3:
+    resolution: {integrity: sha512-BCMsfKOgxxYWt4tYezGkn9VR/4IUqtnPFRSBvBjavI3n8sfk2t0CE1oGk4yQJSsd5x6beT1oGZt/WUvVeEP40g==}
 
   debug@4.4.3:
     resolution: {integrity: sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==}
@@ -3255,7 +3255,7 @@ snapshots:
 
   d3-timer@3.0.1: {}
 
-  daisyui@5.7.50: {}
+  daisyui@5.8.3: {}
 
   debug@4.4.3:
     dependencies:
