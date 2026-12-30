@@ -103,8 +103,12 @@ pub const UNIT_ADVICE_CONTEXT_KEY: &str = "unit";
 pub const INSTRUMENT_ADVICE_CONTEXT_KEY: &str = "instrument";
 /// Expected value key in advice context
 pub const EXPECTED_VALUE_ADVICE_CONTEXT_KEY: &str = "expected";
+/// Actual value key in advice context
+pub const ACTUAL_VALUE_ADVICE_CONTEXT_KEY: &str = "actual";
 /// Span kind key in advice context
 pub const SPAN_KIND_ADVICE_CONTEXT_KEY: &str = "span_kind";
+/// Span type key in advice context
+pub const SPAN_TYPE_ADVICE_CONTEXT_KEY: &str = "span_type";
 /// Event name key in advice context
 pub const EVENT_NAME_ADVICE_CONTEXT_KEY: &str = "event_name";
 /// Metric name key in advice context
@@ -596,8 +600,8 @@ impl Sample {
     #[must_use]
     pub fn signal_name(&self) -> Option<String> {
         match self {
-            Sample::Attribute(_) => None,                  // not a signal
-            Sample::Span(span) => Some(span.name.clone()), // TODO: update to type once added
+            Sample::Attribute(_) => None, // not a signal
+            Sample::Span(span) => Some(span.r#type.clone().unwrap_or_else(|| span.name.clone())),
             Sample::SpanEvent(_) => None,
             Sample::SpanLink(_) => None,
             Sample::Resource(_) => None,

@@ -158,14 +158,15 @@ pub fn resolve_span_name(attrs: &Attributes) -> String {
 
 When `templates` are not specified on a span, code generation cannot infer how to construct the span name automatically. In this case, codegen makes the span name a required parameter that the caller must supply explicitly (e.g. `start_span(name: &str, ...)`).
 
-### 4. Live-Check Validation (Planned)
+### 4. Live-Check Validation
 
-In `weaver_live_check` (planned for follow-up PR), validating incoming spans against the formal specification:
+`weaver_live_check` validates incoming spans matched to a definition, by their span type or by a matcher, against the formal specification:
 
 1. Evaluate templates in their declared order.
-2. Select the first template whose referenced attributes are present and non-empty on the sample span (and not equal to `_OTHER` for enum attributes). This template is authoritative; later templates are not considered.
+2. Select the first template whose referenced attributes are present and non-empty on the sample span, and not equal to `_OTHER`. The value alone decides; live-check does not look up whether the attribute is an enum. This template is authoritative; later templates are not considered.
 3. Format the selected template with the sample's attribute values -> `expected_name`.
-4. Verify `sample.name == expected_name`; if mismatched, emit an advisory with the actual and expected span names.
+4. Verify `sample.name == expected_name`; if mismatched, emit a `span_name_mismatch` violation with the `expected` and `actual` span names.
+5. If no template applies, or the definition has no templates, the name is not checked.
 
 ### 5. Validation Policies
 

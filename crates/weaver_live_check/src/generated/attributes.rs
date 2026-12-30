@@ -61,6 +61,8 @@ pub enum FindingId {
     MissingMetric,
     /// An event is not defined in the semantic convention registry
     MissingEvent,
+    /// A span type is not defined in the semantic convention registry
+    MissingSpan,
     /// A deprecated attribute or signal is in use
     Deprecated,
     /// An attribute value type does not match the type defined in the registry
@@ -77,6 +79,8 @@ pub enum FindingId {
     UnexpectedAttribute,
     /// A span kind does not match the kind defined in the registry
     KindMismatch,
+    /// A span name does not match the name rendered from the registry's span name templates
+    SpanNameMismatch,
     /// A required attribute is absent from the sample
     RequiredAttributeNotPresent,
     /// A recommended attribute is absent from the sample
@@ -103,6 +107,10 @@ pub enum FindingId {
     IllegalNamespace,
     /// An attribute name shares a namespace prefix with existing registry attributes
     ExtendsNamespace,
+    /// A span status is 'ok', which is not recommended for generic instrumentations
+    SpanStatusOk,
+    /// A span has 'error.type' without status 'error', or status 'error' without 'error.type'
+    ErrorTypeStatusMismatch,
     /// A value not defined in the known variants
     #[serde(untagged)]
     #[strum(default)]

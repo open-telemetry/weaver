@@ -22,6 +22,10 @@ attributes:
           value: "missing_event"
           brief: "An event is not defined in the semantic convention registry"
           stability: development
+        - id: missing_span
+          value: "missing_span"
+          brief: "A span type is not defined in the semantic convention registry"
+          stability: development
         - id: deprecated
           value: "deprecated"
           brief: "A deprecated attribute or signal is in use"
@@ -54,6 +58,10 @@ attributes:
         - id: kind_mismatch
           value: "kind_mismatch"
           brief: "A span kind does not match the kind defined in the registry"
+          stability: development
+        - id: span_name_mismatch
+          value: "span_name_mismatch"
+          brief: "A span name does not match the name rendered from the registry's span name templates"
           stability: development
         # Requirement-level attribute findings
         - id: required_attribute_not_present
@@ -109,6 +117,14 @@ attributes:
         - id: extends_namespace
           value: "extends_namespace"
           brief: "An attribute name shares a namespace prefix with existing registry attributes"
+          stability: development
+        - id: span_status_ok
+          value: "span_status_ok"
+          brief: "A span status is 'ok', which is not recommended for generic instrumentations"
+          stability: development
+        - id: error_type_status_mismatch
+          value: "error_type_status_mismatch"
+          brief: "A span has 'error.type' without status 'error', or status 'error' without 'error.type'"
           stability: development
     brief: "Unique identifier for the type of finding detected by the policy engine"
     note: |
@@ -276,7 +292,8 @@ attributes:
     note: |
       For metrics, this is the metric name (e.g., `http.server.request.duration`).
       For log events, this is the event name (e.g., `exception`).
-      For spans, this is the span name (e.g., `GET /api/users`).
+      For spans, this is the span type when the span reports one (e.g., `http.server.request`),
+      and the span name otherwise (e.g., `GET /api/users`).
       This field helps identify exactly which signal in the telemetry has the issue.
     stability: development
     examples:

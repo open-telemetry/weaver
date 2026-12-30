@@ -1,0 +1,59 @@
+file_format: definition/2
+attributes:
+  - key: shop.checkout.id
+    type: string
+    brief: Identifier of the checkout.
+    stability: stable
+    examples: ["abc"]
+  - key: shop.checkout.stage
+    type:
+      members:
+        - id: payment
+          value: payment
+          stability: stable
+        - id: confirm
+          value: confirm
+          stability: stable
+        - id: other
+          value: _OTHER
+          stability: stable
+    brief: Stage the checkout reached.
+    stability: stable
+  - key: shop.cart.size
+    type: int
+    brief: Number of items in the cart.
+    stability: stable
+    examples: [3]
+spans:
+  - type: shop.checkout
+    name:
+      templates:
+        - "checkout {shop.checkout.stage}"
+        - "checkout"
+    kind: internal
+    brief: One checkout.
+    stability: stable
+    attributes:
+      - ref: shop.checkout.id
+        requirement_level: required
+        sampling_relevant: true
+      - ref: shop.checkout.stage
+        requirement_level: recommended
+        sampling_relevant: true
+  - type: shop.cart
+    name:
+      templates:
+        - "cart {shop.cart.size}"
+    kind: client
+    brief: One cart update.
+    stability: stable
+    attributes:
+      - ref: shop.cart.size
+        requirement_level: recommended
+        sampling_relevant: true
+span_refinements:
+  - id: shop.checkout.express
+    ref: shop.checkout
+    name:
+      templates:
+        - "express {shop.checkout.id}"
