@@ -96,10 +96,10 @@ pub enum Error {
         attribute: String,
     },
 
-    /// Filtering by stability would leave an invalid schema.
-    #[error("Filtering by stability would leave an invalid schema: {reason}")]
+    /// The registry filtered to stable items is invalid.
+    #[error("Stable-only registry is invalid: {reason}")]
     StabilityFilter {
-        /// What would be invalid.
+        /// Why it is invalid.
         reason: String,
     },
 
