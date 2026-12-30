@@ -512,6 +512,19 @@ mod tests {
     use crate::registry::otlp::grpc_stubs::proto::common::v1::{ArrayValue, KeyValueList};
     use weaver_semconv::v1::attribute::PrimitiveOrArrayTypeSpec;
 
+    #[test]
+    fn otlp_histogram_boundaries_are_preserved() {
+        let point = HistogramDataPoint {
+            explicit_bounds: vec![0.0, 0.005, 1.0],
+            bucket_counts: vec![0, 0, 0, 0],
+            ..Default::default()
+        };
+        let DataPoints::Histogram(points) = otlp_histogram_data_points(&vec![point]) else {
+            panic!("expected histogram points");
+        };
+        assert_eq!(points[0].explicit_bounds, [0.0, 0.005, 1.0]);
+    }
+
     fn any(value: GrpcValue) -> AnyValue {
         AnyValue { value: Some(value) }
     }

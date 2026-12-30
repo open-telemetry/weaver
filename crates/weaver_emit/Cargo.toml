@@ -23,6 +23,7 @@ serde.workspace = true
 miette.workspace = true
 
 [dev-dependencies]
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
 futures-util = { version = "=0.3.34", default-features = false }
 
 [lints]

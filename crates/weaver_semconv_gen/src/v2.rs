@@ -134,6 +134,7 @@ fn resolved_metric<AC: AttributeCatalog>(
             name: m.name.clone(),
             instrument: m.instrument,
             unit: m.unit.clone(),
+            advisory: m.advisory.clone(),
             attributes,
             entity_associations: from_resolved_associations(&m.entity_associations, deps),
             common: m.common.clone(),
@@ -539,6 +540,7 @@ mod tests {
                     provenance: Default::default(),
                 }],
                 metrics: vec![Metric {
+                    advisory: Default::default(),
                     requirement_level: None,
                     name: "test.metric".to_owned().into(),
                     instrument: InstrumentSpec::Counter,
@@ -602,6 +604,7 @@ mod tests {
                 metrics: vec![MetricRefinement {
                     id: "test".to_owned().into(),
                     metric: Metric {
+                        advisory: Default::default(),
                         requirement_level: None,
                         name: "test.metric".to_owned().into(),
                         instrument: InstrumentSpec::Counter,

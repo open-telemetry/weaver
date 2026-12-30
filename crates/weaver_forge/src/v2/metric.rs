@@ -6,7 +6,10 @@ use crate::v2::provenance::Provenance;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use weaver_semconv::v2::{
-    attribute::RequirementLevel, metric::InstrumentSpec, signal_id::SignalId, CommonFields,
+    attribute::RequirementLevel,
+    metric::{InstrumentSpec, MetricAdvisory},
+    signal_id::SignalId,
+    CommonFields,
 };
 
 /// The definition of a metric signal.
@@ -25,6 +28,13 @@ pub struct Metric {
     /// The unit in which the metric is measured, which should adhere to the
     /// [guidelines](https://github.com/open-telemetry/opentelemetry-specification/tree/main/specification/metrics/semantic_conventions#instrument-units).
     pub unit: String,
+    /// Optional instrument advisory parameters.
+    #[serde(
+        default,
+        deserialize_with = "MetricAdvisory::deserialize_non_null",
+        skip_serializing_if = "MetricAdvisory::is_empty"
+    )]
+    pub advisory: MetricAdvisory,
     /// List of attributes that should be included on this metric.
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]

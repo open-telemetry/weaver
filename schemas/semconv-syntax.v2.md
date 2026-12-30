@@ -626,6 +626,12 @@ A metric definition consists of the following properties:
   - `updowncounter` - A value that can go up and down, used for sizes or amount of items in a queue
   - `gauge` - A value that can arbitrarily go up and down, used for temperature or current memory usage
   - `histogram` - Distribution of recorded values, used for latencies or request sizes
+- `advisory` - Optional. Recommendations for the instrument.
+  - `explicit_bucket_boundaries` - Optional. Only valid for a histogram. Supply a non-empty
+    list of finite numbers in strictly increasing order, expressed in the metric's unit.
+    Use unquoted numbers. Registries mixing `definition/1` and `definition/2` files use
+    V1 resolution and cannot specify bucket boundaries.
+    See [ExplicitBucketBoundaries](https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/metrics/api.md#instrument-advisory-parameter-explicitbucketboundaries).
 - `stability` - Required. Specifies the [stability](#stability-levels) of the metric definition.
 - `attributes` - Optional. List of [attribute references](#attribute-reference) that can be set on this metric.
 - `entity_associations` - Optional. List of [entity association expressions](#entity-associations) describing which entities this metric can be associated with.
@@ -640,6 +646,8 @@ metrics:
     brief: Duration of HTTP server requests.
     unit: s
     instrument: histogram
+    advisory:
+      explicit_bucket_boundaries: [0, 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10]
     stability: stable
     attributes:
       - ref: http.request.method
@@ -659,6 +667,10 @@ A metric refinement definition consists of the following properties:
 
 - `id` - Required. Uniquely identifies the metric refinement.
 - `ref` - Required. The name of the metric being refined.
+- `advisory` - Optional. A refinement inherits the parent's recommendations for omitted
+  parameters. Setting `explicit_bucket_boundaries` replaces the entire list and follows
+  the same rules as the [metric definition](#metrics-definition). An empty list or
+  `null` is invalid.
 - `attributes` - Optional. List of attribute references, group references, or [`unref` entries](#removing-inherited-attributes).
 - `entity_associations` - Optional. [Entity association expressions](#entity-associations) describing which entities this metric should be associated with. Inherited from the refined signal when omitted; replaces it when set (an empty list `[]` clears inherited associations).
 - `brief` - Optional. Refines the brief description of the signal.
@@ -666,6 +678,16 @@ A metric refinement definition consists of the following properties:
 - `stability` - Optional. Refines the stability of the signal.
 - `deprecated` - Optional. Specifies if the signal is deprecated.
 - `annotations` - Optional. Additional annotations for the signal.
+
+For example, this refinement recommends fewer buckets than the base histogram above.
+
+```yaml
+metric_refinements:
+  - id: http.server.request.duration.coarse
+    ref: http.server.request.duration
+    advisory:
+      explicit_bucket_boundaries: [0.1, 0.5, 1, 5]
+```
 
 ### `attribute_group` definition
 

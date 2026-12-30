@@ -95,6 +95,8 @@ pub enum FindingId {
     EntityConditionallyRequiredAttributeNotPresent,
     /// No entity in a one_of association group was satisfied by the resource
     EntityAssociationNotSatisfied,
+    /// Explicit histogram bucket boundaries differ from the registry recommendation
+    BucketBoundariesMismatch,
     /// An attribute name has no dot-separated namespace
     MissingNamespace,
     /// An attribute or metric name does not match the required naming format

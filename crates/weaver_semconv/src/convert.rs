@@ -1940,6 +1940,7 @@ attributes:
     #[test]
     fn test_metric_refinement_translation() {
         let refinement = MetricRefinement {
+            advisory: Default::default(),
             id: SignalId::from("my_metric_refinement"),
             r#ref: SignalId::from("original_metric"),
             brief: Some("Refined brief".to_owned()),
@@ -2312,6 +2313,7 @@ stability: stable
                 },
             }],
             metrics: vec![Metric {
+                advisory: Default::default(),
                 requirement_level: None,
                 name: SignalId::from("http.server.duration"),
                 instrument: V2InstrumentSpec::Histogram,

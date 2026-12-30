@@ -90,6 +90,7 @@ fn test_attribute_upgrade_success_and_failure() {
         chosen_versions,
         cache: &cache,
         pinned_schemas: HashMap::new(),
+        v2_boundary_metrics: HashMap::new(),
     };
 
     let orig_attr = Attribute {
@@ -217,6 +218,7 @@ fn test_refinement_parent_upgrade() {
         chosen_versions,
         cache: &cache,
         pinned_schemas: HashMap::new(),
+        v2_boundary_metrics: HashMap::new(),
     };
 
     let mut parent_summary =
@@ -264,6 +266,7 @@ fn test_chosen_schema_not_in_cache_returns_error() {
         chosen_versions,
         cache: &cache,
         pinned_schemas: HashMap::new(),
+        v2_boundary_metrics: HashMap::new(),
     };
 
     let result = upgrade_entity_origin("host", &url_v1_0, &lookup_ctx);

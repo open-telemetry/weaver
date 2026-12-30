@@ -2,12 +2,13 @@
 
 //! Legacy V1 resolution algorithm.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use weaver_common::result::WResult;
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema;
 use weaver_semconv::registry_repo::RegistryRepo;
 use weaver_semconv::schema_url::SchemaUrl;
-use weaver_semconv::semconv::SemConvSpecWithProvenance;
+use weaver_semconv::semconv::{SemConvSpecWithProvenance, Versioned};
 use weaver_semconv::v1::group::ImportsWithProvenance;
 
 use crate::error::Error;
@@ -77,6 +78,24 @@ pub(crate) fn resolve_registry_internal(
             );
         }
     });
+    let mut boundary_metrics = HashMap::new();
+    for spec in &specs {
+        let Versioned::V2(v2) = &spec.spec else {
+            continue;
+        };
+        for m in v2.metrics() {
+            if !m.advisory.is_empty() {
+                let _ =
+                    boundary_metrics.insert(format!("metric.{}", m.name), spec.provenance.clone());
+            }
+        }
+        for r in v2.metric_refinements() {
+            if !r.advisory.is_empty() {
+                let _ = boundary_metrics.insert(r.id.to_string(), spec.provenance.clone());
+            }
+        }
+    }
+
     let v1_specs: Vec<_> = specs
         .into_iter()
         .map(SemConvSpecWithProvenance::into_v1)
@@ -119,10 +138,11 @@ pub(crate) fn resolve_registry_internal(
         chosen_versions: dep_graph.chosen_versions,
         cache: resolver.cache_ref(),
         pinned_schemas: dep_graph.pinned_schemas,
+        v2_boundary_metrics: resolver.v2_boundary_metrics_snapshot(),
     };
 
     let include_unreferenced = resolver.include_unreferenced();
-    resolve_registry_with_dependencies(
+    let result = resolve_registry_with_dependencies(
         &mut attr_catalog,
         repo,
         v1_specs,
@@ -130,8 +150,11 @@ pub(crate) fn resolve_registry_internal(
         resolved_dependencies,
         include_unreferenced,
         &lookup_ctx,
-    )
-    .map(move |resolved_registry| ResolvedTelemetrySchema {
+    );
+    if !matches!(result, WResult::FatalErr(_)) {
+        resolver.record_v2_boundary_metrics(&schema_url, boundary_metrics);
+    }
+    result.map(move |resolved_registry| ResolvedTelemetrySchema {
         file_format: "1.0.0".to_owned(),
         schema_url: schema_url.as_str().to_owned(),
         registry_id: schema_url.name().to_owned(),

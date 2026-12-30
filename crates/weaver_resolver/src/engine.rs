@@ -12,8 +12,10 @@ use weaver_common::vdir::{VdirLimits, VirtualDirectoryLoader, VirtualDirectoryPa
 use weaver_resolved_schema::error::Error as ResolvedSchemaError;
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema;
 use weaver_resolved_schema::v2::ResolvedTelemetrySchema as V2Schema;
+use weaver_semconv::provenance::Provenance;
 use weaver_semconv::registry_repo::RegistryRepo;
 use weaver_semconv::schema_url::SchemaUrl;
+use weaver_semconv::semconv::Versioned;
 use weaver_semconv::v2::manifest::Dependency;
 
 use crate::error::Error;
@@ -257,6 +259,7 @@ pub struct WeaverResolver {
     cache: LruCache<SchemaUrl, Arc<WeaverResolvedSchema>>,
     active_graph_schemas: HashMap<SchemaUrl, Arc<WeaverResolvedSchema>>,
     direct_dependencies: HashMap<SchemaUrl, Vec<SchemaUrl>>,
+    v2_boundary_metrics: HashMap<SchemaUrl, Arc<HashMap<String, Provenance>>>,
     config: WeaverResolverConfig,
     warned_v1_dependencies: BTreeSet<SchemaUrl>,
     root_is_pure_v2: bool,
@@ -270,6 +273,7 @@ impl WeaverResolver {
             cache: LruCache::new(config.cache_capacity),
             active_graph_schemas: HashMap::new(),
             direct_dependencies: HashMap::new(),
+            v2_boundary_metrics: HashMap::new(),
             config,
             warned_v1_dependencies: BTreeSet::new(),
             root_is_pure_v2: false,
@@ -311,6 +315,29 @@ impl WeaverResolver {
             return;
         }
         let _ = self.direct_dependencies.insert(schema_url.clone(), direct);
+    }
+
+    /// Records V2 metrics/refinements in `schema_url` whose `advisory.explicit_bucket_boundaries`
+    /// were stripped when resolving through the V1 path.
+    pub(crate) fn record_v2_boundary_metrics(
+        &mut self,
+        schema_url: &SchemaUrl,
+        metrics: HashMap<String, Provenance>,
+    ) {
+        if metrics.is_empty() {
+            let _ = self.v2_boundary_metrics.remove(schema_url);
+        } else {
+            let _ = self
+                .v2_boundary_metrics
+                .insert(schema_url.clone(), Arc::new(metrics));
+        }
+    }
+
+    /// Returns a snapshot of recorded V2 histogram boundary metrics for V1-resolved schemas.
+    pub(crate) fn v2_boundary_metrics_snapshot(
+        &self,
+    ) -> HashMap<SchemaUrl, Arc<HashMap<String, Provenance>>> {
+        self.v2_boundary_metrics.clone()
     }
 
     /// Returns a shared reference to the resolved schema LRU cache.
@@ -629,6 +656,26 @@ impl WeaverResolver {
                     } else {
                         res
                     };
+                }
+
+                // Mixed registries convert definitions to V1 before resolving them.
+                // V1 has no place to store or validate an explicit bucket advisory.
+                if source_format == Some(SourceFormat::Mixed) {
+                    for spec in &specs {
+                        let Versioned::V2(v2) = &spec.spec else {
+                            continue;
+                        };
+                        let mut metrics =
+                            v2.metrics().iter().map(|m| (&m.name, &m.advisory)).chain(
+                                v2.metric_refinements().iter().map(|r| (&r.id, &r.advisory)),
+                            );
+                        if let Some((id, _)) = metrics.find(|(_, advisory)| !advisory.is_empty()) {
+                            return WResult::FatalErr(Error::HistogramBoundariesRequireV2 {
+                                signal_name: id.to_string(),
+                                provenance: Some(Box::new(spec.provenance.clone())),
+                            });
+                        }
+                    }
                 }
 
                 let (mut resolved, mut all_nfes) =

@@ -96,6 +96,8 @@ metrics:
   stability: stable
   instrument: histogram
   unit: s
+  advisory:
+    explicit_bucket_boundaries: [0.01, 0.1, 1]
   attributes:
     - ref: my.operation.name
     - ref_group: my.operation.server.attributes
@@ -173,6 +175,8 @@ registry:
   - name: my.client.operation.duration
     instrument: histogram
     unit: s
+    advisory:
+      explicit_bucket_boundaries: [0.01, 0.1, 1]
     attributes:
       - base: 1042  # index of `my.operation.name`
         requirement_level: required
@@ -184,6 +188,8 @@ refinements:
   - name: my.client.operation.duration
     instrument: histogram
     unit: s
+    advisory:
+      explicit_bucket_boundaries: [0.01, 0.1, 1]
     attributes:
       - base: 1042
         requirement_level: required
@@ -218,6 +224,8 @@ Entity references name the entity and the registry that defines it. See
     - `name`: Unique metric name
     - `instrument`: Instrument type (`counter`, `gauge`, `histogram`, `updowncounter`)
     - `unit`: Measurement unit
+    - `advisory.explicit_bucket_boundaries`: Optional recommended histogram boundaries.
+      A resolved refinement contains the effective list after inheritance or replacement.
     - `attributes`: Attribute references (optional)
       - `base`: Index into `attribute_catalog`
       - `requirement_level`: See [Requirement level](#requirement-level)
@@ -279,6 +287,13 @@ See the [materialized JSON schema](/schemas/semconv.materialized.v2.json) for th
 [`weaver registry live-check`](/docs/usage.md#weaver-registry-live-check)
 pass data conforming to this schema to jq filters, templates, and Rego policies.
 
+Materialization preserves the recommended boundaries on metrics and refinements.
+`weaver registry emit` passes them to the histogram instrument. In live-check, the
+built-in Rego policy compares `input.sample.histogram_data_point.explicit_bounds`
+with `input.registry_group.advisory.explicit_bucket_boundaries`. A difference
+produces an informational `bucket_boundaries_mismatch` finding. Exponential
+histograms and metrics without recommendations skip this check.
+
 The materialized version of the same metric would look like:
 
 ```yaml
@@ -307,6 +322,8 @@ registry:
   - name: my.client.operation.duration
     instrument: histogram
     unit: s
+    advisory:
+      explicit_bucket_boundaries: [0.01, 0.1, 1]
     attributes:
       - key: my.operation.name  # index replaced by full attribute definition
         type: string
@@ -325,6 +342,8 @@ refinements:
   - name: my.client.operation.duration
     instrument: histogram
     unit: s
+    advisory:
+      explicit_bucket_boundaries: [0.01, 0.1, 1]
     attributes:
       - key: my.operation.name  # fully expanded
         type: string

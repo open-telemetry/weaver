@@ -94,6 +94,7 @@ fn signal_summary(
         stability: Some(common.stability.clone().into()),
         deprecated: common.deprecated.clone().map(Into::into),
         metric_name: None,
+        has_explicit_bucket_boundaries: false,
         name: None,
         instrument: None,
         unit: None,
@@ -175,6 +176,8 @@ impl GroupRefinementLookup for V2Schema {
                 .collect();
             let mut summary = signal_summary(GroupType::Metric, &m.common, attributes);
             summary.metric_name = Some(m.name.to_string());
+            summary.has_explicit_bucket_boundaries =
+                m.advisory.explicit_bucket_boundaries.is_some();
             summary.instrument = Some(v2_instrument_to_v1(m.instrument));
             summary.unit = Some(m.unit.clone());
             summary.entity_associations = to_named_associations(&m.entity_associations);
@@ -278,6 +281,7 @@ pub(crate) fn example_v2_schema() -> V2Schema {
                 provenance: Default::default(),
             }],
             metrics: vec![Metric {
+                advisory: Default::default(),
                 requirement_level: None,
                 name: "metric.a".to_owned().into(),
                 instrument: V2InstrumentSpec::Counter,

@@ -12,7 +12,7 @@ use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::v2::attribute::RequirementLevel;
 
 use super::signals::{EntityAssociations, SignalKind, ATTRIBUTE_GROUP};
-use weaver_semconv::v2::metric::InstrumentSpec;
+use weaver_semconv::v2::metric::{InstrumentSpec, MetricAdvisory};
 use weaver_semconv::v2::signal_id::SignalId;
 use weaver_semconv::v2::span::{SpanKindSpec, SpanName};
 use weaver_semconv::v2::CommonFields;
@@ -45,6 +45,7 @@ pub(crate) struct DepImportedMetric {
     pub name: SignalId,
     pub instrument: InstrumentSpec,
     pub unit: String,
+    pub advisory: MetricAdvisory,
     pub attributes: Vec<(Attribute, RequirementLevel, SchemaUrl, bool)>,
     pub entity_associations: EntityAssociations,
     pub association_origins: BTreeMap<String, SchemaUrl>,
@@ -128,6 +129,7 @@ pub(crate) enum DepSignalPayload {
         name: SignalId,
         instrument: InstrumentSpec,
         unit: String,
+        advisory: MetricAdvisory,
         attributes: Vec<(Attribute, RequirementLevel, SchemaUrl)>,
     },
     Span {
@@ -585,6 +587,7 @@ mod tests {
         use weaver_semconv::v2::metric::InstrumentSpec;
 
         let metric = Metric {
+            advisory: Default::default(),
             requirement_level: None,
             name: SignalId::from("test.metric"),
             instrument: InstrumentSpec::Counter,
@@ -734,6 +737,7 @@ mod tests {
         use weaver_semconv::v2::metric::InstrumentSpec;
 
         let metric = Metric {
+            advisory: Default::default(),
             requirement_level: None,
             name: SignalId::from("shared.metric"),
             instrument: InstrumentSpec::Counter,
@@ -820,6 +824,7 @@ mod tests {
         use weaver_semconv::v2::metric::InstrumentSpec;
 
         let metric = Metric {
+            advisory: Default::default(),
             requirement_level: None,
             name: SignalId::from("upgraded.metric"),
             instrument: InstrumentSpec::Counter,

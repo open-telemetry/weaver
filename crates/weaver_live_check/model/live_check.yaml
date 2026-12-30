@@ -94,6 +94,10 @@ attributes:
           brief: "No entity in a one_of association group was satisfied by the resource"
           stability: development
         # Default Rego policy findings (otel.rego)
+        - id: bucket_boundaries_mismatch
+          value: "bucket_boundaries_mismatch"
+          brief: "Explicit histogram bucket boundaries differ from the registry recommendation"
+          stability: development
         - id: missing_namespace
           value: "missing_namespace"
           brief: "An attribute name has no dot-separated namespace"

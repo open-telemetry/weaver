@@ -342,6 +342,7 @@ mod tests {
     fn v2_detect_metric_removed() {
         let mut baseline = empty_v2_schema();
         baseline.registry.metrics.push(Metric {
+            advisory: Default::default(),
             requirement_level: None,
             name: "http".to_owned().into(),
             instrument: weaver_semconv::v2::metric::InstrumentSpec::UpDownCounter,
@@ -353,6 +354,7 @@ mod tests {
         });
         let mut latest = empty_v2_schema();
         latest.registry.metrics.push(Metric {
+            advisory: Default::default(),
             requirement_level: None,
             name: "http.renamed".to_owned().into(),
             instrument: weaver_semconv::v2::metric::InstrumentSpec::UpDownCounter,
@@ -740,6 +742,7 @@ mod tests {
                 ],
                 metrics: vec![
                     Metric {
+                        advisory: Default::default(),
                         requirement_level: None,
                         name: "http.server.duration".to_owned().into(),
                         instrument: InstrumentSpec::Histogram,
@@ -756,6 +759,7 @@ mod tests {
                         provenance: Default::default(),
                     },
                     Metric {
+                        advisory: Default::default(),
                         requirement_level: None,
                         name: "system.memory.usage".to_owned().into(),
                         instrument: InstrumentSpec::Gauge,
@@ -772,6 +776,7 @@ mod tests {
                         provenance: Default::default(),
                     },
                     Metric {
+                        advisory: Default::default(),
                         requirement_level: None,
                         name: "rpc.client.requests".to_owned().into(),
                         instrument: InstrumentSpec::Counter,

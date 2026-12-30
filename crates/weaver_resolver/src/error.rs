@@ -105,6 +105,26 @@ pub enum Error {
         r#ref: String,
     },
 
+    /// The V1 resolution path cannot carry a V2 histogram recommendation.
+    #[error("V1 resolution cannot preserve `advisory.explicit_bucket_boundaries` for metric `{signal_name}`. Use definition/2 for all files and resolve with --v2.{provenance}", provenance = format_provenance(.provenance))]
+    HistogramBoundariesRequireV2 {
+        /// The metric name or refinement ID.
+        signal_name: String,
+        /// The definition or refinement that requires the advisory.
+        provenance: Option<Box<Provenance>>,
+    },
+
+    /// Invalid histogram bucket recommendations on a metric or refinement.
+    #[error("Invalid `advisory.explicit_bucket_boundaries` for metric `{signal_name}`: {reason}.\nProvenance: {provenance}")]
+    InvalidHistogramBoundaries {
+        /// The metric name or refinement ID.
+        signal_name: String,
+        /// The violated constraint.
+        reason: String,
+        /// The definition that supplied the boundaries.
+        provenance: Box<Provenance>,
+    },
+
     /// Metric attributes are incompatible within the metric group.
     #[error("Metric attributes are incompatible within the metric group '{metric_group_ref}' for metric '{metric_ref}' (error: {error})")]
     IncompatibleMetricAttributes {

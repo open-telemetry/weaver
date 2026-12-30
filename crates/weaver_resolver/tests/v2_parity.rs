@@ -6004,3 +6004,250 @@ metric_refinements:
         .collect();
     assert_eq!(ids, vec!["base.metric", "metric.foo", "metric.metric.foo"]);
 }
+
+#[test]
+fn test_v2_histogram_boundaries_from_dependency() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dep = dir.path().join("dep");
+    let registry = dir.path().join("registry");
+    std::fs::create_dir_all(&dep).expect("create dependency");
+    std::fs::create_dir_all(&registry).expect("create registry");
+    std::fs::write(
+        dep.join("manifest.yaml"),
+        "file_format: definition_manifest/2.0\nschema_url: https://example.com/dep/1.0.0\n",
+    )
+    .expect("write dependency manifest");
+    std::fs::write(
+        dep.join("schema.yaml"),
+        r#"file_format: definition/2
+metrics:
+  - name: http.server.request.duration
+    instrument: histogram
+    unit: s
+    brief: HTTP server request duration.
+    stability: stable
+    advisory:
+      explicit_bucket_boundaries: [0, 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10]
+"#,
+    )
+    .expect("write dependency");
+    std::fs::write(
+        registry.join("manifest.yaml"),
+        format!(
+            "file_format: definition_manifest/2.0\nschema_url: https://example.com/app/1.0.0\ndependencies:\n  - schema_url: https://example.com/dep/1.0.0\n    registry_path: {}\n",
+            dep.display()
+        ),
+    )
+    .expect("write manifest");
+    std::fs::write(
+        registry.join("schema.yaml"),
+        r#"file_format: definition/2
+imports:
+  metrics: [http.server.request.duration]
+metric_refinements:
+  - id: custom
+    ref: http.server.request.duration
+    advisory:
+      explicit_bucket_boundaries: [0.5]
+  - id: empty
+    ref: http.server.request.duration
+    advisory: {}
+  - id: inherited
+    ref: http.server.request.duration
+"#,
+    )
+    .expect("write schema");
+
+    let schema = resolve_fixture(dir.path().to_str().unwrap(), ResolutionTarget::V2)
+        .expect("resolve histogram boundaries");
+    let base = &schema.registry.metrics[0].advisory;
+    assert_eq!(
+        base.explicit_bucket_boundaries,
+        Some(vec![
+            0.0, 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0
+        ])
+    );
+    let metrics = &schema.refinements.metrics;
+    assert_eq!(
+        metrics[0].metric.advisory.explicit_bucket_boundaries,
+        Some(vec![0.5])
+    );
+    assert_eq!(&metrics[1].metric.advisory, base);
+    assert_eq!(&metrics[2].metric.advisory, base);
+
+    // Switching to the V1 fallback must not drop advice from a V2 dependency
+    // under either resolution target, while keeping unused dependencies valid.
+    let _ = std::fs::copy(
+        "data/registry-test-v2-3-both-version/registry/network.yaml",
+        registry.join("network.yaml"),
+    )
+    .unwrap();
+    for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
+        std::fs::write(registry.join("schema.yaml"), "file_format: definition/2\n").unwrap();
+        assert!(
+            resolve_fixture(dir.path().to_str().unwrap(), target).is_ok(),
+            "unused V2 dependency should resolve under {target:?}"
+        );
+        for (spec, expected_id) in [
+            (
+                "imports:\n  metrics: [http.server.request.duration]",
+                "http.server.request.duration",
+            ),
+            (
+                "metric_refinements:\n  - id: inherited\n    ref: http.server.request.duration",
+                "inherited",
+            ),
+        ] {
+            std::fs::write(
+                registry.join("schema.yaml"),
+                format!("file_format: definition/2\n{spec}\n"),
+            )
+            .unwrap();
+            let WResult::FatalErr(err @ Error::HistogramBoundariesRequireV2 { .. }) =
+                resolve_fixture_raw(dir.path().to_str().unwrap(), target)
+            else {
+                panic!("expected HistogramBoundariesRequireV2 under {target:?} for {spec}");
+            };
+            let message = err.to_string();
+            assert!(
+                message.contains(expected_id)
+                    && message.contains("advisory.explicit_bucket_boundaries"),
+                "under {target:?}: {message}"
+            );
+        }
+    }
+
+    // Invalid boundary lists in a V2 dependency are also rejected under default V1
+    // resolution when imported or refined, while remaining valid if unused.
+    for bounds in ["[]", "[1, 1]"] {
+        std::fs::write(
+            dep.join("schema.yaml"),
+            format!(
+                "file_format: definition/2\nmetrics:\n  - name: http.server.request.duration\n    instrument: histogram\n    unit: s\n    brief: HTTP server request duration.\n    stability: stable\n    advisory:\n      explicit_bucket_boundaries: {bounds}\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(registry.join("schema.yaml"), "file_format: definition/2\n").unwrap();
+        assert!(
+            resolve_fixture(dir.path().to_str().unwrap(), ResolutionTarget::V1).is_ok(),
+            "unused V2 dependency with {bounds} should resolve under V1 target"
+        );
+        for (spec, expected_id) in [
+            (
+                "imports:\n  metrics: [http.server.request.duration]",
+                "http.server.request.duration",
+            ),
+            (
+                "metric_refinements:\n  - id: inherited\n    ref: http.server.request.duration",
+                "inherited",
+            ),
+        ] {
+            std::fs::write(
+                registry.join("schema.yaml"),
+                format!("file_format: definition/2\n{spec}\n"),
+            )
+            .unwrap();
+            let WResult::FatalErr(err @ Error::HistogramBoundariesRequireV2 { .. }) =
+                resolve_fixture_raw(dir.path().to_str().unwrap(), ResolutionTarget::V1)
+            else {
+                panic!("expected HistogramBoundariesRequireV2 under V1 for {bounds} and {spec}");
+            };
+            let message = err.to_string();
+            assert!(
+                message.contains(expected_id)
+                    && message.contains("advisory.explicit_bucket_boundaries"),
+                "for {bounds}: {message}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_mixed_registry_histogram_boundaries() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = dir.path().join("registry");
+    std::fs::create_dir_all(&registry).unwrap();
+    let _ = std::fs::copy(
+        "data/registry-test-v2-3-both-version/registry/network.yaml",
+        registry.join("network.yaml"),
+    )
+    .unwrap();
+    let base = r#"file_format: definition/2
+metrics:
+  - name: test.duration
+    instrument: histogram
+    unit: s
+    brief: Duration
+    stability: stable
+"#;
+    let resolve = |yaml: &str| {
+        std::fs::write(registry.join("duration.yaml"), yaml).unwrap();
+        resolve_fixture_raw(dir.path().to_str().unwrap(), ResolutionTarget::V2)
+    };
+    assert!(matches!(resolve(base), WResult::OkWithNFEs(_, warnings)
+        if warnings.iter().any(|w| matches!(w, Error::MixedRegistryUsesV1Path { .. }))));
+    for (extra, id) in [
+        ("", "test.duration"),
+        (
+            "metric_refinements:\n  - id: refined.duration\n    ref: test.duration\n",
+            "refined.duration",
+        ),
+    ] {
+        for bounds in ["[0.1, 0.5]", "[]", "[1, 1]"] {
+            let yaml =
+                format!("{base}{extra}    advisory:\n      explicit_bucket_boundaries: {bounds}\n");
+            let WResult::FatalErr(error) = resolve(&yaml) else {
+                panic!("mixed registry silently dropped boundaries from {yaml}");
+            };
+            let message = error.to_string();
+            for part in [
+                id,
+                "advisory.explicit_bucket_boundaries",
+                "definition/2",
+                "duration.yaml",
+            ] {
+                assert!(message.contains(part), "{part} missing from {message}");
+            }
+        }
+    }
+}
+
+#[test]
+fn test_v2_invalid_histogram_boundaries() {
+    for (instrument, bounds, reason) in [
+        ("counter", "[1]", "histogram"),
+        ("gauge", "[1]", "histogram"),
+        ("updowncounter", "[1]", "histogram"),
+        ("histogram", "[]", "empty"),
+        ("histogram", "[1, 1]", "strictly increasing"),
+        ("histogram", "[0.01, 0.1, 0.05, 1]", "strictly increasing"),
+        ("histogram", "[-0.0, 0.0]", "strictly increasing"),
+    ] {
+        for refinement in [false, true] {
+            let mut yaml = format!("file_format: definition/2\nmetrics:\n  - name: base.metric\n    instrument: {instrument}\n    unit: s\n    brief: Duration\n    stability: stable\n");
+            let id = if refinement {
+                yaml.push_str(
+                    "metric_refinements:\n  - id: custom.duration\n    ref: base.metric\n",
+                );
+                "custom.duration"
+            } else {
+                "base.metric"
+            };
+            yaml.push_str(&format!(
+                "    advisory:\n      explicit_bucket_boundaries: {bounds}\n"
+            ));
+            let WResult::FatalErr(error) = resolve_from_yaml(&yaml, ResolutionTarget::V2) else {
+                panic!("expected a validation error for {yaml}");
+            };
+            let message = error.to_string();
+            for part in [
+                id,
+                "advisory.explicit_bucket_boundaries",
+                reason,
+                "schema.yaml",
+            ] {
+                assert!(message.contains(part), "{part} missing from {message}");
+            }
+        }
+    }
+}

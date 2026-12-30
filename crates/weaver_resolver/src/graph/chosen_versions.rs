@@ -5,6 +5,7 @@
 use lru::LruCache;
 use std::collections::HashMap;
 use std::sync::Arc;
+use weaver_semconv::provenance::Provenance;
 use weaver_semconv::schema_url::SchemaUrl;
 
 use crate::error::Error;
@@ -18,6 +19,16 @@ pub(crate) trait SchemaCacheLookup {
 
     /// Looks up a resolved schema by its exact SchemaUrl from the cache.
     fn lookup_schema(&self, schema_url: &SchemaUrl) -> Option<Arc<WeaverResolvedSchema>>;
+
+    /// Returns the provenance of a V2 metric or refinement in `schema_url` whose
+    /// `advisory.explicit_bucket_boundaries` cannot be preserved by V1 resolution.
+    fn histogram_boundary_provenance(
+        &self,
+        _schema_url: &SchemaUrl,
+        _group_id: &str,
+    ) -> Option<Provenance> {
+        None
+    }
 }
 
 /// No-op lookup context used in tests when no cache or chosen version overrides are needed.
@@ -44,6 +55,9 @@ pub(crate) struct SchemaLookupContext<'a> {
     pub cache: &'a LruCache<SchemaUrl, Arc<WeaverResolvedSchema>>,
     /// Schemas pinned for the active resolution graph even if evicted from `cache`.
     pub pinned_schemas: HashMap<SchemaUrl, Arc<WeaverResolvedSchema>>,
+    /// Provenance of V2 metrics/refinements carrying `advisory.explicit_bucket_boundaries`
+    /// in schemas that were resolved through the V1 path.
+    pub v2_boundary_metrics: HashMap<SchemaUrl, Arc<HashMap<String, Provenance>>>,
 }
 
 impl<'a> SchemaCacheLookup for SchemaLookupContext<'a> {
@@ -56,6 +70,17 @@ impl<'a> SchemaCacheLookup for SchemaLookupContext<'a> {
             return Some(schema.clone());
         }
         self.cache.peek(schema_url).cloned()
+    }
+
+    fn histogram_boundary_provenance(
+        &self,
+        schema_url: &SchemaUrl,
+        group_id: &str,
+    ) -> Option<Provenance> {
+        self.v2_boundary_metrics
+            .get(schema_url)
+            .and_then(|metrics| metrics.get(group_id))
+            .cloned()
     }
 }
 

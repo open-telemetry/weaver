@@ -20,6 +20,7 @@ fn emit_metric(
     unit: String,
     description: String,
     attributes: &[KeyValue],
+    explicit_bucket_boundaries: Option<&[f64]>,
 ) {
     match instrument {
         InstrumentSpec::UpDownCounter => {
@@ -47,12 +48,14 @@ fn emit_metric(
             gauge.record(1.0, attributes);
         }
         InstrumentSpec::Histogram => {
-            let histogram = meter
+            let mut builder = meter
                 .f64_histogram(metric_name)
                 .with_unit(unit)
-                .with_description(description)
-                .build();
-            histogram.record(1.0, attributes);
+                .with_description(description);
+            if let Some(bounds) = explicit_bucket_boundaries {
+                builder = builder.with_boundaries(bounds.to_vec());
+            }
+            builder.build().record(1.0, attributes);
         }
     }
 }
@@ -83,6 +86,7 @@ pub(crate) fn emit_metrics_for_registry(registry: &ResolvedRegistry) {
                     unit,
                     description,
                     &attributes,
+                    None,
                 );
             }
         }
@@ -112,6 +116,51 @@ pub(crate) fn emit_metrics_for_registry_v2(registry: &ForgeResolvedRegistry) {
             unit,
             description,
             &attributes,
+            metric.advisory.explicit_bucket_boundaries.as_deref(),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use opentelemetry::metrics::MeterProvider;
+    use opentelemetry_sdk::metrics::{
+        data::{AggregatedMetrics, MetricData},
+        InMemoryMetricExporter, SdkMeterProvider,
+    };
+
+    #[test]
+    fn emit_histogram_boundaries() {
+        let exporter = InMemoryMetricExporter::default();
+        let provider = SdkMeterProvider::builder()
+            .with_periodic_exporter(exporter.clone())
+            .build();
+        let meter = provider.meter("test");
+        let bounds = [0.005, 0.25, 1.0];
+        emit_metric(
+            &meter,
+            &InstrumentSpec::Histogram,
+            "test.duration".to_owned(),
+            "s".to_owned(),
+            "Duration".to_owned(),
+            &[],
+            Some(&bounds),
+        );
+        provider.force_flush().unwrap();
+        let finished = exporter.get_finished_metrics().unwrap();
+        let metric = finished[0]
+            .scope_metrics()
+            .next()
+            .unwrap()
+            .metrics()
+            .next()
+            .unwrap();
+        let AggregatedMetrics::F64(MetricData::Histogram(histogram)) = metric.data() else {
+            panic!("expected an f64 histogram");
+        };
+        let point = histogram.data_points().next().unwrap();
+        assert!(point.bounds().eq(bounds));
+        assert!(point.bucket_counts().eq([0, 0, 1, 0]));
     }
 }

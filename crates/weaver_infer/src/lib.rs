@@ -275,6 +275,7 @@ impl AccumulatedSamples {
                 });
 
                 Metric {
+                    advisory: Default::default(),
                     requirement_level: None,
                     name: SignalId::from(metric.name.clone()),
                     instrument: metric.instrument,

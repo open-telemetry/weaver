@@ -55,6 +55,17 @@ deny contains builtin.make_advice_with_signal_info(advice_type, advice_level, ad
 	message := sprintf("Metric name '%s' does not match name formatting rules.", [input.sample.metric.name])
 }
 
+# Histogram boundaries are advisory. SDK views may choose different buckets.
+deny contains builtin.make_advice(advice_type, advice_level, advice_context, message) if {
+	actual := input.sample.histogram_data_point.explicit_bounds
+	expected := input.registry_group.advisory.explicit_bucket_boundaries
+	actual != expected
+	advice_type := "bucket_boundaries_mismatch"
+	advice_level := "information"
+	advice_context := {"explicit_bounds": actual, "expected": expected}
+	message := sprintf("Histogram bucket boundaries %v differ from the recommended boundaries %v.", [actual, expected])
+}
+
 # checks attribute namespace doesn't collide with existing attributes
 deny contains builtin.make_advice(advice_type, advice_level, advice_context, message) if {
 	input.sample.attribute

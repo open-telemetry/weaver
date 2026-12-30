@@ -1158,6 +1158,10 @@
       "description": "Defines a new metric.",
       "type": "object",
       "properties": {
+        "advisory": {
+          "description": "Optional instrument advisory parameters.",
+          "$ref": "#/$defs/MetricAdvisory"
+        },
         "annotations": {
           "description": "Annotations for the attribute or signal.",
           "type": "object",
@@ -1233,10 +1237,30 @@
         "stability"
       ]
     },
+    "MetricAdvisory": {
+      "description": "Instrument advisory parameters from the OpenTelemetry Metrics API.",
+      "type": "object",
+      "properties": {
+        "explicit_bucket_boundaries": {
+          "description": "Recommended explicit bucket boundaries for a histogram, in the metric's unit.\nThe list must be non-empty, finite and strictly increasing.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false
+    },
     "MetricRefinement": {
       "description": "A refinement of an existing metric.",
       "type": "object",
       "properties": {
+        "advisory": {
+          "description": "Instrument advisory overrides. Omitted parameters are inherited from the parent.",
+          "$ref": "#/$defs/MetricAdvisory"
+        },
         "annotations": {
           "description": "Additional annotations for the signal.",
           "type": "object",

@@ -260,6 +260,7 @@ impl V2Dependency {
                         name: metric.name.clone(),
                         instrument: metric.instrument,
                         unit: metric.unit.clone(),
+                        advisory: metric.advisory.clone(),
                         attributes,
                     },
                     common: metric.common.clone(),
@@ -343,6 +344,7 @@ impl V2Dependency {
                 name: m.name.clone(),
                 instrument: m.instrument,
                 unit: m.unit.clone(),
+                advisory: m.advisory.clone(),
                 attributes: self.resolve_import_attrs(
                     m.attributes.iter().map(|a| (&a.base, &a.requirement_level)),
                 ),

@@ -678,6 +678,7 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
                         name: m.name,
                         instrument: m.instrument,
                         unit: m.unit,
+                        advisory: m.advisory,
                         attributes: m
                             .attributes
                             .into_iter()

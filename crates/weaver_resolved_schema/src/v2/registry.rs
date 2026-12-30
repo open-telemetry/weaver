@@ -337,6 +337,7 @@ mod test {
                 provenance: Default::default(),
             }],
             metrics: vec![Metric {
+                advisory: Default::default(),
                 requirement_level: None,
                 name: "test.metric".to_owned().into(),
                 instrument: InstrumentSpec::Counter,

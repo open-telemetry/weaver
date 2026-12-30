@@ -49,6 +49,8 @@ pub(crate) struct GroupSummary {
     pub deprecated: Option<Deprecated>,
     /// The metric name.
     pub metric_name: Option<String>,
+    /// Whether inheriting this metric would lose V2 histogram recommendations.
+    pub has_explicit_bucket_boundaries: bool,
     /// The event name or entity type name.
     pub name: Option<String>,
     /// The instrument type.
@@ -87,6 +89,7 @@ impl GroupSummary {
             stability: group.stability.clone(),
             deprecated: group.deprecated.clone(),
             metric_name: group.metric_name.clone(),
+            has_explicit_bucket_boundaries: false,
             name: group.name.clone(),
             instrument: group.instrument.clone(),
             unit: group.unit.clone(),
