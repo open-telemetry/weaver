@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
-- Add `--stable` to `registry package` and `registry generate` (v2 only) to keep only stable attributes, enum members, attribute groups, signals and refinements, and drop references to everything else, including in dependencies. No stability rules are enforced, use policies for that; policies still run on the unfiltered registry. Fails if a stable entity would be left without identity attributes. Fixes [#1844](https://github.com/open-telemetry/weaver/issues/1844) - by @lmolkova
+- Add `--stable` to `registry package` and `registry generate` (v2 only) to keep only stable attributes, enum members, attribute groups, signals and refinements, and drop references to everything else, including in dependencies. No stability rules are enforced, use policies for that; policies still run on the unfiltered registry. Fails if a stable entity would be left without identity attributes. Fixes [#1844](https://github.com/open-telemetry/weaver/issues/1844) - ([#2063](https://github.com/open-telemetry/weaver/pull/2063) by @lmolkova)
 - v2: accept any `2.x` minor version of `definition`, `definition_manifest` and `manifest` file formats (e.g. `definition/2.1`) - ([#2036](https://github.com/open-telemetry/weaver/pull/2036) by @lmolkova)
 
 - Live-check matcher `signal` takes a signal id, so it can name a v2 metric, event or span refinement: samples are then checked against the refinement's attributes and requirement levels instead of the base signal's. Fixes [#1921](https://github.com/open-telemetry/weaver/issues/1921) - ([#2025](https://github.com/open-telemetry/weaver/pull/2025) by @jerbly)
