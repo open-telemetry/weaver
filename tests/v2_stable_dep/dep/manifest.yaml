@@ -1,0 +1,3 @@
+file_format: definition_manifest/2.0
+description: A dependency registry with unstable items.
+schema_url: https://dep.example.com/schemas/1.0.0

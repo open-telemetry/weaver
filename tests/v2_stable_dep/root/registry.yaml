@@ -1,0 +1,11 @@
+file_format: definition/2
+spans:
+  - type: root.span
+    kind: client
+    name:
+      note: Client span.
+    brief: A stable span.
+    stability: stable
+    entity_associations:
+      - dep.stable.entity
+      - dep.dev.entity

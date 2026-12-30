@@ -24,6 +24,8 @@ pub mod provenance;
 pub mod refinements;
 pub mod registry;
 pub mod span;
+mod stability_filter;
+pub use stability_filter::StableFilterReport;
 pub mod stats;
 
 /// Version string denoting V2 resolved schema.

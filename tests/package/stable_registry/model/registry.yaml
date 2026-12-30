@@ -1,0 +1,41 @@
+file_format: definition/2
+attributes:
+  - key: test.stable
+    type: string
+    brief: A stable attribute.
+    stability: stable
+    examples: ["value"]
+  - key: test.dev
+    type: string
+    brief: A development attribute.
+    stability: development
+    examples: ["value"]
+  - key: test.enum
+    type:
+      members:
+        - id: stable_member
+          value: "stable"
+          stability: stable
+        - id: dev_member
+          value: "dev"
+          stability: development
+    brief: A stable enum attribute.
+    stability: stable
+metrics:
+  - name: test.stable.metric
+    instrument: counter
+    unit: "1"
+    brief: A stable metric.
+    stability: stable
+    attributes:
+      - ref: test.stable
+      - ref: test.dev
+        requirement_level: opt_in
+      - ref: test.enum
+  - name: test.dev.metric
+    instrument: counter
+    unit: "1"
+    brief: A development metric.
+    stability: development
+    attributes:
+      - ref: test.stable

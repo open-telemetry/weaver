@@ -54,6 +54,14 @@ pub struct RegistryGenerateArgs {
     #[arg(long)]
     pub params: Option<PathBuf>,
 
+    /// Keep only stable attributes, enum members, attribute groups, signals and refinements,
+    /// and drop references to everything else. Requires `--v2`.
+    /// A bare `--stable` means `true`; use the `=` form (e.g. `--stable=false`)
+    /// to override a `.weaver.toml` value from the CLI.
+    #[arg(long, num_args = 0..=1, default_missing_value = "true", require_equals = true)]
+    #[config(default = "false")]
+    pub stable: Option<bool>,
+
     /// Parameters to specify the semantic convention registry
     #[command(flatten)]
     #[shared(registry)]
@@ -101,12 +109,16 @@ pub(crate) fn command(
     );
 
     let mut diag_msgs = DiagnosticMessages::empty();
+    if cmd_config.config.stable && !cmd_config.registry.v2 {
+        return Err(Error::StableRequiresV2.into());
+    }
     let weaver = WeaverEngine::new(
         &cmd_config.registry,
         &cmd_config.policy,
         &cmd_config.resolve,
         vdir_loader,
-    );
+    )
+    .with_stable(cmd_config.config.stable);
     let config = cmd_config.config;
     let resolved = weaver.load_and_resolve_main(&mut diag_msgs)?;
     let params = generate_params(args)?;
@@ -253,6 +265,7 @@ mod tests {
                     config: None,
                     param: None,
                     params: None,
+                    stable: None,
                     registry: RegistryArgs {
                         registry: Some(VirtualDirectoryPath::LocalFolder {
                             path: "crates/weaver_codegen_test/semconv_registry/".to_owned(),
@@ -331,6 +344,7 @@ mod tests {
                     config: None,
                     param: None,
                     params: None,
+                    stable: None,
                     registry: RegistryArgs {
                         registry: Some(VirtualDirectoryPath::LocalFolder {
                             path: "crates/weaver_codegen_test/semconv_registry/".to_owned(),
@@ -379,6 +393,7 @@ mod tests {
                     ]),
                     param: None,
                     params: None,
+                    stable: None,
                     registry: RegistryArgs {
                         registry: Some(VirtualDirectoryPath::LocalFolder {
                             path: "crates/weaver_codegen_test/semconv_registry/".to_owned(),
@@ -487,6 +502,7 @@ mod tests {
                         config: None,
                         param: None,
                         params: None,
+                        stable: None,
                         registry: RegistryArgs {
                             registry: Some(VirtualDirectoryPath::LocalFolder {
                                 path: "data/symbolic_test/".to_owned(),
@@ -564,6 +580,7 @@ mod tests {
                     config: None,
                     param: None,
                     params: None,
+                    stable: None,
                     registry: RegistryArgs {
                         registry: Some(VirtualDirectoryPath::LocalFolder {
                             path: "tests/v2_forge/model/".to_owned(),
