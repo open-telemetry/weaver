@@ -2,7 +2,7 @@
 
 //! Filtering of a resolved schema by stability.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use weaver_semconv::{
     schema_url::SchemaUrl,
@@ -28,13 +28,15 @@ pub struct StableFilterReport {
 }
 
 impl StableFilterReport {
-    /// Fails if a stable entity was left without identity attributes.
-    pub fn check_identity(&self) -> Result<(), Error> {
+    /// Fails if a stable entity of the schema at `schema_url` was left without identity attributes.
+    pub fn check_identity(&self, schema_url: &SchemaUrl) -> Result<(), Error> {
         handle_errors(
             self.entities_without_identity
                 .iter()
-                .map(|entity| Error::StableEntityWithoutStableIdentity {
-                    entity: entity.clone(),
+                .map(|entity| Error::StabilityFilter {
+                    reason: format!(
+                        "stable entity `{entity}` in `{schema_url}` has no stable identity attributes. Make its identity attributes stable or the entity unstable."
+                    ),
                 })
                 .collect(),
         )
@@ -79,13 +81,14 @@ impl Dropped<'_> {
 impl ResolvedTelemetrySchema {
     /// Removes attributes, enum members, attribute groups, signals and refinements that are not
     /// stable, along with attribute references, span links and entity associations that point to
-    /// removed items, here or in `dependencies` (reports from filtering them, by schema URL).
+    /// removed items, here or in a dependency. `dependencies` returns the report from filtering a
+    /// dependency, by the URL this schema declares it with.
     ///
     /// Requirement levels and deprecation are not considered. Stable entities left without
     /// identity attributes are listed in the returned report.
-    pub fn retain_stable(
+    pub fn retain_stable<'a>(
         &mut self,
-        dependencies: &HashMap<SchemaUrl, StableFilterReport>,
+        dependencies: impl Fn(&SchemaUrl) -> Option<&'a StableFilterReport>,
     ) -> StableFilterReport {
         for attr in &mut self.attribute_catalog {
             if let AttributeType::Enum { members } = &mut attr.r#type {
@@ -165,11 +168,7 @@ impl ResolvedTelemetrySchema {
                     .map(|s| s.r#type.to_string())
                     .collect(),
                 local: &report,
-                dependencies: self
-                    .dependencies
-                    .iter()
-                    .map(|url| dependencies.get(url))
-                    .collect(),
+                dependencies: self.dependencies.iter().map(&dependencies).collect(),
             };
             for span in registry
                 .spans
@@ -333,8 +332,8 @@ mod tests {
         let mut schema: ResolvedTelemetrySchema =
             serde_json::from_value(schema).expect("valid resolved schema");
         schema
-            .retain_stable(&HashMap::new())
-            .check_identity()
+            .retain_stable(|_| None)
+            .check_identity(&schema.schema_url.clone())
             .expect("filtered schema");
         serde_json::to_value(schema).expect("serializable schema")
     }
@@ -658,9 +657,10 @@ mod tests {
         ))
         .expect("valid resolved schema");
 
+        let schema_url = schema.schema_url.clone();
         let err = schema
-            .retain_stable(&HashMap::new())
-            .check_identity()
+            .retain_stable(|_| None)
+            .check_identity(&schema_url)
             .expect_err("identity is dropped");
         assert!(err.to_string().contains("stable.entity"), "{err}");
     }
@@ -683,7 +683,7 @@ mod tests {
             json!({}),
         ))
         .expect("valid resolved schema");
-        let report = dependency.retain_stable(&HashMap::new());
+        let report = dependency.retain_stable(|_| None);
         let reports = HashMap::from([(SchemaUrl::try_from(dep_url).expect("schema url"), report)]);
 
         let mut root = schema(
@@ -706,8 +706,9 @@ mod tests {
         root["dependencies"] = json!([dep_url]);
         let mut root: ResolvedTelemetrySchema =
             serde_json::from_value(root).expect("valid resolved schema");
-        root.retain_stable(&reports)
-            .check_identity()
+        let schema_url = root.schema_url.clone();
+        root.retain_stable(|url| reports.get(url))
+            .check_identity(&schema_url)
             .expect("filtered schema");
         let span =
             &serde_json::to_value(root).expect("serializable schema")["registry"]["spans"][0];
