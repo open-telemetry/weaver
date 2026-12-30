@@ -36,6 +36,7 @@ use crate::jq::{execute_jq_input, JqInput};
 use crate::v1::registry::{ResolvedGroup, ResolvedRegistry};
 use crate::v2::registry::ForgeResolvedRegistry;
 
+pub mod annotation_filter;
 pub mod config;
 pub mod debug;
 pub mod error;

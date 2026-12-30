@@ -2,15 +2,27 @@
 
 //! Version 2 of semantic convention schema.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+#[cfg(test)]
+use std::convert::Infallible;
+use std::fmt;
+use std::mem;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use weaver_semconv::{schema_url::SchemaUrl, v2::deprecated::Deprecated, v2::CommonFields};
+use weaver_semconv::{
+    schema_url::SchemaUrl, v2::attribute::AttributeType, v2::deprecated::Deprecated,
+    v2::CommonFields, YamlValue,
+};
 use weaver_version::v2::{RegistryChanges, SchemaChanges, SchemaItemChange};
 
 use crate::v2::{
-    attribute::Attribute, catalog::AttributeCatalog, refinements::Refinements, registry::Registry,
+    attribute::{Attribute, AttributeRef},
+    catalog::AttributeCatalog,
+    entity::Entity,
+    refinements::Refinements,
+    registry::Registry,
+    span::Span,
     stats::Stats,
 };
 
@@ -54,12 +66,278 @@ pub struct ResolvedTelemetrySchema {
     pub dependencies: BTreeSet<SchemaUrl>,
 }
 
+/// Identifies the schema item whose annotations are being transformed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AnnotationTarget<'a> {
+    /// An attribute in the attribute catalog.
+    Attribute(&'a str),
+    /// An enum member of an attribute in the attribute catalog.
+    EnumMember {
+        /// Key of the owning attribute.
+        attribute_key: &'a str,
+        /// Identifier of the enum member.
+        member_id: &'a str,
+    },
+    /// A public attribute group.
+    AttributeGroup(&'a str),
+    /// A span signal.
+    Span(&'a str),
+    /// A metric signal.
+    Metric(&'a str),
+    /// An event signal.
+    Event(&'a str),
+    /// An entity signal.
+    Entity(&'a str),
+    /// A span refinement.
+    SpanRefinement(&'a str),
+    /// A metric refinement.
+    MetricRefinement(&'a str),
+    /// An event refinement.
+    EventRefinement(&'a str),
+    /// An entity refinement.
+    EntityRefinement(&'a str),
+}
+
+impl fmt::Display for AnnotationTarget<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Attribute(key) => write!(f, "attribute '{key}'"),
+            Self::EnumMember {
+                attribute_key,
+                member_id,
+            } => write!(
+                f,
+                "enum member '{member_id}' of attribute '{attribute_key}'"
+            ),
+            Self::AttributeGroup(id) => write!(f, "attribute group '{id}'"),
+            Self::Span(ty) => write!(f, "span '{ty}'"),
+            Self::Metric(name) => write!(f, "metric '{name}'"),
+            Self::Event(name) => write!(f, "event '{name}'"),
+            Self::Entity(ty) => write!(f, "entity '{ty}'"),
+            Self::SpanRefinement(id) => write!(f, "span refinement '{id}'"),
+            Self::MetricRefinement(id) => write!(f, "metric refinement '{id}'"),
+            Self::EventRefinement(id) => write!(f, "event refinement '{id}'"),
+            Self::EntityRefinement(id) => write!(f, "entity refinement '{id}'"),
+        }
+    }
+}
+
 impl ResolvedTelemetrySchema {
     /// Statistics about this schema.
     pub fn stats(&self) -> Stats {
         Stats {
             registry: self.registry.stats(&self.attribute_catalog),
             refinements: self.refinements.stats(),
+        }
+    }
+
+    /// Applies `f` to every non-empty annotation map in this schema, normalizes empty enum
+    /// member maps to `None`, and deduplicates the attribute catalog when any attribute or enum
+    /// member annotations were visited.
+    ///
+    /// On error, earlier items remain mutated and catalog deduplication is skipped.
+    pub fn transform_annotations<E, F>(&mut self, mut f: F) -> Result<(), E>
+    where
+        F: FnMut(AnnotationTarget<'_>, &mut BTreeMap<String, YamlValue>) -> Result<(), E>,
+    {
+        fn apply_if_non_empty<E, F>(
+            target: AnnotationTarget<'_>,
+            annotations: &mut BTreeMap<String, YamlValue>,
+            f: &mut F,
+        ) -> Result<bool, E>
+        where
+            F: FnMut(AnnotationTarget<'_>, &mut BTreeMap<String, YamlValue>) -> Result<(), E>,
+        {
+            if annotations.is_empty() {
+                return Ok(false);
+            }
+            f(target, annotations)?;
+            Ok(true)
+        }
+
+        let mut attr_annotations_visited = false;
+        for attr in &mut self.attribute_catalog {
+            attr_annotations_visited |= apply_if_non_empty(
+                AnnotationTarget::Attribute(&attr.key),
+                &mut attr.common.annotations,
+                &mut f,
+            )?;
+            if let AttributeType::Enum { members } = &mut attr.r#type {
+                for member in members {
+                    if let Some(annotations) = &mut member.annotations {
+                        attr_annotations_visited |= apply_if_non_empty(
+                            AnnotationTarget::EnumMember {
+                                attribute_key: &attr.key,
+                                member_id: &member.id,
+                            },
+                            annotations,
+                            &mut f,
+                        )?;
+                        if annotations.is_empty() {
+                            member.annotations = None;
+                        }
+                    }
+                }
+            }
+        }
+        for ag in &mut self.registry.attribute_groups {
+            _ = apply_if_non_empty(
+                AnnotationTarget::AttributeGroup(&ag.id),
+                &mut ag.common.annotations,
+                &mut f,
+            )?;
+        }
+        for span in &mut self.registry.spans {
+            _ = apply_if_non_empty(
+                AnnotationTarget::Span(&span.r#type),
+                &mut span.common.annotations,
+                &mut f,
+            )?;
+        }
+        for metric in &mut self.registry.metrics {
+            _ = apply_if_non_empty(
+                AnnotationTarget::Metric(&metric.name),
+                &mut metric.common.annotations,
+                &mut f,
+            )?;
+        }
+        for event in &mut self.registry.events {
+            _ = apply_if_non_empty(
+                AnnotationTarget::Event(&event.name),
+                &mut event.common.annotations,
+                &mut f,
+            )?;
+        }
+        for entity in &mut self.registry.entities {
+            _ = apply_if_non_empty(
+                AnnotationTarget::Entity(&entity.r#type),
+                &mut entity.common.annotations,
+                &mut f,
+            )?;
+        }
+        for sr in &mut self.refinements.spans {
+            _ = apply_if_non_empty(
+                AnnotationTarget::SpanRefinement(&sr.id),
+                &mut sr.span.common.annotations,
+                &mut f,
+            )?;
+        }
+        for mr in &mut self.refinements.metrics {
+            _ = apply_if_non_empty(
+                AnnotationTarget::MetricRefinement(&mr.id),
+                &mut mr.metric.common.annotations,
+                &mut f,
+            )?;
+        }
+        for er in &mut self.refinements.events {
+            _ = apply_if_non_empty(
+                AnnotationTarget::EventRefinement(&er.id),
+                &mut er.event.common.annotations,
+                &mut f,
+            )?;
+        }
+        for enr in &mut self.refinements.entities {
+            _ = apply_if_non_empty(
+                AnnotationTarget::EntityRefinement(&enr.id),
+                &mut enr.entity.common.annotations,
+                &mut f,
+            )?;
+        }
+
+        if attr_annotations_visited {
+            self.deduplicate_attribute_catalog();
+        }
+        Ok(())
+    }
+
+    /// Removes all annotations from this schema and deduplicates the attribute catalog.
+    #[cfg(test)]
+    pub(crate) fn strip_annotations(&mut self) {
+        let Ok(()) = self.transform_annotations::<Infallible, _>(|_, annotations| {
+            annotations.clear();
+            Ok(())
+        });
+    }
+
+    /// Sorts and deduplicates `attribute_catalog`, remapping every `AttributeRef` if indices change.
+    fn deduplicate_attribute_catalog(&mut self) {
+        let old_len = self.attribute_catalog.len();
+        if old_len <= 1 {
+            return;
+        }
+        let mut indexed: Vec<(usize, Attribute)> = mem::take(&mut self.attribute_catalog)
+            .into_iter()
+            .enumerate()
+            .collect();
+        indexed.sort_by(|(_, a), (_, b)| a.cmp(b));
+
+        let mut new_catalog = Vec::with_capacity(old_len);
+        let mut remap = vec![0_u32; old_len];
+        let mut indices_changed = false;
+
+        for (old_idx, attr) in indexed {
+            let new_idx = if new_catalog.last().is_some_and(|prev| prev == &attr) {
+                u32::try_from(new_catalog.len() - 1).expect("attribute catalog exceeds u32::MAX")
+            } else {
+                let idx =
+                    u32::try_from(new_catalog.len()).expect("attribute catalog exceeds u32::MAX");
+                new_catalog.push(attr);
+                idx
+            };
+            remap[old_idx] = new_idx;
+            if old_idx != new_idx as usize {
+                indices_changed = true;
+            }
+        }
+
+        self.attribute_catalog = new_catalog;
+        if !indices_changed {
+            return;
+        }
+
+        for r in &mut self.registry.attributes {
+            remap_attribute_ref(r, &remap);
+        }
+        self.registry.attributes.sort_by_key(|r| r.0);
+        self.registry.attributes.dedup();
+
+        for ag in &mut self.registry.attribute_groups {
+            for attr_ref in &mut ag.attributes {
+                remap_attribute_ref(&mut attr_ref.base, &remap);
+            }
+        }
+        for span in &mut self.registry.spans {
+            remap_span_attr_refs(span, &remap);
+        }
+        for metric in &mut self.registry.metrics {
+            for attr_ref in &mut metric.attributes {
+                remap_attribute_ref(&mut attr_ref.base, &remap);
+            }
+        }
+        for event in &mut self.registry.events {
+            for attr_ref in &mut event.attributes {
+                remap_attribute_ref(&mut attr_ref.base, &remap);
+            }
+        }
+        for entity in &mut self.registry.entities {
+            remap_entity_attr_refs(entity, &remap);
+        }
+        for sr in &mut self.refinements.spans {
+            remap_span_attr_refs(&mut sr.span, &remap);
+        }
+        for mr in &mut self.refinements.metrics {
+            for attr_ref in &mut mr.metric.attributes {
+                remap_attribute_ref(&mut attr_ref.base, &remap);
+            }
+        }
+        for er in &mut self.refinements.events {
+            for attr_ref in &mut er.event.attributes {
+                remap_attribute_ref(&mut attr_ref.base, &remap);
+            }
+        }
+        for enr in &mut self.refinements.entities {
+            remap_entity_attr_refs(&mut enr.entity, &remap);
         }
     }
 
@@ -110,6 +388,32 @@ impl ResolvedTelemetrySchema {
             .filter_map(|r| self.attribute_catalog.attribute(r))
             .map(|a| (a.key.as_str(), a))
             .collect()
+    }
+}
+
+fn remap_attribute_ref(r: &mut AttributeRef, remap: &[u32]) {
+    if let Some(&new_idx) = remap.get(r.0 as usize) {
+        r.0 = new_idx;
+    }
+}
+
+fn remap_span_attr_refs(span: &mut Span, remap: &[u32]) {
+    for attr_ref in &mut span.attributes {
+        remap_attribute_ref(&mut attr_ref.base, remap);
+    }
+    for link in &mut span.links {
+        for attr_ref in &mut link.attributes {
+            remap_attribute_ref(&mut attr_ref.base, remap);
+        }
+    }
+}
+
+fn remap_entity_attr_refs(entity: &mut Entity, remap: &[u32]) {
+    for attr_ref in &mut entity.identity {
+        remap_attribute_ref(attr_ref, remap);
+    }
+    for attr_ref in &mut entity.description {
+        remap_attribute_ref(&mut attr_ref.base, remap);
     }
 }
 
@@ -200,7 +504,7 @@ mod tests {
         let mut baseline = empty_v2_schema();
         baseline.attribute_catalog.push(AttributeV2 {
             key: "test.key".to_owned(),
-            r#type: weaver_semconv::v2::attribute::AttributeType::PrimitiveOrArray(
+            r#type: AttributeType::PrimitiveOrArray(
                 weaver_semconv::v2::attribute::PrimitiveOrArrayTypeSpec::String,
             ),
             examples: None,
@@ -222,7 +526,7 @@ mod tests {
     fn attribute_renamed_without_note_diff() {
         let attr = |key: &str, deprecated: Option<Deprecated>| AttributeV2 {
             key: key.to_owned(),
-            r#type: weaver_semconv::v2::attribute::AttributeType::PrimitiveOrArray(
+            r#type: AttributeType::PrimitiveOrArray(
                 weaver_semconv::v2::attribute::PrimitiveOrArrayTypeSpec::String,
             ),
             examples: None,
@@ -267,7 +571,7 @@ mod tests {
         let mut baseline = empty_v2_schema();
         baseline.attribute_catalog.push(AttributeV2 {
             key: "test.key".to_owned(),
-            r#type: weaver_semconv::v2::attribute::AttributeType::PrimitiveOrArray(
+            r#type: AttributeType::PrimitiveOrArray(
                 weaver_semconv::v2::attribute::PrimitiveOrArrayTypeSpec::String,
             ),
             examples: None,
@@ -284,7 +588,7 @@ mod tests {
         let mut latest = empty_v2_schema();
         latest.attribute_catalog.push(AttributeV2 {
             key: "test.key".to_owned(),
-            r#type: weaver_semconv::v2::attribute::AttributeType::PrimitiveOrArray(
+            r#type: AttributeType::PrimitiveOrArray(
                 weaver_semconv::v2::attribute::PrimitiveOrArrayTypeSpec::String,
             ),
             examples: None,
@@ -302,7 +606,7 @@ mod tests {
         });
         latest.attribute_catalog.push(AttributeV2 {
             key: "test.key.new".to_owned(),
-            r#type: weaver_semconv::v2::attribute::AttributeType::PrimitiveOrArray(
+            r#type: AttributeType::PrimitiveOrArray(
                 weaver_semconv::v2::attribute::PrimitiveOrArrayTypeSpec::String,
             ),
             examples: None,
@@ -456,7 +760,7 @@ mod tests {
     #[test]
     fn v2_detect_span_and_attribute_group_diff() {
         let mut baseline = empty_v2_schema();
-        baseline.registry.spans.push(span::Span {
+        baseline.registry.spans.push(Span {
             requirement_level: None,
             links: vec![],
             r#type: "http.client".to_owned().into(),
@@ -481,7 +785,7 @@ mod tests {
             });
 
         let mut latest = empty_v2_schema();
-        latest.registry.spans.push(span::Span {
+        latest.registry.spans.push(Span {
             requirement_level: None,
             links: vec![],
             r#type: "http.client".to_owned().into(),
@@ -689,7 +993,7 @@ mod tests {
                     AttributeRef(4),
                 ],
                 spans: vec![
-                    span::Span {
+                    Span {
                         requirement_level: None,
                         links: vec![],
                         r#type: "http.server.request".to_owned().into(),
@@ -715,7 +1019,7 @@ mod tests {
                         },
                         provenance: Default::default(),
                     },
-                    span::Span {
+                    Span {
                         requirement_level: None,
                         links: vec![],
                         r#type: "internal.processing".to_owned().into(),
@@ -870,7 +1174,7 @@ mod tests {
             refinements: Refinements {
                 spans: vec![span::SpanRefinement {
                     id: "http.server.request".to_owned().into(),
-                    span: span::Span {
+                    span: Span {
                         requirement_level: None,
                         links: vec![],
                         r#type: "http.server.request".to_owned().into(),
@@ -1108,5 +1412,413 @@ mod tests {
             },
             dependencies: BTreeSet::new(),
         }
+    }
+
+    fn sample_annotations(tag: &str) -> BTreeMap<String, YamlValue> {
+        BTreeMap::from([(tag.to_owned(), YamlValue(serde_json::json!(true)))])
+    }
+
+    fn test_attr(
+        key: &str,
+        annotations: BTreeMap<String, YamlValue>,
+        enum_annotations: Option<BTreeMap<String, YamlValue>>,
+    ) -> AttributeV2 {
+        use weaver_semconv::v2::attribute::{EnumEntriesSpec, ValueSpec};
+        let r#type = AttributeType::Enum {
+            members: vec![EnumEntriesSpec {
+                id: "m1".to_owned(),
+                value: ValueSpec::String("m1".to_owned()),
+                brief: None,
+                note: None,
+                stability: Stability::Stable,
+                deprecated: None,
+                annotations: enum_annotations,
+            }],
+        };
+        AttributeV2 {
+            key: key.to_owned(),
+            r#type,
+            examples: None,
+            common: CommonFields {
+                brief: "brief".to_owned(),
+                note: None,
+                stability: Stability::Stable,
+                deprecated: None,
+                annotations,
+            },
+            provenance: Default::default(),
+        }
+    }
+
+    #[test]
+    fn strip_annotations_clears_all_schema_locations_and_preserves_other_fields() {
+        use crate::v2::attribute_group::AttributeGroup;
+        use crate::v2::entity::EntityRefinement;
+        use crate::v2::event::EventRefinement;
+        use crate::v2::metric::MetricRefinement;
+        use crate::v2::span::SpanRefinement;
+        use weaver_semconv::v2::metric::InstrumentSpec;
+        use weaver_semconv::v2::span::{SpanKindSpec, SpanName};
+
+        let make_common = |tag: &str| CommonFields {
+            brief: format!("brief-{tag}"),
+            note: Some(format!("note-{tag}")),
+            stability: Stability::Stable,
+            deprecated: None,
+            annotations: sample_annotations(tag),
+        };
+        let make_span = |ty: &str, tag: &str| Span {
+            requirement_level: None,
+            links: vec![],
+            r#type: ty.to_owned().into(),
+            kind: SpanKindSpec::Client,
+            name: SpanName {
+                note: Some("name".to_owned()),
+                ..Default::default()
+            },
+            attributes: vec![],
+            entity_associations: vec![],
+            common: make_common(tag),
+            provenance: Default::default(),
+        };
+        let make_metric = |name: &str, tag: &str| Metric {
+            requirement_level: None,
+            name: name.to_owned().into(),
+            instrument: InstrumentSpec::Counter,
+            unit: "1".to_owned(),
+            attributes: vec![],
+            entity_associations: vec![],
+            common: make_common(tag),
+            provenance: Default::default(),
+        };
+        let make_event = |name: &str, tag: &str| Event {
+            requirement_level: None,
+            name: name.to_owned().into(),
+            attributes: vec![],
+            entity_associations: vec![],
+            common: make_common(tag),
+            provenance: Default::default(),
+        };
+        let make_entity = |ty: &str, tag: &str| Entity {
+            requirement_level: None,
+            r#type: ty.to_owned().into(),
+            identity: vec![],
+            description: vec![],
+            common: make_common(tag),
+            provenance: Default::default(),
+        };
+
+        let mut schema = empty_v2_schema();
+        schema.attribute_catalog.push(test_attr(
+            "attr.one",
+            sample_annotations("attr"),
+            Some(sample_annotations("enum")),
+        ));
+        schema.registry.attributes.push(AttributeRef(0));
+        schema.registry.attribute_groups.push(AttributeGroup {
+            id: "group.one".to_owned().into(),
+            attributes: vec![],
+            common: make_common("group"),
+            provenance: Default::default(),
+        });
+        schema.registry.spans.push(make_span("span.one", "span"));
+        schema
+            .registry
+            .metrics
+            .push(make_metric("metric.one", "metric"));
+        schema
+            .registry
+            .events
+            .push(make_event("event.one", "event"));
+        schema
+            .registry
+            .entities
+            .push(make_entity("entity.one", "entity"));
+        schema.refinements.spans.push(SpanRefinement {
+            id: "span.ref".to_owned().into(),
+            span: make_span("span.one", "span_ref"),
+        });
+        schema.refinements.metrics.push(MetricRefinement {
+            id: "metric.ref".to_owned().into(),
+            metric: make_metric("metric.one", "metric_ref"),
+        });
+        schema.refinements.events.push(EventRefinement {
+            id: "event.ref".to_owned().into(),
+            event: make_event("event.one", "event_ref"),
+        });
+        schema.refinements.entities.push(EntityRefinement {
+            id: "entity.ref".to_owned().into(),
+            entity: make_entity("entity.one", "entity_ref"),
+        });
+
+        schema.strip_annotations();
+
+        let attr = &schema.attribute_catalog[0];
+        assert!(attr.common.annotations.is_empty());
+        assert_eq!(attr.common.brief, "brief");
+        let AttributeType::Enum { members } = &attr.r#type else {
+            panic!("expected enum attribute");
+        };
+        assert_eq!(members[0].annotations, None);
+        assert!(schema.registry.attribute_groups[0]
+            .common
+            .annotations
+            .is_empty());
+        assert_eq!(
+            schema.registry.attribute_groups[0].common.brief,
+            "brief-group"
+        );
+        assert!(schema.registry.spans[0].common.annotations.is_empty());
+        assert!(schema.registry.metrics[0].common.annotations.is_empty());
+        assert!(schema.registry.events[0].common.annotations.is_empty());
+        assert!(schema.registry.entities[0].common.annotations.is_empty());
+        assert!(schema.refinements.spans[0]
+            .span
+            .common
+            .annotations
+            .is_empty());
+        assert!(schema.refinements.metrics[0]
+            .metric
+            .common
+            .annotations
+            .is_empty());
+        assert!(schema.refinements.events[0]
+            .event
+            .common
+            .annotations
+            .is_empty());
+        assert!(schema.refinements.entities[0]
+            .entity
+            .common
+            .annotations
+            .is_empty());
+
+        let json = serde_json::to_string(&schema).expect("serialize stripped schema");
+        assert!(
+            !json.contains("\"annotations\""),
+            "unexpected annotations key in {json}"
+        );
+    }
+
+    #[test]
+    fn deduplicate_attribute_catalog_merges_entries_and_remaps_all_refs() {
+        use crate::v2::attribute_group::{AttributeGroup, AttributeGroupAttributeRef};
+        use crate::v2::entity::{EntityAttributeRef, EntityRefinement};
+        use crate::v2::event::{EventAttributeRef, EventRefinement};
+        use crate::v2::metric::{MetricAttributeRef, MetricRefinement};
+        use crate::v2::span::{LinkAttributeRef, SpanAttributeRef, SpanLink, SpanRefinement};
+        use weaver_semconv::v2::attribute::{BasicRequirementLevelSpec, RequirementLevel};
+        use weaver_semconv::v2::metric::InstrumentSpec;
+        use weaver_semconv::v2::span::{SpanKindSpec, SpanName};
+
+        let req = RequirementLevel::Basic(BasicRequirementLevelSpec::Recommended);
+        // Index 0 ("b") will merge with index 2 ("b"), and index 1 ("a") will move to index 0.
+        let mut schema = empty_v2_schema();
+        schema
+            .attribute_catalog
+            .push(test_attr("b", sample_annotations("x"), None));
+        schema
+            .attribute_catalog
+            .push(test_attr("a", BTreeMap::new(), None));
+        schema
+            .attribute_catalog
+            .push(test_attr("b", sample_annotations("y"), None));
+
+        let make_span = |r0: u32, r1: u32, r2: u32| Span {
+            requirement_level: None,
+            links: vec![SpanLink {
+                r#ref: "target".to_owned().into(),
+                brief: None,
+                note: None,
+                attributes: vec![LinkAttributeRef {
+                    base: AttributeRef(r2),
+                    requirement_level: req.clone(),
+                }],
+            }],
+            r#type: "s".to_owned().into(),
+            kind: SpanKindSpec::Client,
+            name: SpanName {
+                note: Some("s".to_owned()),
+                ..Default::default()
+            },
+            attributes: vec![
+                SpanAttributeRef {
+                    base: AttributeRef(r0),
+                    requirement_level: req.clone(),
+                    sampling_relevant: None,
+                },
+                SpanAttributeRef {
+                    base: AttributeRef(r1),
+                    requirement_level: req.clone(),
+                    sampling_relevant: None,
+                },
+            ],
+            entity_associations: vec![],
+            common: CommonFields::default(),
+            provenance: Default::default(),
+        };
+        let make_metric = |r: u32| Metric {
+            requirement_level: None,
+            name: "m".to_owned().into(),
+            instrument: InstrumentSpec::Counter,
+            unit: "1".to_owned(),
+            attributes: vec![MetricAttributeRef {
+                base: AttributeRef(r),
+                requirement_level: req.clone(),
+            }],
+            entity_associations: vec![],
+            common: CommonFields::default(),
+            provenance: Default::default(),
+        };
+        let make_event = |r: u32| Event {
+            requirement_level: None,
+            name: "e".to_owned().into(),
+            attributes: vec![EventAttributeRef {
+                base: AttributeRef(r),
+                requirement_level: req.clone(),
+            }],
+            entity_associations: vec![],
+            common: CommonFields::default(),
+            provenance: Default::default(),
+        };
+        let make_entity = |id_ref: u32, desc_ref: u32| Entity {
+            requirement_level: None,
+            r#type: "en".to_owned().into(),
+            identity: vec![AttributeRef(id_ref)],
+            description: vec![EntityAttributeRef {
+                base: AttributeRef(desc_ref),
+                requirement_level: req.clone(),
+            }],
+            common: CommonFields::default(),
+            provenance: Default::default(),
+        };
+
+        schema.registry.attributes = vec![AttributeRef(0), AttributeRef(1), AttributeRef(2)];
+        schema.registry.attribute_groups.push(AttributeGroup {
+            id: "g".to_owned().into(),
+            attributes: vec![
+                AttributeGroupAttributeRef {
+                    base: AttributeRef(2),
+                    requirement_level: req.clone(),
+                },
+                AttributeGroupAttributeRef {
+                    base: AttributeRef(1),
+                    requirement_level: req.clone(),
+                },
+            ],
+            common: CommonFields::default(),
+            provenance: Default::default(),
+        });
+        schema.registry.spans.push(make_span(0, 1, 2));
+        schema.registry.metrics.push(make_metric(2));
+        schema.registry.events.push(make_event(0));
+        schema.registry.entities.push(make_entity(2, 1));
+        schema.refinements.spans.push(SpanRefinement {
+            id: "sr".to_owned().into(),
+            span: make_span(2, 0, 1),
+        });
+        schema.refinements.metrics.push(MetricRefinement {
+            id: "mr".to_owned().into(),
+            metric: make_metric(1),
+        });
+        schema.refinements.events.push(EventRefinement {
+            id: "er".to_owned().into(),
+            event: make_event(2),
+        });
+        schema.refinements.entities.push(EntityRefinement {
+            id: "enr".to_owned().into(),
+            entity: make_entity(1, 2),
+        });
+
+        schema.strip_annotations();
+
+        let keys: Vec<&str> = schema
+            .attribute_catalog
+            .iter()
+            .map(|a| a.key.as_str())
+            .collect();
+        assert_eq!(keys, vec!["a", "b"]);
+        assert_eq!(
+            schema.registry.attributes,
+            vec![AttributeRef(0), AttributeRef(1)]
+        );
+
+        let key_at = |r: AttributeRef| schema.attribute_catalog[r.0 as usize].key.as_str();
+        assert_eq!(
+            key_at(schema.registry.attribute_groups[0].attributes[0].base),
+            "b"
+        );
+        assert_eq!(
+            key_at(schema.registry.attribute_groups[0].attributes[1].base),
+            "a"
+        );
+        assert_eq!(key_at(schema.registry.spans[0].attributes[0].base), "b");
+        assert_eq!(key_at(schema.registry.spans[0].attributes[1].base), "a");
+        assert_eq!(
+            key_at(schema.registry.spans[0].links[0].attributes[0].base),
+            "b"
+        );
+        assert_eq!(key_at(schema.registry.metrics[0].attributes[0].base), "b");
+        assert_eq!(key_at(schema.registry.events[0].attributes[0].base), "b");
+        assert_eq!(key_at(schema.registry.entities[0].identity[0]), "b");
+        assert_eq!(key_at(schema.registry.entities[0].description[0].base), "a");
+        assert_eq!(
+            key_at(schema.refinements.spans[0].span.attributes[0].base),
+            "b"
+        );
+        assert_eq!(
+            key_at(schema.refinements.spans[0].span.attributes[1].base),
+            "b"
+        );
+        assert_eq!(
+            key_at(schema.refinements.spans[0].span.links[0].attributes[0].base),
+            "a"
+        );
+        assert_eq!(
+            key_at(schema.refinements.metrics[0].metric.attributes[0].base),
+            "a"
+        );
+        assert_eq!(
+            key_at(schema.refinements.events[0].event.attributes[0].base),
+            "b"
+        );
+        assert_eq!(
+            key_at(schema.refinements.entities[0].entity.identity[0]),
+            "a"
+        );
+        assert_eq!(
+            key_at(schema.refinements.entities[0].entity.description[0].base),
+            "b"
+        );
+    }
+
+    #[test]
+    fn transform_annotations_stops_on_error_and_normalizes_empty_enum_map() {
+        let mut schema = empty_v2_schema();
+        schema.attribute_catalog.push(test_attr(
+            "enum.attr",
+            BTreeMap::new(),
+            Some(BTreeMap::new()),
+        ));
+        schema.attribute_catalog.push(test_attr(
+            "fail.attr",
+            BTreeMap::new(),
+            Some(sample_annotations("keep")),
+        ));
+
+        let mut seen = Vec::new();
+        let err = schema
+            .transform_annotations(|target, _| {
+                seen.push(target.to_string());
+                Err::<(), String>("boom".to_owned())
+            })
+            .expect_err("expected error");
+
+        assert_eq!(err, "boom");
+        assert_eq!(seen, vec!["enum member 'm1' of attribute 'fail.attr'"]);
+        let AttributeType::Enum { members } = &schema.attribute_catalog[0].r#type else {
+            panic!("expected enum attribute");
+        };
+        assert_eq!(members[0].annotations, None);
     }
 }

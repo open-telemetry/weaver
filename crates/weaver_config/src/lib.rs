@@ -14,6 +14,7 @@ pub mod effective;
 pub mod infer;
 pub mod live_check;
 mod overrides;
+pub mod package;
 pub mod registry;
 pub mod resolve;
 pub mod template;
@@ -31,6 +32,7 @@ pub use live_check::{
     LiveCheckEmitConfig, LiveCheckOtlpConfig, DEFAULT_MAX_OTLP_MESSAGE_BYTES,
 };
 pub use overrides::{CliOverrides, CommandConfig, FieldMapping};
+pub use package::{PackageAnnotationsConfig, PackageConfig};
 pub use registry::{
     DiagnosticsConfig, PolicyConfig, PolicyFindingFilter, RegistryConfig, VdirConfig,
     DEFAULT_MAX_DEPENDENCY_WARNINGS,
