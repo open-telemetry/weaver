@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::Error::{
     AttributeNotFound, CompoundError, EntityAssociationNotFound, EntityMissingIdentity,
     EventNameNotFound, InvalidSchemaUrl, MissingMetricField, RefinementBaseNotFound,
-    SpanLinkAttributeNotFound, SpanLinkTargetNotFound,
+    SpanLinkAttributeNotFound, SpanLinkTargetNotFound, StableEntityWithoutStableIdentity,
 };
 use crate::v1::attribute::AttributeRef;
 
@@ -96,6 +96,13 @@ pub enum Error {
         attribute: String,
     },
 
+    /// Filtering by stability would leave a stable entity without identity attributes.
+    #[error("Stable entity `{entity}` has no stable identity attributes, so filtering by stability would leave it without identity. Make its identity attributes stable or the entity unstable.")]
+    StableEntityWithoutStableIdentity {
+        /// Entity type or refinement id.
+        entity: String,
+    },
+
     /// A generic container for multiple errors, rendered one per line.
     #[error("{}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))]
     CompoundError(Vec<Error>),
@@ -126,6 +133,7 @@ impl Error {
                     e @ RefinementBaseNotFound { .. } => vec![e],
                     e @ EntityAssociationNotFound { .. } => vec![e],
                     e @ EntityMissingIdentity { .. } => vec![e],
+                    e @ StableEntityWithoutStableIdentity { .. } => vec![e],
                     e @ InvalidSchemaUrl { .. } => vec![e],
                     e @ MissingMetricField { .. } => vec![e],
                     e @ SpanLinkTargetNotFound { .. } => vec![e],

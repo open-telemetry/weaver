@@ -470,3 +470,84 @@ templates:
         "readme.md should be generated when the `when` clause is true"
     );
 }
+
+fn write_metric_names_template(proj: &Path) {
+    let tdir = proj.join("templates").join("registry").join("tgt");
+    fs::create_dir_all(&tdir).expect("Failed to create template dir");
+    fs::write(
+        tdir.join("weaver.yaml"),
+        "templates:\n  - template: \"out.md\"\n    filter: \".\"\n    application_mode: single\n",
+    )
+    .expect("Failed to write weaver.yaml");
+    fs::write(
+        tdir.join("out.md"),
+        "{% for m in ctx.registry.metrics %}{{ m.name }}\n{% endfor %}",
+    )
+    .expect("Failed to write template");
+}
+
+#[test]
+fn test_generate_stable_renders_only_stable_items() {
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("package")
+        .join("stable_registry");
+    let project = tempfile::tempdir().expect("Failed to create temp dir");
+    let proj = project.path();
+    write_metric_names_template(proj);
+
+    let output = Command::cargo_bin("weaver")
+        .unwrap()
+        .current_dir(proj)
+        .arg("--quiet")
+        .arg("registry")
+        .arg("generate")
+        .arg("--v2")
+        .arg("--stable")
+        .arg("-r")
+        .arg(&registry)
+        .arg("-t")
+        .arg("templates")
+        .arg("--skip-policies")
+        .arg("tgt")
+        .arg("out")
+        .timeout(std::time::Duration::from_secs(60))
+        .output()
+        .expect("failed to execute process");
+
+    assert!(
+        output.status.success(),
+        "generate failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let generated =
+        fs::read_to_string(proj.join("out").join("out.md")).expect("Failed to read generated file");
+    assert_eq!(generated.trim(), "test.stable.metric");
+}
+
+#[test]
+fn test_generate_stable_requires_v2() {
+    let output = Command::cargo_bin("weaver")
+        .unwrap()
+        .arg("--quiet")
+        .arg("registry")
+        .arg("generate")
+        .arg("--stable")
+        .arg("-r")
+        .arg("crates/weaver_codegen_test/semconv_registry/")
+        .arg("-t")
+        .arg("crates/weaver_codegen_test/templates/")
+        .arg("--skip-policies")
+        .arg("rust")
+        .arg("output/")
+        .timeout(std::time::Duration::from_secs(60))
+        .output()
+        .expect("failed to execute process");
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("--v2") && stderr.contains("stable_only"),
+        "{stderr}"
+    );
+}

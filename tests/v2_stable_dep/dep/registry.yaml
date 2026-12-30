@@ -1,0 +1,36 @@
+file_format: definition/2
+attributes:
+  - key: dep.id
+    type: string
+    brief: An identity attribute.
+    stability: stable
+  - key: dep.dev.attr
+    type: string
+    brief: A development attribute.
+    stability: development
+entities:
+  - type: dep.stable.entity
+    brief: A stable entity.
+    stability: stable
+    identity:
+      - ref: dep.id
+  - type: dep.dev.entity
+    brief: A development entity.
+    stability: development
+    identity:
+      - ref: dep.id
+spans:
+  - type: dep.stable.span
+    kind: internal
+    name:
+      note: Stable span.
+    brief: A stable span.
+    stability: stable
+  - type: dep.dev.span
+    kind: internal
+    name:
+      note: Development span.
+    brief: A development span.
+    stability: development
+    attributes:
+      - ref: dep.dev.attr

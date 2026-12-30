@@ -150,6 +150,10 @@ The process exits with a code of 0 if the generation is successful.
 * `-c`, `--config <CONFIG>` — List of `weaver.yaml` configuration files to use. When there is a conflict, the last one will override the previous ones for the keys that are defined in both
 * `-D`, `--param <PARAM>` — Parameters key=value, defined in the command line, to pass to the templates. The value must be a valid YAML value
 * `--params <PARAMS>` — Parameters, defined in a YAML file, to pass to the templates
+* `--stable <STABLE>` — Keep only stable attributes, enum members, attribute groups, signals and refinements, and drop references to everything else. Requires `--v2`. A bare `--stable` means `true`; use the `=` form (e.g. `--stable=false`) to override a `.weaver.toml` value from the CLI. [default: false]
+
+  Possible values: `true`, `false`
+
 * `-r`, `--registry <REGISTRY>` — Local folder, Git repo URL, or Git archive URL of the semantic convention registry. For Git URLs, a reference can be specified using the `@refspec` syntax and a sub-folder can be specified using the `[sub-folder]` syntax after the URL. [default: `https://github.com/open-telemetry/semantic-conventions.git[model]`]
 * `-s`, `--follow-symlinks <FOLLOW_SYMLINKS>` — Boolean flag to specify whether to follow symlinks when loading the registry. A bare `--follow-symlinks` means `true`; use the `=` form (e.g. `--follow-symlinks=false`) to override a `.weaver.toml` value from the CLI. [default: false]
 
@@ -669,6 +673,10 @@ Packages a semantic convention registry into a self-contained artifact.
 * `--max-dependency-warnings <COUNT>` — Maximum number of warnings propagated across dependency loading. Accepts a positive integer or `unlimited` / `0` to disable. [default: 10000]
 * `-o`, `--output <OUTPUT>` — Path to the directory where the package will be written. [default: output]
 * `--resolved-registry-uri <RESOLVED_REGISTRY_URI>` — URI where the resolved registry artifact will eventually be published. This value is embedded in the publication manifest as `resolved_registry_uri`
+* `--stable <STABLE>` — Keep only stable attributes, enum members, attribute groups, signals and refinements, and drop references to everything else. A bare `--stable` means `true`; use the `=` form (e.g. `--stable=false`) to override a `.weaver.toml` value from the CLI. [default: false]
+
+  Possible values: `true`, `false`
+
 * `-p`, `--policy <POLICIES>` — Optional list of policy files or directories to check against the files of the semantic convention registry.  If a directory is provided all `.rego` files in the directory will be loaded
 * `--skip-policies <SKIP_POLICIES>` — Skip the policy checks. A bare `--skip-policies` means `true`; use the `=` form (e.g. `--skip-policies=false`) to override a `.weaver.toml` value from the CLI. [default: false]
 

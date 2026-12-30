@@ -156,6 +156,11 @@
           "type": "string",
           "default": "output"
         },
+        "stable": {
+          "description": "Keep only stable attributes, enum members, attribute groups, signals and refinements,\nand drop references to everything else. Requires `--v2`.\nA bare `--stable` means `true`; use the `=` form (e.g. `--stable=false`)\nto override a `.weaver.toml` value from the CLI.\n[default: false]",
+          "type": "boolean",
+          "default": false
+        },
         "target": {
           "description": "Target to generate the artifacts for.",
           "type": "string",
@@ -356,6 +361,11 @@
             "null"
           ],
           "default": null
+        },
+        "stable": {
+          "description": "Keep only stable attributes, enum members, attribute groups, signals and refinements,\nand drop references to everything else.\nA bare `--stable` means `true`; use the `=` form (e.g. `--stable=false`)\nto override a `.weaver.toml` value from the CLI.\n[default: false]",
+          "type": "boolean",
+          "default": false
         }
       }
     },

@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use miette::Diagnostic;
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
@@ -18,12 +19,16 @@ use weaver_config::{
 use weaver_forge::v1::registry::ResolvedRegistry;
 use weaver_forge::v2::registry::ForgeResolvedRegistry;
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema as ResolvedTelemetrySchemaV1;
-use weaver_resolved_schema::v2::ResolvedTelemetrySchema as ResolvedTelemetrySchemaV2;
+use weaver_resolved_schema::v2::{
+    ResolvedTelemetrySchema as ResolvedTelemetrySchemaV2, StableFilterReport,
+};
 use weaver_resolver::{
-    DefaultSchemaVisitor, LoadedSemconvRegistry, ResolutionTarget, ResolvedSchemaCache,
-    SchemaLoadingVisitor, WeaverResolvedSchema, WeaverResolver, WeaverResolverConfig,
+    DefaultSchemaVisitor, Error as ResolverError, LoadedSemconvRegistry, ResolutionTarget,
+    ResolvedSchemaCache, SchemaLoadingVisitor, SchemaResolver, WeaverResolvedSchema,
+    WeaverResolver, WeaverResolverConfig,
 };
 use weaver_semconv::registry_repo::RegistryRepo;
+use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::semconv::{SemConvSpecWithProvenance, Versioned};
 use weaver_version::schema_changes::SchemaChanges as SchemaChangesV1;
 use weaver_version::v2::{SchemaChanges as SchemaChangesV2, SchemaItemChange};
@@ -58,6 +63,8 @@ pub struct WeaverEngine<'a> {
     resolve_config: &'a EffectiveResolveConfig,
     /// Virtual directory loader carrying HTTP credentials and resource limits.
     vdir_loader: &'a VirtualDirectoryLoader,
+    /// Keep only stable items in a resolved v2 registry.
+    stable: bool,
 }
 
 impl<'a> WeaverEngine<'a> {
@@ -73,7 +80,15 @@ impl<'a> WeaverEngine<'a> {
             policy_config: policy,
             resolve_config: resolve,
             vdir_loader,
+            stable: false,
         }
+    }
+
+    /// Keeps only stable items in a resolved v2 registry. Policies still check the unfiltered registry.
+    #[must_use]
+    pub fn with_stable(mut self, stable: bool) -> Self {
+        self.stable = stable;
+        self
     }
 
     /// Loads and resolves the main configured registry repository, running any `before_resolution` policies.
@@ -167,22 +182,43 @@ impl<'a> WeaverEngine<'a> {
             if !self.registry_config.v2 {
                 diag_msgs.extend(Error::V2FlagMissingWarning.into());
             }
-            let v2_resolved = resolved_bundle.into_v2()?;
-            let template = match ForgeResolvedRegistry::try_from_resolved_schema(
-                v2_resolved.clone(),
-                &mut resolver,
-            ) {
-                WResult::Ok(t) => t,
-                WResult::OkWithNFEs(t, nfes) => {
-                    diag_msgs
-                        .extend_from_vec(nfes.into_iter().map(DiagnosticMessage::new).collect());
-                    t
-                }
-                WResult::FatalErr(e) => return Err(Error::Forge(e)),
+            let mut v2_resolved = resolved_bundle.into_v2()?;
+            if !self.stable {
+                let template = materialize(&v2_resolved, &mut resolver, Some(diag_msgs))?;
+                return Ok(Resolved::V2(ResolvedV2 {
+                    resolved_schema: v2_resolved,
+                    template_schema: template,
+                    policy_schema: None,
+                    registry_path_repr,
+                    policy_engine,
+                }));
+            }
+            // Policies check the registry as written, so filtering can't hide their findings.
+            let policy_schema = match policy_engine {
+                Some(_) => Some(Box::new(materialize(
+                    &v2_resolved,
+                    &mut resolver,
+                    Some(diag_msgs),
+                )?)),
+                None => None,
             };
+            let mut dependencies = StableDependencies::new(&mut resolver);
+            for url in v2_resolved.dependencies.clone() {
+                // Failures surface when the dependency is materialized.
+                let _ = dependencies.filter(&url);
+            }
+            v2_resolved
+                .retain_stable(&dependencies.reports)
+                .check_identity()?;
+            let template = materialize(
+                &v2_resolved,
+                &mut dependencies,
+                policy_schema.is_none().then_some(diag_msgs),
+            )?;
             return Ok(Resolved::V2(ResolvedV2 {
                 resolved_schema: v2_resolved,
                 template_schema: template,
+                policy_schema,
                 registry_path_repr,
                 policy_engine,
             }));
@@ -201,6 +237,78 @@ impl<'a> WeaverEngine<'a> {
             policy_engine,
             schema_cache,
         }))
+    }
+}
+
+/// Builds the materialized registry from `schema`, reporting non-fatal errors to `diag_msgs` if given.
+fn materialize<R: SchemaResolver>(
+    schema: &ResolvedTelemetrySchemaV2,
+    resolver: &mut R,
+    diag_msgs: Option<&mut DiagnosticMessages>,
+) -> Result<ForgeResolvedRegistry, Error> {
+    match ForgeResolvedRegistry::try_from_resolved_schema(schema.clone(), resolver) {
+        WResult::Ok(t) => Ok(t),
+        WResult::OkWithNFEs(t, nfes) => {
+            if let Some(diag_msgs) = diag_msgs {
+                diag_msgs.extend_from_vec(nfes.into_iter().map(DiagnosticMessage::new).collect());
+            }
+            Ok(t)
+        }
+        WResult::FatalErr(e) => Err(Error::Forge(e)),
+    }
+}
+
+/// Serves dependency schemas filtered to their stable items.
+struct StableDependencies<'a, R> {
+    inner: &'a mut R,
+    schemas: HashMap<SchemaUrl, Arc<WeaverResolvedSchema>>,
+    reports: HashMap<SchemaUrl, StableFilterReport>,
+}
+
+impl<'a, R: SchemaResolver> StableDependencies<'a, R> {
+    fn new(inner: &'a mut R) -> Self {
+        Self {
+            inner,
+            schemas: HashMap::new(),
+            reports: HashMap::new(),
+        }
+    }
+
+    /// Filters the schema at `url` after the dependencies it declares, caching the results.
+    fn filter(&mut self, url: &SchemaUrl) -> WResult<Arc<WeaverResolvedSchema>, ResolverError> {
+        if let Some(schema) = self.schemas.get(url) {
+            return WResult::Ok(schema.clone());
+        }
+        let (bundle, nfes) = match self.inner.resolve_schema(url) {
+            WResult::Ok(bundle) => (bundle, vec![]),
+            WResult::OkWithNFEs(bundle, nfes) => (bundle, nfes),
+            WResult::FatalErr(e) => return WResult::FatalErr(e),
+        };
+        let mut schema = match (*bundle).clone().into_v2() {
+            Ok(schema) => schema,
+            Err(e) => return WResult::FatalErr(e),
+        };
+        for dep in schema.dependencies.clone() {
+            let _ = self.filter(&dep);
+        }
+        let report = schema.retain_stable(&self.reports);
+        let schema = Arc::new(WeaverResolvedSchema::V2(schema));
+        let _ = self.schemas.insert(url.clone(), schema.clone());
+        let _ = self.reports.insert(url.clone(), report);
+        WResult::with_non_fatal_errors(schema, nfes)
+    }
+}
+
+impl<R: SchemaResolver> SchemaResolver for StableDependencies<'_, R> {
+    fn resolve_schema(
+        &mut self,
+        schema_url: &SchemaUrl,
+    ) -> WResult<Arc<WeaverResolvedSchema>, ResolverError> {
+        self.filter(schema_url)
+    }
+
+    fn direct_dependencies(&self, schema_url: &SchemaUrl) -> Option<&[SchemaUrl]> {
+        self.inner.direct_dependencies(schema_url)
     }
 }
 
@@ -360,11 +468,19 @@ impl ResolvedV1 {
 pub struct ResolvedV2 {
     resolved_schema: ResolvedTelemetrySchemaV2,
     template_schema: ForgeResolvedRegistry,
+    /// The unfiltered registry for policies, when `template_schema` is filtered.
+    policy_schema: Option<Box<ForgeResolvedRegistry>>,
     registry_path_repr: String,
     policy_engine: Option<Engine>,
 }
 
 impl ResolvedV2 {
+    fn policy_input(&self) -> &ForgeResolvedRegistry {
+        self.policy_schema
+            .as_deref()
+            .unwrap_or(&self.template_schema)
+    }
+
     /// Returns a reference to the resolved V2 schema.
     pub fn resolved_schema(&self) -> &ResolvedTelemetrySchemaV2 {
         &self.resolved_schema
@@ -396,7 +512,7 @@ impl ResolvedV2 {
                 &mut e,
                 PolicyStage::AfterResolution,
                 &self.registry_path_repr,
-                &self.template_schema,
+                self.policy_input(),
                 &[],
             )
             .inspect(|_, violations| {
@@ -426,8 +542,8 @@ impl ResolvedV2 {
                 &mut policy_engine,
                 PolicyStage::ComparisonAfterResolution,
                 &self.registry_path_repr,
-                &self.template_schema(),
-                &[baseline.template_schema()],
+                self.policy_input(),
+                &[baseline.policy_input()],
             )
             .inspect(|_, violations| {
                 if let Some(violations) = violations {
@@ -473,6 +589,7 @@ impl TryFrom<ResolvedV1> for ResolvedV2 {
         Ok(Self {
             resolved_schema,
             template_schema,
+            policy_schema: None,
             registry_path_repr: value.registry_path_repr,
             policy_engine: value.policy_engine,
         })
@@ -841,6 +958,52 @@ mod tests {
             "tests/published_v2_registry",
             "tests/published_v2_registry/expected_schema.yaml",
         );
+    }
+
+    #[test]
+    fn test_weaver_engine_stable_filters_dependencies() {
+        let registry_config = EffectiveRegistryConfig {
+            registry: VirtualDirectoryPath::LocalFolder {
+                path: "tests/v2_stable_dep/root".to_owned(),
+            },
+            v2: true,
+            ..Default::default()
+        };
+        let policy_config = EffectivePolicyConfig::skip_all();
+        let resolve_config = EffectiveResolveConfig::default();
+        let loader = VirtualDirectoryLoader::default();
+        let engine = WeaverEngine::new(&registry_config, &policy_config, &resolve_config, &loader)
+            .with_stable(true);
+        let mut diag_msgs = DiagnosticMessages::empty();
+
+        let Resolved::V2(v2) = engine
+            .load_and_resolve_main(&mut diag_msgs)
+            .expect("Failed to load and resolve registry")
+        else {
+            panic!("Expected Resolved::V2");
+        };
+
+        let template = serde_json::to_value(v2.template_schema()).expect("serializable");
+        assert_eq!(
+            template["registry"]["spans"][0]["entity_associations"],
+            serde_json::json!([{
+                "type": "dep.stable.entity",
+                "provenance": {"source": "https://dep.example.com/schemas/1.0.0"},
+            }])
+        );
+        let dependency =
+            &template["dependencies"]["https://dep.example.com/schemas/1.0.0"]["registry"];
+        let names = |list: &str, key: &str| -> Vec<String> {
+            dependency[list]
+                .as_array()
+                .expect("list")
+                .iter()
+                .map(|item| item[key].as_str().expect("name").to_owned())
+                .collect()
+        };
+        assert_eq!(names("attributes", "key"), ["dep.id"]);
+        assert_eq!(names("entities", "type"), ["dep.stable.entity"]);
+        assert_eq!(names("spans", "type"), ["dep.stable.span"]);
     }
 
     #[test]

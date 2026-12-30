@@ -41,6 +41,14 @@ pub struct RegistryPackageArgs {
     #[config]
     resolved_registry_uri: Option<String>,
 
+    /// Keep only stable attributes, enum members, attribute groups, signals and refinements,
+    /// and drop references to everything else.
+    /// A bare `--stable` means `true`; use the `=` form (e.g. `--stable=false`)
+    /// to override a `.weaver.toml` value from the CLI.
+    #[arg(long, num_args = 0..=1, default_missing_value = "true", require_equals = true)]
+    #[config(default = "false")]
+    stable: Option<bool>,
+
     /// Policy parameters
     #[command(flatten)]
     #[shared(policy)]
@@ -99,7 +107,8 @@ pub(crate) fn command(
         &cmd_config.policy,
         &cmd_config.resolve,
         vdir_loader,
-    );
+    )
+    .with_stable(cmd_config.config.stable);
     let registry_path = &cmd_config.registry.registry;
 
     let mut nfes = vec![];
@@ -195,6 +204,7 @@ mod tests {
             },
             output: Some(output),
             resolved_registry_uri: Some(resolved_registry_uri.to_owned()),
+            stable: None,
             policy: PolicyArgs {
                 skip_policies: Some(true),
                 ..Default::default()

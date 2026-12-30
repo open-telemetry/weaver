@@ -67,6 +67,10 @@ pub enum Error {
     #[error("Packaging is only supported for v2 registries. Pass `--v2` to enable v2 schema.")]
     PackagingRequiresV2,
 
+    /// Stability filtering requires a v2 registry
+    #[error("`--stable` is only supported for v2 registries. Pass `--v2`, or filter a v1 registry in templates with the `stable_only` option of the semconv jq helpers.")]
+    StableRequiresV2,
+
     /// Packaging requires a manifest file
     #[error("Registry `{registry}` does not contain a manifest file")]
     PackagingRequiresManifest { registry: String },
