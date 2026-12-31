@@ -10,8 +10,8 @@
 
 use std::vec;
 
+use crate::file_format::{FileFormat, Kind};
 use crate::schema_url::SchemaUrl;
-use crate::v2::is_v2_file_format;
 use crate::v2::stability::Stability;
 use crate::Error::{
     DeprecatedSyntaxInRegistryManifest, InvalidRegistryManifest, MissingManifestFileFormat,
@@ -25,12 +25,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use weaver_common::vdir::VirtualDirectoryPath;
 
-/// The file format version of the definition manifest.
-pub const DEFINITION_MANIFEST_FILE_FORMAT: &str = "definition_manifest/2.0";
-
-/// The file format version of the publication manifest.
-pub const PUBLICATION_MANIFEST_FILE_FORMAT: &str = "manifest/2.0";
-
 /// Represents the definition manifest for a semantic convention registry (version 2).
 ///
 /// This is used when developing a registry before it is published.
@@ -40,7 +34,7 @@ pub const PUBLICATION_MANIFEST_FILE_FORMAT: &str = "manifest/2.0";
 pub struct DefinitionRegistryManifest {
     /// The file format version of this definition manifest.
     /// Always `"definition_manifest/2.0"` in this version.
-    #[schemars(extend("const" = "definition_manifest/2.0"))]
+    #[schemars(extend("const" = FileFormat::DEFINITION_MANIFEST_V2.to_string()))]
     pub file_format: String,
 
     /// The schema URL for this registry.
@@ -72,7 +66,7 @@ impl DefinitionRegistryManifest {
     #[must_use]
     pub fn from_schema_url(schema_url: SchemaUrl) -> Self {
         Self {
-            file_format: DEFINITION_MANIFEST_FILE_FORMAT.to_owned(),
+            file_format: FileFormat::DEFINITION_MANIFEST_V2.to_string(),
             schema_url,
             description: None,
             dependencies: vec![],
@@ -154,14 +148,26 @@ impl RawManifestFields {
         path: &std::path::Path,
         nfes: &mut Vec<Error>,
     ) -> Result<RegistryManifest, Error> {
-        let is_publication = self
+        let parsed = self
             .file_format
             .as_deref()
-            .is_some_and(|f| is_v2_file_format(f, "manifest"));
-        let is_definition = self
-            .file_format
-            .as_deref()
-            .is_some_and(|f| is_v2_file_format(f, "definition_manifest"));
+            .and_then(|f| f.parse::<FileFormat>().ok());
+        let is_publication = matches!(
+            parsed,
+            Some(FileFormat {
+                kind: Kind::PublicationManifest,
+                major: 2,
+                ..
+            })
+        );
+        let is_definition = matches!(
+            parsed,
+            Some(FileFormat {
+                kind: Kind::DefinitionManifest,
+                major: 2,
+                ..
+            })
+        );
         let is_empty = self.file_format.is_none();
         let has_legacy_url_fields =
             self.schema_base_url.is_some() || self.semconv_version.is_some();
@@ -206,7 +212,7 @@ impl RawManifestFields {
                 }
             };
             Ok(RegistryManifest::Publication(PublicationRegistryManifest {
-                file_format: PUBLICATION_MANIFEST_FILE_FORMAT.to_owned(),
+                file_format: FileFormat::PUBLICATION_MANIFEST_V2.to_string(),
                 schema_url,
                 description: self.description,
                 dependencies,
@@ -217,7 +223,7 @@ impl RawManifestFields {
             if is_empty {
                 nfes.push(MissingManifestFileFormat {
                     path: path.to_path_buf(),
-                    expected_format: DEFINITION_MANIFEST_FILE_FORMAT.to_owned(),
+                    expected_format: FileFormat::DEFINITION_MANIFEST_V2.to_string(),
                 });
             }
             let schema_url = self.schema_url.ok_or_else(|| InvalidRegistryManifest {
@@ -239,7 +245,7 @@ impl RawManifestFields {
                     error,
                 })?;
             Ok(RegistryManifest::Definition(DefinitionRegistryManifest {
-                file_format: DEFINITION_MANIFEST_FILE_FORMAT.to_owned(),
+                file_format: FileFormat::DEFINITION_MANIFEST_V2.to_string(),
                 schema_url,
                 description: self.description,
                 dependencies,
@@ -250,7 +256,9 @@ impl RawManifestFields {
             Err(InvalidRegistryManifest {
                 path: path.to_path_buf(),
                 error: format!(
-                    "Unknown file_format '{fmt}'. Expected '{DEFINITION_MANIFEST_FILE_FORMAT}' or '{PUBLICATION_MANIFEST_FILE_FORMAT}'."
+                    "Unexpected file_format '{fmt}'. Expected '{definition}' or '{publication}'.",
+                    definition = FileFormat::DEFINITION_MANIFEST_V2,
+                    publication = FileFormat::PUBLICATION_MANIFEST_V2,
                 ),
             })
         }
@@ -358,7 +366,7 @@ impl RegistryManifest {
 pub struct PublicationRegistryManifest {
     /// The file format version of this publication manifest.
     /// Always `"manifest/2.0"` in this version.
-    #[schemars(extend("const" = "manifest/2.0"))]
+    #[schemars(extend("const" = FileFormat::PUBLICATION_MANIFEST_V2.to_string()))]
     pub file_format: String,
 
     /// The schema URL for this registry.
@@ -410,7 +418,7 @@ impl PublicationRegistryManifest {
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
-            file_format: PUBLICATION_MANIFEST_FILE_FORMAT.to_owned(),
+            file_format: FileFormat::PUBLICATION_MANIFEST_V2.to_string(),
             schema_url: registry_manifest.schema_url.clone(),
             description: registry_manifest.description.clone(),
             dependencies,
@@ -542,10 +550,10 @@ registry_path: "./registry"
     }
 
     #[test]
-    fn test_unknown_file_format_is_rejected() {
+    fn test_non_manifest_file_format_is_rejected() {
         let result = manifest_from_yaml(
             r#"
-file_format: "garbage/1.0.0"
+file_format: "resolved/2.0"
 schema_url: "https://example.com/schemas/1.0.0"
 "#,
             &mut vec![],
@@ -554,7 +562,7 @@ schema_url: "https://example.com/schemas/1.0.0"
         assert!(result
             .unwrap_err()
             .to_string()
-            .contains("Unknown file_format"));
+            .contains("Unexpected file_format"));
     }
 
     #[test]
@@ -613,26 +621,40 @@ resolved_registry_uri: "https://example.com/resolved/1.0.0/resolved.yaml"
 
     #[test]
     fn test_newer_minor_manifests_are_accepted() {
-        let publication = manifest_from_yaml(
-            r#"
-file_format: "manifest/2.1"
+        for file_format in ["manifest/2", "manifest/2.1"] {
+            let publication = manifest_from_yaml(
+                &format!(
+                    r#"
+file_format: "{file_format}"
 schema_url: "https://example.com/schemas/1.0.0"
 resolved_registry_uri: "https://example.com/resolved/1.0.0/resolved.yaml"
-"#,
-            &mut vec![],
-        )
-        .expect("Failed to load publication manifest");
-        assert!(matches!(publication, RegistryManifest::Publication(_)));
+"#
+                ),
+                &mut vec![],
+            )
+            .expect("Failed to load publication manifest");
+            assert!(
+                matches!(publication, RegistryManifest::Publication(_)),
+                "{file_format}"
+            );
+        }
 
-        let definition = manifest_from_yaml(
-            r#"
-file_format: "definition_manifest/2.1"
+        for file_format in ["definition_manifest/2", "definition_manifest/2.1"] {
+            let definition = manifest_from_yaml(
+                &format!(
+                    r#"
+file_format: "{file_format}"
 schema_url: "https://example.com/schemas/1.0.0"
-"#,
-            &mut vec![],
-        )
-        .expect("Failed to load definition manifest");
-        assert!(matches!(definition, RegistryManifest::Definition(_)));
+"#
+                ),
+                &mut vec![],
+            )
+            .expect("Failed to load definition manifest");
+            assert!(
+                matches!(definition, RegistryManifest::Definition(_)),
+                "{file_format}"
+            );
+        }
 
         let result = manifest_from_yaml(
             r#"
@@ -644,7 +666,7 @@ schema_url: "https://example.com/schemas/1.0.0"
         assert!(result
             .unwrap_err()
             .to_string()
-            .contains("Unknown file_format"));
+            .contains("Unexpected file_format 'manifest/3.0'. Expected 'definition_manifest/2.0' or 'manifest/2.0'."));
     }
 
     #[test]
@@ -716,7 +738,10 @@ stability: stable
         )
         .expect("Failed to build the publication manifest");
 
-        assert_eq!(publication.file_format, PUBLICATION_MANIFEST_FILE_FORMAT);
+        assert_eq!(
+            publication.file_format,
+            FileFormat::PUBLICATION_MANIFEST_V2.to_string()
+        );
         assert_eq!(
             publication.schema_url.as_str(),
             "https://example.com/schemas/1.0.0"
@@ -769,7 +794,7 @@ dependencies:
     #[test]
     fn test_from_registry_manifest_rejects_unversioned_dependency() {
         let definition = DefinitionRegistryManifest {
-            file_format: DEFINITION_MANIFEST_FILE_FORMAT.to_owned(),
+            file_format: FileFormat::DEFINITION_MANIFEST_V2.to_string(),
             schema_url: "https://example.com/schemas/1.0.0".try_into().unwrap(),
             description: None,
             dependencies: vec![Dependency {
