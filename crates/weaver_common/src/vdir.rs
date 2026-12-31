@@ -1668,7 +1668,7 @@ impl VirtualDirectoryLoader {
     /// Returns [`Error::CacheDirNotCreated`] if the temporary directory cannot be created due to permission or filesystem errors.
     fn create_tmp_repo() -> Result<TempDir, Error> {
         let mut builder = tempfile::Builder::new();
-        _ = builder.prefix("repo");
+        _ = builder.prefix("weaver-vdir-");
         #[cfg(unix)]
         {
             // The system temp directory may be shared with other users.
