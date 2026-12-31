@@ -56,8 +56,8 @@ impl VersionedManifest {
     ///
     /// - If the manifest path is [`ManifestPath::LegacyPath`], it parses as a V1 manifest.
     /// - If the manifest path is [`ManifestPath::RegistryPath`], it parses according to `file_format`:
-    ///   - `file_format: manifest/2.0` parses as a V2 publication manifest.
-    ///   - `file_format: definition_manifest/2.0` parses as a V2 definition manifest.
+    ///   - `file_format: manifest/2` or `manifest/2.<minor>` parses as a V2 publication manifest.
+    ///   - `file_format: definition_manifest/2` or `definition_manifest/2.<minor>` parses as a V2 definition manifest.
     ///   - missing `file_format` is assumed to be a V2 definition manifest and issues a warning.
     pub fn try_from_file(
         manifest_path: &ManifestPath,

@@ -17,6 +17,7 @@ use weaver_common::vdir::{explain_missing_path, VirtualDirectoryLoader, VirtualD
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema as V1Schema;
 use weaver_resolved_schema::v2::provenance::DependencyRef;
 use weaver_resolved_schema::v2::ResolvedTelemetrySchema as V2Schema;
+use weaver_semconv::file_format::FileFormat;
 use weaver_semconv::registry_repo::{is_semantic_convention_file, RegistryRepo};
 use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::semconv::{SemConvSpecWithProvenance, Versioned};
@@ -48,8 +49,8 @@ pub enum SourceFormat {
 impl Display for SourceFormat {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::V1 => write!(f, "definition/1"),
-            Self::V2 => write!(f, "definition/2"),
+            Self::V1 => write!(f, "{}", FileFormat::DEFINITION_V1),
+            Self::V2 => write!(f, "{}", FileFormat::DEFINITION_V2),
             Self::Mixed => write!(f, "mixed"),
         }
     }
@@ -1358,7 +1359,7 @@ mod tests {
 
         let resolved_v1 = LoadedSemconvRegistry::Resolved {
             schema: V1Schema {
-                file_format: "resolved/1.0.0".to_owned(),
+                file_format: FileFormat::RESOLVED_V1.to_string(),
                 schema_url: "http://example.com/v1".to_owned(),
                 registry_id: "example".to_owned(),
                 registry: weaver_resolved_schema::v1::registry::Registry {
@@ -1382,7 +1383,7 @@ mod tests {
 
         let resolved_v2 = LoadedSemconvRegistry::ResolvedV2 {
             schema: V2Schema {
-                file_format: "resolved/2.0".to_owned(),
+                file_format: FileFormat::RESOLVED_V2.to_string(),
                 schema_url: "http://example.com/v2".try_into().unwrap(),
                 registry: weaver_resolved_schema::v2::registry::Registry {
                     attributes: vec![],
@@ -1502,7 +1503,7 @@ mod tests {
     #[test]
     fn test_load_resolved_repository_oob_attribute_ref_is_fatal() {
         let schema_with_oob_ref = V2Schema {
-            file_format: "resolved/2.0".to_owned(),
+            file_format: FileFormat::RESOLVED_V2.to_string(),
             schema_url: "https://example.com/v2".try_into().unwrap(),
             registry: weaver_resolved_schema::v2::registry::Registry {
                 attributes: vec![weaver_resolved_schema::v2::attribute::AttributeRef(999)],
@@ -1686,7 +1687,7 @@ mod tests {
 
         // 1. Direct `load_resolved_repository` (`from_vdir`) rejects oversized schema under tight limit and allows `None`.
         let valid_schema = V2Schema {
-            file_format: "resolved/2.0".to_owned(),
+            file_format: FileFormat::RESOLVED_V2.to_string(),
             schema_url: "https://example.com/published/1.0.0".try_into().unwrap(),
             registry: weaver_resolved_schema::v2::registry::Registry {
                 attributes: vec![],

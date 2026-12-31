@@ -2,14 +2,12 @@
 
 //! Semantic convention specification loading and version detection.
 
-use crate::convert::v2_to_v1_spec;
 use crate::json_schema::JsonSchemaValidator;
 use crate::provenance::Provenance;
 use crate::schema_url::SchemaUrl;
 use crate::v1::group::GroupSpec;
 use crate::v1::semconv::Imports as V1Imports;
 pub use crate::v1::semconv::{SemConvSpecV1, SemConvSpecV1WithProvenance};
-use crate::v2::is_v2_file_format;
 use crate::v2::{
     attribute::AttributeDef,
     attribute_group::AttributeGroup,
@@ -18,6 +16,10 @@ use crate::v2::{
     metric::{Metric, MetricRefinement},
     span::{Span, SpanRefinement},
     Imports as V2Imports, SemConvSpecV2,
+};
+use crate::{
+    convert::v2_to_v1_spec,
+    file_format::{FileFormat, Kind},
 };
 use crate::{
     read_bounded_yaml_file, yaml_size_limit_error, BoundedReadError, Error,
@@ -108,8 +110,8 @@ fn provenance_path_to_name(path: &str) -> String {
 
 /// The detected file format of a semantic convention spec.
 #[derive(Debug)]
-enum FileFormat {
-    /// Explicit `file_format: definition/1` (or legacy `version: 1`).
+enum DetectedFileFormat {
+    /// Explicit `file_format: definition/1` or `definition/1.<minor>` (or legacy `version: 1`).
     V1,
     /// Explicit `file_format: definition/2` or `definition/2.<minor>` (or legacy `version: 2`).
     V2,
@@ -117,7 +119,7 @@ enum FileFormat {
     Unversioned,
 }
 
-impl FileFormat {
+impl DetectedFileFormat {
     /// Detects the file format of a semantic convention spec from its YAML representation
     /// and produces warnings for deprecated formats.
     /// Returns an error if the file format is invalid.
@@ -143,19 +145,20 @@ impl FileFormat {
             .and_then(|v| v.as_str())
             .map(|s| s.to_owned());
 
-        let is_v2 = file_format
+        let definition_major = file_format
             .as_deref()
-            .is_some_and(|f| is_v2_file_format(f, "definition"))
-            || version == Some("2".to_owned());
-        let is_v1 =
-            file_format == Some("definition/1".to_owned()) || version == Some("1".to_owned());
+            .and_then(|f| f.parse::<FileFormat>().ok())
+            .filter(|f| f.kind == Kind::Definition)
+            .map(|f| f.major);
+        let is_v2 = definition_major == Some(2) || version.as_deref() == Some("2");
+        let is_v1 = definition_major == Some(1) || version.as_deref() == Some("1");
 
         if is_v2 {
-            Ok(FileFormat::V2)
+            Ok(DetectedFileFormat::V2)
         } else if is_v1 {
-            Ok(FileFormat::V1)
+            Ok(DetectedFileFormat::V1)
         } else if file_format.is_none() && version.is_none() {
-            Ok(FileFormat::Unversioned)
+            Ok(DetectedFileFormat::Unversioned)
         } else {
             Err(Error::InvalidFileFormat {
                 field_key: if version.is_some() {
@@ -175,10 +178,10 @@ impl FileFormat {
     /// Returns the JSON schema validator for this file format, initializing it if necessary.
     fn validator(&self) -> &'static JsonSchemaValidator {
         match self {
-            FileFormat::V1 | FileFormat::Unversioned => {
+            DetectedFileFormat::V1 | DetectedFileFormat::Unversioned => {
                 VALIDATOR_V1.get_or_init(JsonSchemaValidator::new_for::<SemConvSpecV1>)
             }
-            FileFormat::V2 => {
+            DetectedFileFormat::V2 => {
                 VALIDATOR_V2.get_or_init(JsonSchemaValidator::new_for::<SemConvSpecV2>)
             }
         }
@@ -311,17 +314,19 @@ fn from_yaml_str(
         path_or_url: provenance.to_owned(),
         error: e.to_string(),
     })?;
-    let format = FileFormat::detect(&yaml_value, provenance, warnings)?;
+    let format = DetectedFileFormat::detect(&yaml_value, provenance, warnings)?;
     let cleaned = clean_yaml_mapping(yaml_value, provenance)?;
     let validator = format.validator();
     let opts = serde_saphyr::options! { strict_booleans: true };
 
     match format {
-        FileFormat::V2 => serde_saphyr::from_str_with_options::<RawSemConvSpecV2>(raw_yaml, opts)
-            .map(SemConvSpecV2::from)
-            .map(Versioned::V2)
-            .map_err(|e| better_error(&cleaned, raw_yaml, provenance, validator, e)),
-        FileFormat::V1 | FileFormat::Unversioned => {
+        DetectedFileFormat::V2 => {
+            serde_saphyr::from_str_with_options::<RawSemConvSpecV2>(raw_yaml, opts)
+                .map(SemConvSpecV2::from)
+                .map(Versioned::V2)
+                .map_err(|e| better_error(&cleaned, raw_yaml, provenance, validator, e))
+        }
+        DetectedFileFormat::V1 | DetectedFileFormat::Unversioned => {
             serde_saphyr::from_str_with_options::<RawSemConvSpecV1>(raw_yaml, opts)
                 .map(SemConvSpecV1::from)
                 .map(Versioned::V1)
@@ -826,6 +831,38 @@ mod tests {
         assert!(semconv_from_file("file_format: 'definition/3.0'\n")
             .into_result_with_non_fatal()
             .is_err());
+    }
+
+    #[test]
+    fn test_newer_definition_minor_is_v1() {
+        for file_format in ["definition/1.0", "definition/1.1"] {
+            let spec = format!("file_format: '{file_format}'\ngroups: []\n");
+            let (semconv_spec, _) = semconv_from_file(&spec)
+                .into_result_with_non_fatal()
+                .unwrap();
+            assert!(
+                matches!(semconv_spec.spec, Versioned::V1(_)),
+                "{file_format}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_non_definition_file_format_is_rejected() {
+        for file_format in [
+            "definition_manifest/2.0",
+            "manifest/2.0",
+            "resolved/1.0",
+            "resolved/2.0",
+        ] {
+            let spec = format!("file_format: '{file_format}'\ngroups: []\n");
+            match semconv_from_file(&spec) {
+                WResult::FatalErr(Error::InvalidFileFormat { field_value, .. }) => {
+                    assert_eq!(field_value, file_format);
+                }
+                _ => panic!("expected InvalidFileFormat for '{file_format}'"),
+            }
+        }
     }
 
     #[test]

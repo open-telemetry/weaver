@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 # Unreleased
 
+- report registry loading diagnostics from `weaver registry mcp`. Fixes [#1917](https://github.com/open-telemetry/weaver/issues/1917) - ([#1985](https://github.com/open-telemetry/weaver/pull/1985) by @kccrcodes)
+- Represent `file_format` values as a `FileFormat` struct (kind, major and minor) instead of string constants. `definition/1.<minor>` is now accepted as v1, matching how #2036 treats v2. Minors with leading zeros (e.g. `definition/2.01`) are now rejected, as in SemVer. - ([#1989](https://github.com/open-telemetry/weaver/pull/1989) by @agarvin-nr)
+- Accept any `1.x` minor version of `definition` file format, matching `2.x` - ([#1989](https://github.com/open-telemetry/weaver/pull/1989) by @agarvin-nr)
 - v2: accept any `2.x` minor version of `definition`, `definition_manifest` and `manifest` file formats (e.g. `definition/2.1`) - ([#2036](https://github.com/open-telemetry/weaver/pull/2036) by @lmolkova)
 
 - v2: Resolved span links record the registry that declared each link, including links inherited by refinements. ([#2062](https://github.com/open-telemetry/weaver/pull/2062) by @adityareddy-dev)
