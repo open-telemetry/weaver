@@ -1691,6 +1691,30 @@
       },
       "additionalProperties": false
     },
+    "SpanNameRefinement": {
+      "description": "Changes to a span name. Omitted fields inherit from the base span.",
+      "type": "object",
+      "properties": {
+        "note": {
+          "description": "Replaces the inherited note. An empty string clears it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "templates": {
+          "description": "Replaces all inherited templates. An empty list clears them.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/SpanNameTemplate"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "SpanNameTemplate": {
       "oneOf": [
         {
@@ -1787,10 +1811,10 @@
           "$ref": "#/$defs/SignalId"
         },
         "name": {
-          "description": "Refines the span name. A non-empty `templates` list replaces the\ninherited templates. Omit `note` to inherit it or set it to `\"\"` to clear it.",
+          "description": "Refines the span name. At least one template or a note must remain.",
           "anyOf": [
             {
-              "$ref": "#/$defs/SpanName"
+              "$ref": "#/$defs/SpanNameRefinement"
             },
             {
               "type": "null"

@@ -298,9 +298,9 @@ fn check_span_name_attributes(
             continue;
         };
 
-        if span_name.templates.is_empty() {
+        let Some(templates) = &span_name.templates else {
             continue;
-        }
+        };
 
         // Collect all attribute names present on this span
         let span_attr_names: HashSet<&str> = group
@@ -310,7 +310,7 @@ fn check_span_name_attributes(
             .collect();
 
         let mut missing_attrs = HashSet::new();
-        for template in &span_name.templates {
+        for template in templates {
             for attr in &template.attributes {
                 if !span_attr_names.contains(attr.as_str()) {
                     let _ = missing_attrs.insert(attr.as_str());
@@ -897,7 +897,7 @@ fn resolve_refinement_parent<C: SchemaCacheLookup>(
         lineage.extends(extends, parent.r#type.clone());
     }
     let inherited_origins = if group.is_v2 {
-        inherit_v2_refinement_fields(group, extends, &parent, errors)
+        inherit_v2_refinement_fields(group, extends, &parent, errors)?
     } else {
         BTreeMap::new()
     };
@@ -911,7 +911,7 @@ fn inherit_v2_refinement_fields(
     extends: &str,
     parent: &GroupSummary,
     errors: &mut Vec<Error>,
-) -> BTreeMap<String, SchemaUrl> {
+) -> Result<BTreeMap<String, SchemaUrl>, Error> {
     if refinement.group.r#type != parent.r#type {
         errors.push(Error::InvalidRefinement {
             signal_type: group_type_name(&refinement.group.r#type).to_owned(),
@@ -944,12 +944,16 @@ fn inherit_v2_refinement_fields(
     }
     if let Some(parent_name) = &parent.span_name {
         let name = refinement.group.span_name.get_or_insert_default();
-        inherit_span_name_fields(
-            &mut name.templates,
-            &mut name.note,
-            &parent_name.templates,
+        let (templates, note) = inherit_span_name_fields(
+            name.templates.take(),
+            name.note.take(),
+            parent_name.templates.as_deref().unwrap_or_default(),
             &parent_name.note,
-        );
+            &refinement.group.id,
+            refinement.provenance.as_ref(),
+        )?;
+        name.templates = (!templates.is_empty()).then_some(templates);
+        name.note = note;
     }
     if refinement.group.span_links.is_empty() {
         refinement.group.span_links = parent.span_links.clone();
@@ -965,9 +969,9 @@ fn inherit_v2_refinement_fields(
         && refinement.group.entity_associations.is_empty()
     {
         refinement.group.entity_associations = parent.entity_associations.clone();
-        return parent.association_origins.clone();
+        return Ok(parent.association_origins.clone());
     }
-    BTreeMap::new()
+    Ok(BTreeMap::new())
 }
 
 /// Points a v2 refinement's `extends: <kind>.<ref>` at the local v2 refinement `<ref>` of the same
@@ -2567,9 +2571,10 @@ groups:
             visibility: None,
             is_v2: true,
             span_name: Some(SpanName {
-                templates: vec![
-                    SpanNameTemplate::parse("{http.request.method} {url.template}").unwrap(),
-                ],
+                templates: Some(vec![SpanNameTemplate::parse(
+                    "{http.request.method} {url.template}",
+                )
+                .unwrap()]),
                 note: None,
             }),
             span_links: Vec::new(),

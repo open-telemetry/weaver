@@ -386,7 +386,8 @@ A span refinement definition consists of the following properties:
 - `id` - Required. Uniquely identifies the span refinement.
 - `ref` - Required. The type of the span being refined.
 - `name` - Optional. The refinement inherits the [span name](#span-name) templates and note independently.
-  A non-empty `templates` list replaces the entire list. Omit `note` to keep the base note or set `note: ""` to remove it.
+  Set `templates` to replace the entire list or use `templates: []` to clear it. Set `note: ""` to remove the note.
+  If `name` is present, specify `templates`, `note`, or both. The resulting name must have at least one template or a note.
 - `attributes` - Optional. List of attribute references, group references, or [`unref` entries](#removing-inherited-attributes).
 - `entity_associations` - Optional. [Entity association expressions](#entity-associations) describing which entities this span should be associated with. Inherited from the refined signal when omitted; replaces it when set (an empty list `[]` clears inherited associations).
 - `brief` - Optional. Refines the brief description of the signal.

@@ -428,11 +428,12 @@ pub(crate) fn v2_span_name_template_to_v1(t: V2SpanNameTemplate) -> V1SpanNameTe
 #[must_use]
 pub fn v2_span_name_to_v1(s: V2SpanName) -> V1SpanName {
     V1SpanName {
-        templates: s
-            .templates
-            .into_iter()
-            .map(v2_span_name_template_to_v1)
-            .collect(),
+        templates: (!s.templates.is_empty()).then(|| {
+            s.templates
+                .into_iter()
+                .map(v2_span_name_template_to_v1)
+                .collect()
+        }),
         note: s.note,
     }
 }
@@ -742,7 +743,15 @@ pub(crate) fn v2_span_refinement_to_v1(r: SpanRefinement) -> V1GroupSpec {
             .collect(),
         visibility: None,
         is_v2: true,
-        span_name: r.name.map(v2_span_name_to_v1),
+        span_name: r.name.map(|name| V1SpanName {
+            templates: name.templates.map(|templates| {
+                templates
+                    .into_iter()
+                    .map(v2_span_name_template_to_v1)
+                    .collect()
+            }),
+            note: name.note,
+        }),
         span_links: Vec::new(),
     }
 }
@@ -1262,6 +1271,7 @@ pub fn v1_span_name_to_v2(s: V1SpanName) -> V2SpanName {
     V2SpanName {
         templates: s
             .templates
+            .unwrap_or_default()
             .into_iter()
             .map(v1_span_name_template_to_v2)
             .collect(),
@@ -2019,7 +2029,7 @@ attributes:
         let refinement = SpanRefinement {
             id: SignalId::from("http.client.refined"),
             r#ref: SignalId::from("http.client"),
-            name: Some(SpanName {
+            name: Some(crate::v2::span::SpanNameRefinement {
                 note: Some("Overridden name".to_owned()),
                 ..Default::default()
             }),
@@ -2059,7 +2069,7 @@ attributes:
 
         let v1_name = v2_span_name_to_v1(v2_name.clone());
         assert_eq!(
-            v1_name.templates,
+            v1_name.templates.as_deref().unwrap(),
             vec![
                 V1SpanNameTemplate::parse("{http.request.method} {url.template}").unwrap(),
                 V1SpanNameTemplate::parse("{http.request.method}").unwrap(),

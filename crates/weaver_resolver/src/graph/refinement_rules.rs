@@ -7,22 +7,26 @@ use weaver_semconv::provenance::Provenance;
 
 use crate::error::{AttributeRole, Error};
 
-/// Inherit each part of a span name independently. Both representations use
-/// an empty list for omitted templates, but have different template types.
+/// Merge fields independently, preserving explicit clears until after inheritance.
 pub(crate) fn inherit_span_name_fields<T: Clone>(
-    templates: &mut Vec<T>,
-    note: &mut Option<String>,
+    templates: Option<Vec<T>>,
+    note: Option<String>,
     parent_templates: &[T],
     parent_note: &Option<String>,
-) {
-    if templates.is_empty() {
-        templates.extend_from_slice(parent_templates);
+    signal_name: &str,
+    provenance: Option<&Provenance>,
+) -> Result<(Vec<T>, Option<String>), Error> {
+    let templates = templates.unwrap_or_else(|| parent_templates.to_vec());
+    let note = note
+        .or_else(|| parent_note.clone())
+        .filter(|s| !s.is_empty());
+    if templates.is_empty() && note.is_none() {
+        return Err(Error::EmptySpanName {
+            signal_name: signal_name.to_owned(),
+            provenance: provenance.cloned().map(Box::new),
+        });
     }
-    match note.as_deref() {
-        None => note.clone_from(parent_note),
-        Some("") => *note = None,
-        Some(_) => {}
-    }
+    Ok((templates, note))
 }
 
 /// Validates attribute `unref` entries against parent and refinement constraints.

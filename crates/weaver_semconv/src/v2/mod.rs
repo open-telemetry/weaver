@@ -340,12 +340,14 @@ impl SemConvSpecV2 {
         }
         for r in &self.span_refinements {
             if let Some(name) = &r.name {
-                if name.templates.is_empty() && name.note.is_none() {
+                if name.templates.is_none() && name.note.is_none() {
                     fatal_errors.push(Error::InvalidSignal {
                         path_or_url: provenance.to_owned(),
                         signal_type: "span".to_owned(),
                         signal_name: r.id.to_string(),
-                        error: "Span refinement must specify `templates` or a `note` when overriding name".to_owned(),
+                        error:
+                            "A span refinement with `name` must set `name.templates` or `name.note`"
+                                .to_owned(),
                     });
                 }
             }
@@ -1152,14 +1154,14 @@ mod tests {
 
     #[test]
     fn test_validate_span_refinement_missing_templates_and_note() {
-        use crate::v2::span::SpanName;
+        use crate::v2::span::SpanNameRefinement;
 
         let spec = SemConvSpecV2 {
             span_refinements: vec![SpanRefinement {
                 id: "test.refinement".into(),
                 r#ref: "test.span".into(),
-                name: Some(SpanName {
-                    templates: vec![],
+                name: Some(SpanNameRefinement {
+                    templates: None,
                     note: None,
                 }),
                 attributes: vec![],

@@ -2262,7 +2262,7 @@ mod tests {
             visibility: None,
             is_v2: false,
             span_name: Some(weaver_semconv::v1::group::SpanName {
-                templates: Vec::new(),
+                templates: None,
                 note: Some("HTTP {http.request.method}".to_owned()),
             }),
         };

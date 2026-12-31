@@ -296,6 +296,87 @@ span_refinements:
 }
 
 #[test]
+fn test_span_refinement_name_clears_and_replacements() {
+    let yaml = |base: &str, change: &str| {
+        format!(
+            r#"file_format: definition/2
+spans:
+  - type: request
+    brief: Request
+    stability: stable
+    kind: client
+    name: {base}
+span_refinements:
+  - id: custom.request
+    ref: request
+    {change}
+"#
+        )
+    };
+    let both = "{templates: [base], note: original}";
+    for target in [ResolutionTarget::V1, ResolutionTarget::V2] {
+        for (change, template, note) in [
+            ("", Some("base"), Some("original")),
+            (
+                "name: {templates: [custom], note: new}",
+                Some("custom"),
+                Some("new"),
+            ),
+            (
+                r#"name: {templates: [custom], note: ""}"#,
+                Some("custom"),
+                None,
+            ),
+            ("name: {templates: []}", None, Some("original")),
+            ("name: {templates: [], note: new}", None, Some("new")),
+        ] {
+            let resolved = resolve_from_yaml(&yaml(both, change), target)
+                .into_result_failing_non_fatal()
+                .expect("valid refined name");
+            let schema = into_v2(&resolved);
+            let name = &schema
+                .refinements
+                .spans
+                .iter()
+                .find(|r| &*r.id == "custom.request")
+                .unwrap()
+                .span
+                .name;
+            assert_eq!(
+                name.templates.len(),
+                usize::from(template.is_some()),
+                "{target:?} {change}"
+            );
+            assert_eq!(name.templates.first().map(|t| t.pattern.as_str()), template);
+            assert_eq!(name.note.as_deref(), note, "{target:?} {change}");
+        }
+        for (base, change) in [
+            ("{templates: [base]}", "name: {templates: []}"),
+            (both, r#"name: {templates: [], note: ""}"#),
+            ("{note: original}", r#"name: {note: ""}"#),
+        ] {
+            let err = resolve_from_yaml(&yaml(base, change), target)
+                .into_result_failing_non_fatal()
+                .expect_err("the merged name is empty");
+            assert!(
+                matches!(&err, Error::EmptySpanName { signal_name, .. } if signal_name == "custom.request"),
+                "{target:?} {change}: {err}"
+            );
+        }
+        for change in ["name: {}", "name: {note: null}"] {
+            let err = resolve_from_yaml(&yaml(both, change), target)
+                .into_result_failing_non_fatal()
+                .expect_err("no name fields provided");
+            assert!(
+                err.to_string()
+                    .contains("must set `name.templates` or `name.note`"),
+                "{target:?} {change}: {err}"
+            );
+        }
+    }
+}
+
+#[test]
 fn test_span_refinement_validates_inherited_templates_after_unref() {
     let yaml = r#"file_format: definition/2
 attributes:
