@@ -9,7 +9,7 @@ install:
     cargo install cargo-check-external-types@0.5.0 --locked
     cargo install git-cliff@2.14.2 --locked
     cargo install cargo-tarpaulin@0.39.0 --locked
-    cargo install cargo-nextest@0.9.154 --locked
+    cargo install cargo-nextest@0.9.155 --locked
     cargo install typos-cli@1.51.1 --locked
 
 pre-push-check:
