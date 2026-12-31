@@ -6,9 +6,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use weaver_resolved_schema::convert::{
-    is_refinement_of, resolve_local_link_attribute, v2_namespace_id,
-};
+use weaver_resolved_schema::convert::{is_refinement_of, v2_namespace_id};
 use weaver_resolved_schema::v1::attribute::Attribute as V1Attribute;
 use weaver_resolved_schema::v1::registry::Group;
 use weaver_resolved_schema::v1::ResolvedTelemetrySchema as V1Schema;
@@ -23,7 +21,7 @@ use weaver_semconv::convert::{
 };
 use weaver_semconv::schema_url::SchemaUrl;
 use weaver_semconv::v1::entity_association::EntityAssociation as V1EntityAssociation;
-use weaver_semconv::v1::group::{AttributeGroupVisibilitySpec, GroupType, LinkAttributeRef};
+use weaver_semconv::v1::group::{AttributeGroupVisibilitySpec, GroupType};
 use weaver_semconv::v2::attribute::RequirementLevel;
 use weaver_semconv::v2::metric::InstrumentSpec;
 use weaver_semconv::v2::signal_id::SignalId;
@@ -33,7 +31,7 @@ use weaver_semconv::AttributeRole;
 
 use super::{
     DepAttribute, DepImportedAttributeGroup, DepImportedEntity, DepImportedEvent,
-    DepImportedMetric, DepImportedSpan, DepSignal, DepSignalPayload, DepSpanLink,
+    DepImportedMetric, DepImportedSpan, DepSignal, DepSignalPayload,
 };
 use crate::error::Error;
 use crate::graph::entity_lookup::{EntityLocation, EntityLookup};
@@ -300,53 +298,6 @@ impl V1Dependency {
             .collect()
     }
 
-    /// Published entries can be private or share a key with a local definition.
-    /// Only a link authored here needs the V1 catalog and its overrides.
-    fn link_attribute(
-        &self,
-        ar: &LinkAttributeRef,
-        schema_url: &SchemaUrl,
-    ) -> (V2Attribute, RequirementLevel, SchemaUrl) {
-        if let Some(entry) = &ar.catalog_entry {
-            return (
-                V2Attribute::from_definition(&entry.definition, Provenance::default()),
-                v1_requirement_level_to_v2(ar.requirement_level.clone().unwrap_or_default()),
-                entry.origin.clone(),
-            );
-        }
-        // Links only exist in memory, after V1 resolution checked each reference.
-        let (attr, source) = resolve_local_link_attribute(&self.schema().catalog, ar)
-            .expect("locally resolved link attributes have a root definition");
-        (
-            Self::convert_v1_attribute(&attr).0,
-            v1_requirement_level_to_v2(attr.requirement_level),
-            self.find_attribute_origin(source, schema_url),
-        )
-    }
-
-    /// Keep the link's declaring registry independent of the span and its attributes.
-    fn resolve_span_links(&self, group: &Group, schema_url: &SchemaUrl) -> Vec<DepSpanLink> {
-        group
-            .span_links
-            .iter()
-            .map(|link| DepSpanLink {
-                origin: link
-                    .provenance
-                    .as_ref()
-                    .map(|p| p.schema_url.clone())
-                    .unwrap_or_else(|| schema_url.clone()),
-                r#ref: SignalId::from(link.r#ref.as_str()),
-                brief: link.brief.clone(),
-                note: link.note.clone(),
-                attributes: link
-                    .attributes
-                    .iter()
-                    .map(|ar| self.link_attribute(ar, schema_url))
-                    .collect(),
-            })
-            .collect()
-    }
-
     /// Looks up an attribute definition by key.
     pub fn lookup_attribute(&self, key: &str) -> Result<Option<DepAttribute>, Error> {
         let schema = self.schema();
@@ -473,7 +424,8 @@ impl V1Dependency {
                         .into_iter()
                         .map(|a| (a.attr, a.req, a.sampling_relevant, a.origin))
                         .collect(),
-                    links: self.resolve_span_links(group, my_schema_url),
+                    // V1 resolved schemas do not carry span links.
+                    links: Vec::new(),
                 }
             }
             SignalKind::Event => DepSignalPayload::Event {
@@ -623,7 +575,7 @@ impl V1Dependency {
                     kind,
                     name,
                     attributes,
-                    links: self.resolve_span_links(g, &my_schema_url),
+                    links: Vec::new(),
                     entity_associations,
                     association_origins,
                     common: meta.common,

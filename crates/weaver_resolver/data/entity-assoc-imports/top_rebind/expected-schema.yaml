@@ -1,4 +1,4 @@
-file_format: resolved/2.1
+file_format: resolved/2.0
 schema_url: https://example.com/top-rebind/1.0.0
 attribute_catalog:
 - key: top.host.uid

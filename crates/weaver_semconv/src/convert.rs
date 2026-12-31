@@ -457,7 +457,6 @@ pub fn v2_span_link_to_v1(link: V2SpanLink) -> V1SpanLink {
 #[must_use]
 pub fn v2_link_attribute_to_v1(a: V2LinkAttributeRef) -> V1LinkAttributeRef {
     V1LinkAttributeRef {
-        catalog_entry: None,
         r#ref: a.base.r#ref,
         brief: a.base.brief,
         examples: a.base.examples.map(v2_examples_to_v1),

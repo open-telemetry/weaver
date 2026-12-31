@@ -1,4 +1,4 @@
-file_format: resolved/2.1
+file_format: resolved/2.0
 schema_url: https://example.com/local-shapes/1.0.0
 attribute_catalog:
 - key: host.id
@@ -105,12 +105,6 @@ refinements:
     - 0
     brief: A host.
     stability: stable
-  - id: service
-    type: service
-    identity:
-    - 2
-    brief: A service.
-    stability: stable
   - id: host.windows
     type: host
     identity:
@@ -119,4 +113,10 @@ refinements:
     - base: 1
       requirement_level: recommended
     brief: A host running Windows.
+    stability: stable
+  - id: service
+    type: service
+    identity:
+    - 2
+    brief: A service.
     stability: stable

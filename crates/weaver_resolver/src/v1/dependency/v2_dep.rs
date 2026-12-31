@@ -24,7 +24,7 @@ use crate::graph::entity_lookup::{
 };
 use crate::graph::exclusion::is_excluded;
 use crate::v1::dependency::{GroupRefinementLookup, GroupSource, GroupSummary};
-use crate::v1::imports::{to_named_associations, v2_span_links_to_v1};
+use crate::v1::imports::to_named_associations;
 
 impl EntityLookup for V2Schema {
     fn lookup_entity(&self, name: &str) -> Option<EntityLocation> {
@@ -228,7 +228,6 @@ impl GroupRefinementLookup for V2Schema {
             let mut summary = signal_summary(GroupType::Span, &s.common, attributes);
             summary.span_kind = Some(v2_span_kind_to_v1(s.kind));
             summary.span_name = Some(v2_span_name_to_v1(s.name.clone()));
-            summary.span_links = v2_span_links_to_v1(self, &deps, &s.links).ok()?;
             summary.entity_associations = to_named_associations(&s.entity_associations);
             summary.association_origins =
                 v2_association_origins(self, &deps, &s.entity_associations);

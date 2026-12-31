@@ -828,9 +828,10 @@ fn assert_v2_schema_eq(native: &V2Schema, legacy: &V2Schema) {
         "attribute_catalog mismatch"
     );
     assert_eq!(native.registry, legacy.registry, "registry mismatch");
-    // The legacy engine still orders non-span refinements by V1 group id.
+    // The legacy engine orders refinements by v1 group id, so compare them in id order.
     let sorted = |r: &weaver_resolved_schema::v2::refinements::Refinements| {
         let mut r = r.clone();
+        r.spans.sort_by(|a, b| a.id.cmp(&b.id));
         r.metrics.sort_by(|a, b| a.id.cmp(&b.id));
         r.events.sort_by(|a, b| a.id.cmp(&b.id));
         r.entities.sort_by(|a, b| a.id.cmp(&b.id));
@@ -901,14 +902,13 @@ fn test_parity_registry_test_v2_dep_span_links_registry() {
     assert_v2_schema_eq(&native, &legacy);
 }
 
-fn span_link_publisher(format: &str, omit_link_source: bool) -> V2Schema {
+fn span_link_publisher(omit_link_source: bool) -> V2Schema {
     let mut schema: V2Schema = serde_saphyr::from_str(include_str!(
         "../data/registry-test-v2-dep/span_links_registry/expected-schema.yaml"
     ))
     .expect("span links fixture");
     assert!(schema.registry.attributes.is_empty());
     assert!(schema.registry.attribute_groups.is_empty());
-    schema.file_format = format.to_owned();
     if omit_link_source {
         for span in schema
             .registry
@@ -978,442 +978,53 @@ span_refinements:
 }
 
 #[test]
-fn test_mixed_registry_inherits_republished_link_attribute() {
-    use weaver_semconv::v2::attribute::{BasicRequirementLevelSpec, RequirementLevel};
-    for format in ["resolved/2.1", "resolved/2.0"] {
-        let publisher = span_link_publisher(format, format == "resolved/2.0");
-        let dir = republished_span_registry(&publisher).expect("publisher");
-        std::fs::write(
-            dir.path().join("registry/local.yaml"),
-            "file_format: definition/1
-groups:
-  - id: registry.local
-    type: attribute_group
-    brief: Local attributes
-    attributes:
-      - id: local.count
-        stability: stable
-        type: int
-        brief: Local count.
-",
-        )
-        .expect("write V1 group");
-        let schema = resolve_fixture(dir.path().to_str().unwrap(), ResolutionTarget::V2)
-            .expect("mixed registry resolution");
-        assert!(schema.registry.spans.is_empty());
-        let refinement = &schema.refinements.spans[0];
-        assert_eq!(&*refinement.id, "outer.process");
-        let link = &refinement.span.links[0];
-        assert_eq!(&*link.r#ref, "linkserver.produce");
-        let attr = &link.attributes[0];
-        assert_eq!(
-            attr.requirement_level,
-            RequirementLevel::Basic(BasicRequirementLevelSpec::Required)
-        );
-        let entry = &schema.attribute_catalog[attr.base.0 as usize];
-        assert_eq!(entry.key, "linkserver.job.id");
-        assert_eq!(entry.common.brief, "The id of the job.");
-        assert!(!schema.registry.attributes.contains(&attr.base));
-        assert_eq!(entry.provenance.source, link.provenance.source);
-        let source = link.provenance.source.expect("link source");
-        assert_eq!(
-            schema
-                .dependencies
-                .iter()
-                .nth(source.0 as usize)
-                .unwrap()
-                .as_str(),
-            "https://linkserver.example.com/schemas/1.0.0"
-        );
-    }
-}
-
-// Use the same span definitions in both engines. A real V1 definition
-// replaces its V2 equivalent, or an empty V1 file selects the mixed path.
-fn resolve_mixed_link_consumer(dir: &Path, local_brief: Option<&str>) -> V2Schema {
-    let path = dir.to_str().expect("consumer path");
-    let local = dir.join("registry/local.yaml");
-    let v1 = if let Some(brief) = local_brief {
-        let fields = format!("type: string, stability: stable, examples: [job-42], brief: {brief}");
-        std::fs::write(
-            &local,
-            format!("file_format: definition/2\nattributes:\n  - {{key: linkserver.job.id, {fields}}}\n"),
-        )
-        .expect("write V2 definition");
-        // A local override can have exactly the same value as a private entry.
-        std::fs::write(
-            dir.join("registry/direct.yaml"),
-            "file_format: definition/2
-spans:
-  - type: outer.direct
-    kind: internal
-    name: {note: Local span.}
-    brief: Local span.
-    stability: stable
-    attributes: [{ref: linkserver.job.id}]
-    links:
-      - ref: outer.direct
-        attributes: [{ref: linkserver.job.id, brief: The id of the job.}]
-",
-        )
-        .expect("write local references");
-        format!(
-            "file_format: definition/1
-groups:
-  - id: registry.local
-    type: attribute_group
-    brief: Local attributes.
-    attributes:
-      - {{id: linkserver.job.id, {fields}}}
-"
-        )
-    } else {
-        "file_format: definition/1\ngroups: []\n".to_owned()
-    };
-    let native = resolve_fixture(path, ResolutionTarget::V2).expect("native V2");
-    std::fs::write(local, v1).expect("write V1 file");
-    let mixed = match resolve_fixture_raw(path, ResolutionTarget::V2) {
-        WResult::OkWithNFEs(schema, warnings) => {
-            assert!(matches!(
-                warnings.as_slice(),
-                [Error::MixedRegistryUsesV1Path { .. }]
-            ));
-            into_v2(&schema)
-        }
-        WResult::Ok(_) => panic!("expected the mixed registry warning"),
-        WResult::FatalErr(e) => panic!("mixed registry resolution failed: {e}"),
-    };
-    assert_eq!(
-        serde_saphyr::to_string(&native).expect("serialize native registry"),
-        serde_saphyr::to_string(&mixed).expect("serialize mixed registry"),
-        "local brief {local_brief:?}"
-    );
-    mixed
-}
-
-fn assert_inherited_link_variants(annotations_only: bool, local_brief: Option<&str>) {
-    use weaver_resolved_schema::v2::provenance::DependencyRef;
-    use weaver_semconv::v2::attribute::{BasicRequirementLevelSpec, RequirementLevel};
-
-    let op = "  - {id: outer.op, ref: worker.op}";
-    let process = "  - {id: outer.process, ref: linkserver.process}";
-    for format in ["resolved/2.0", "resolved/2.1"] {
-        let mut publisher = span_link_publisher(format, format == "resolved/2.0");
-        let [plain, worker] = publisher.attribute_catalog.as_mut_slice() else {
-            panic!("expected two variants of linkserver.job.id");
-        };
-        assert!(plain.common.annotations.is_empty());
-        assert_eq!(
-            worker.common.annotations["code_generation"].0["exclude"],
-            true
-        );
-        if annotations_only {
-            worker.common.brief.clone_from(&plain.common.brief);
-        }
-        for (first, second) in [(op, process), (process, op)] {
-            let dir = republished_span_registry(&publisher).expect("publisher");
-            std::fs::write(
-                dir.path().join("registry/spans.yaml"),
-                format!("file_format: definition/2\nspan_refinements:\n{first}\n{second}\n"),
-            )
-            .expect("write refinements");
-            let mixed = resolve_mixed_link_consumer(dir.path(), local_brief);
-            if let Some(brief) = local_brief {
-                let [export] = mixed.registry.attributes.as_slice() else {
-                    panic!("only the local definition should be exported");
-                };
-                let local = &mixed.attribute_catalog[export.0 as usize];
-                assert_eq!(local.common.brief, brief);
-                assert_eq!(local.provenance.source, None);
-                let direct = &mixed.registry.spans[0];
-                assert_eq!(direct.attributes[0].base, *export);
-                let base = direct.links[0].attributes[0].base;
-                let entry = &mixed.attribute_catalog[base.0 as usize];
-                assert_eq!(entry.provenance.source, None);
-                assert_eq!(entry.common.brief, "The id of the job.");
-            } else {
-                assert!(mixed.registry.spans.is_empty());
-                assert!(mixed.registry.attributes.is_empty());
-                assert_eq!(mixed.attribute_catalog.len(), 2);
-            }
-            for (id, index) in [("outer.process", 0), ("outer.op", 1)] {
-                let link = mixed
-                    .refinements
-                    .spans
-                    .iter()
-                    .find(|r| &*r.id == id)
-                    .expect("inherited refinement")
-                    .span
-                    .links
-                    .iter()
-                    .find(|l| &*l.r#ref == "linkserver.produce")
-                    .expect("producer link");
-                let attr = &link.attributes[0];
-                assert_eq!(
-                    attr.requirement_level,
-                    RequirementLevel::Basic(BasicRequirementLevelSpec::Required)
-                );
-                let mut expected = publisher.attribute_catalog[index].clone();
-                expected.provenance.source = Some(DependencyRef(1));
-                assert_eq!(
-                    mixed.attribute_catalog[attr.base.0 as usize], expected,
-                    "{format}, {first}, {id}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn test_mixed_registry_inherits_distinct_link_variants() {
-    assert_inherited_link_variants(false, None);
-}
-
-#[test]
-fn test_mixed_registry_inherits_annotation_only_link_variants() {
-    assert_inherited_link_variants(true, None);
-}
-
-#[test]
-fn test_mixed_registry_separates_private_link_attributes_from_local_definitions() {
-    for brief in ["The id of the job.", "Local job id."] {
-        for annotations_only in [false, true] {
-            assert_inherited_link_variants(annotations_only, Some(brief));
-        }
-    }
-}
-
-#[test]
-fn test_equal_private_link_attributes_from_different_registries() {
-    use weaver_resolved_schema::v2::provenance::DependencyRef;
-    let mut publisher = span_link_publisher("resolved/2.1", false);
-    // The publisher defines its own copy of the upstream attribute.
-    publisher.attribute_catalog[1] = publisher.attribute_catalog[0].clone();
-    publisher.attribute_catalog[1].provenance.source = None;
-    let dir = republished_span_registry(&publisher).expect("publisher");
-    std::fs::write(
-        dir.path().join("registry/spans.yaml"),
-        "file_format: definition/2
-span_refinements:
-  - {id: outer.op, ref: worker.op}
-  - {id: outer.process, ref: linkserver.process}
-",
-    )
-    .expect("write refinements");
-    let schema = resolve_mixed_link_consumer(dir.path(), Some("The id of the job."));
-    let sources: Vec<_> = schema
-        .attribute_catalog
-        .iter()
-        .map(|a| a.provenance.source)
-        .collect();
-    assert_eq!(
-        sources,
-        [None, Some(DependencyRef(0)), Some(DependencyRef(1))]
-    );
-    assert_eq!(schema.registry.attributes[0].0, 0);
-    let spans = &schema.refinements.spans;
-    assert_eq!(spans[1].span.links[1].attributes[0].base.0, 1);
-    assert_eq!(spans[2].span.links[0].attributes[0].base.0, 2);
-}
-
-#[test]
 fn test_republished_span_link_source() {
     use weaver_resolved_schema::v2::provenance::DependencyRef;
-    // A missing source on a 2.1 link means the publisher declared it,
+    // A missing source on a link means the publisher declared it,
     // even when the span came from another registry.
-    for (format, omit_source, expected) in [
-        ("resolved/2.0", true, 1),
-        ("resolved/2.1", false, 1),
-        ("resolved/2.1", true, 0),
-    ] {
-        let publisher = span_link_publisher(format, omit_source);
+    for (omit_source, expected) in [(false, 1), (true, 0)] {
+        let publisher = span_link_publisher(omit_source);
         let dir = republished_span_registry(&publisher).expect("publisher");
         std::fs::write(
             dir.path().join("registry/imports.yaml"),
             "file_format: definition/2\nimports: {spans: [\"linkserver.*\"]}\n",
         )
         .expect("write imports");
-        for target in [ResolutionTarget::V2, ResolutionTarget::V1] {
-            let schema = resolve_fixture(dir.path().to_str().unwrap(), target)
-                .expect("import and refine the republished span");
-            assert_eq!(
-                schema
-                    .dependencies
-                    .iter()
-                    .map(SchemaUrl::as_str)
-                    .collect::<Vec<_>>(),
-                [
-                    "https://links-consumer.example.com/schemas/1.0.0",
-                    "https://linkserver.example.com/schemas/1.0.0"
-                ]
-            );
-            let base = schema
-                .registry
-                .spans
-                .iter()
-                .find(|s| &*s.r#type == "linkserver.process")
-                .unwrap();
-            assert_eq!(base.provenance.source, Some(DependencyRef(1)));
-            assert_eq!(
-                base.links[0].provenance.source,
-                Some(DependencyRef(expected))
-            );
-            for id in ["linkserver.process", "outer.process"] {
-                let refinement = schema
-                    .refinements
-                    .spans
-                    .iter()
-                    .find(|s| &*s.id == id)
-                    .unwrap();
-                assert_eq!(refinement.span.links, base.links);
-            }
-        }
-    }
-}
 
-// Keep the top registry on the native V2 path while switching its direct
-// dependency to V1 resolution. Compare the complete serialized schemas.
-fn through_mixed_dependency(
-    middle: &str,
-    top: &str,
-) -> Result<V2Schema, Box<dyn std::error::Error>> {
-    let publisher = span_link_publisher("resolved/2.1", false);
-    let dir = republished_span_registry(&publisher)?;
-    let dependency = dir.path().join("registry");
-    std::fs::write(dependency.join("spans.yaml"), middle)?;
-    let consumer = dir.path().join("top");
-    std::fs::create_dir_all(&consumer)?;
-    std::fs::write(
-        consumer.join("manifest.yaml"),
-        format!(
-            "file_format: definition_manifest/2.0
-schema_url: https://top.example.com/schemas/1.0.0
-dependencies:
-  - schema_url: https://outer.example.com/schemas/1.0.0
-    registry_path: {}
-",
-            dependency.display()
-        ),
-    )?;
-    std::fs::write(consumer.join("spans.yaml"), top)?;
-    let path = consumer.to_str().expect("consumer path");
-    let control = resolve_fixture(path, ResolutionTarget::V2)?;
-    let expected = serde_saphyr::to_string(&control)?;
-    let v1 = "file_format: definition/1\ngroups: []\n";
-    std::fs::write(dependency.join("local.yaml"), v1)?;
-    let native = match resolve_fixture_raw(path, ResolutionTarget::V2) {
-        WResult::OkWithNFEs(WeaverResolvedSchema::V2(schema), warnings) => {
-            assert!(matches!(
-                warnings.as_slice(),
-                [Error::V1DependencyUsesV1Path { schema_url, .. }]
-                    if schema_url == "https://outer.example.com/schemas/1.0.0"
-            ));
+        let schema = resolve_fixture(dir.path().to_str().unwrap(), ResolutionTarget::V2)
+            .expect("import and refine the republished span");
+        assert_eq!(
             schema
-        }
-        WResult::FatalErr(e) => return Err(e.into()),
-        _ => panic!("expected a V2 schema and a mixed dependency warning"),
-    };
-    assert_eq!(serde_saphyr::to_string(&native)?, expected);
-    std::fs::write(consumer.join("local.yaml"), v1)?;
-    let mixed = resolve_fixture(path, ResolutionTarget::V2)?;
-    assert_eq!(serde_saphyr::to_string(&mixed)?, expected);
-    Ok(native)
-}
-
-#[test]
-fn test_republished_links_through_mixed_dependency() {
-    use weaver_resolved_schema::v2::provenance::DependencyRef;
-    use weaver_semconv::v2::attribute::{BasicRequirementLevelSpec, RequirementLevel};
-
-    let imports = "file_format: definition/2\nimports: {spans: [\"linkserver.*\", \"worker.*\"]}\n";
-    let schema = through_mixed_dependency(imports, imports).expect("import re-exported spans");
-    assert!(schema.registry.attributes.is_empty());
-    assert_eq!(schema.attribute_catalog.len(), 2);
-    for (id, source, index) in [("linkserver.process", 1, 0), ("worker.op", 0, 1)] {
-        let span = schema
+                .dependencies
+                .iter()
+                .map(SchemaUrl::as_str)
+                .collect::<Vec<_>>(),
+            [
+                "https://links-consumer.example.com/schemas/1.0.0",
+                "https://linkserver.example.com/schemas/1.0.0"
+            ]
+        );
+        let base = schema
             .registry
             .spans
             .iter()
-            .find(|s| &*s.r#type == id)
+            .find(|s| &*s.r#type == "linkserver.process")
             .unwrap();
-        let implicit = schema
-            .refinements
-            .spans
-            .iter()
-            .find(|r| &*r.id == id)
-            .unwrap();
-        assert_eq!(implicit.span.links, span.links);
-        let link = span
-            .links
-            .iter()
-            .find(|l| &*l.r#ref == "linkserver.produce")
-            .unwrap();
-        assert_eq!(link.provenance.source, Some(DependencyRef(source)));
-        let attr = &link.attributes[0];
-        assert_eq!(attr.base.0, index);
+        assert_eq!(base.provenance.source, Some(DependencyRef(1)));
         assert_eq!(
-            attr.requirement_level,
-            RequirementLevel::Basic(BasicRequirementLevelSpec::Required)
+            base.links[0].provenance.source,
+            Some(DependencyRef(expected))
         );
-        assert_eq!(
-            schema.attribute_catalog[index as usize].provenance.source,
-            Some(DependencyRef(1))
-        );
+        for id in ["linkserver.process", "outer.process"] {
+            let refinement = schema
+                .refinements
+                .spans
+                .iter()
+                .find(|s| &*s.id == id)
+                .unwrap();
+            assert_eq!(refinement.span.links, base.links);
+        }
     }
-}
-
-#[test]
-fn test_refine_republished_span_through_mixed_dependency() {
-    let imports = "file_format: definition/2\nimports: {spans: [\"linkserver.*\"]}\n";
-    for header in [imports, "file_format: definition/2\n"] {
-        let top =
-            format!("{header}span_refinements: [{{id: top.process, ref: linkserver.process}}]\n");
-        let schema = through_mixed_dependency(imports, &top).expect("refine re-exported span");
-        assert!(schema.registry.attributes.is_empty());
-        let refinement = schema
-            .refinements
-            .spans
-            .iter()
-            .find(|r| &*r.id == "top.process")
-            .unwrap();
-        let link = &refinement.span.links[0];
-        assert_eq!(&*link.r#ref, "linkserver.produce");
-        assert_eq!(link.provenance.source.unwrap().0, 1);
-        assert_eq!(
-            schema.attribute_catalog[link.attributes[0].base.0 as usize].key,
-            "linkserver.job.id"
-        );
-    }
-}
-
-#[test]
-fn test_local_link_through_mixed_dependency() {
-    let middle = "file_format: definition/2
-attributes:
-  - {key: outer.id, type: string, brief: Original., stability: stable}
-spans:
-  - type: outer.op
-    kind: internal
-    name: {note: Operation.}
-    brief: Operation.
-    stability: stable
-    links:
-      - ref: outer.op
-        note: Link note.
-        attributes:
-          - {ref: outer.id, brief: On the link., examples: [abc], requirement_level: opt_in}
-";
-    let top = "file_format: definition/2
-imports: {spans: [outer.op]}
-span_refinements: [{id: top.op, ref: outer.op}]
-";
-    let schema = through_mixed_dependency(middle, top).expect("import and refine local link");
-    assert!(schema.registry.attributes.is_empty());
-    let link = &schema.registry.spans[0].links[0];
-    assert_eq!(link.note.as_deref(), Some("Link note."));
-    let attr = &schema.attribute_catalog[link.attributes[0].base.0 as usize];
-    assert_eq!(attr.common.brief, "On the link.");
-    assert_eq!(attr.provenance.source, link.provenance.source);
 }
 
 #[test]
@@ -1491,8 +1102,11 @@ span_refinements:
             WResult::FatalErr(e) => panic!("Resolution failed: {e}"),
         }
     };
-    let native = resolve(ResolutionTarget::V2);
-    let legacy = resolve(ResolutionTarget::V1);
+    let mut native = resolve(ResolutionTarget::V2);
+    let mut legacy = resolve(ResolutionTarget::V1);
+    // The engines order explicit refinements differently; only content matters here.
+    native.refinements.spans.sort_by(|a, b| a.id.cmp(&b.id));
+    legacy.refinements.spans.sort_by(|a, b| a.id.cmp(&b.id));
     assert_v2_schema_eq(&native, &legacy);
 
     let span = native
@@ -1898,19 +1512,19 @@ spans:
     )
     .expect("write root schema");
 
-    let mixed = resolve_mixed_link_consumer(root_dir.parent().expect("consumer"), None);
-    let span = mixed
+    let native = resolve_fixture(
+        root_dir.parent().unwrap().to_str().unwrap(),
+        ResolutionTarget::V2,
+    )
+    .expect("V2 resolution succeeded");
+
+    let span = native
         .registry
         .spans
         .iter()
         .find(|s| &*s.r#type == "a.span")
         .expect("a.span");
     assert_eq!(span.links.len(), 1);
-    assert_eq!(
-        serde_json::to_value(&span.links[0]).expect("serialize link")["provenance"]["source"],
-        0,
-        "A declared the link even though C supplied the upgraded attribute"
-    );
     let link_attr = &span.links[0].attributes[0];
     assert_eq!(
         link_attr.requirement_level,
@@ -1918,7 +1532,7 @@ spans:
             weaver_semconv::v2::attribute::BasicRequirementLevelSpec::Required
         )
     );
-    let cat_attr = &mixed.attribute_catalog[link_attr.base.0 as usize];
+    let cat_attr = &native.attribute_catalog[link_attr.base.0 as usize];
     assert_eq!(cat_attr.key, "c.attr");
     assert_eq!(cat_attr.common.brief, "Attribute c in v1.2.0");
     assert_eq!(
@@ -2612,6 +2226,10 @@ fn test_parity_include_unreferenced() {
         .sort_by(|a, b| a.id.cmp(&b.id));
     legacy_schema
         .refinements
+        .spans
+        .sort_by(|a, b| a.id.cmp(&b.id));
+    legacy_schema
+        .refinements
         .events
         .sort_by(|a, b| a.id.cmp(&b.id));
     legacy_schema
@@ -2829,55 +2447,6 @@ fn test_parity_entity_assoc_fatal_error_cases() {
             ),
         }
     }
-}
-
-#[test]
-fn test_published_span_link_provenance_after_upgrade() {
-    let schema = resolve_fixture(
-        "data/compatible-version-conflict-published/main",
-        ResolutionTarget::V2,
-    )
-    .expect("V2 resolution succeeded");
-    let span = schema
-        .registry
-        .spans
-        .iter()
-        .find(|s| &*s.r#type == "a.process")
-        .expect("a.process");
-    let refined = schema
-        .refinements
-        .spans
-        .iter()
-        .find(|s| &*s.id == "worker.process")
-        .expect("worker.process");
-    assert_eq!(span.links, refined.span.links);
-
-    // A published the second link with source 0 (C 1.1). In the consumer,
-    // index 0 is A itself and B brings in C 1.2.
-    let links = serde_json::to_value(&span.links).expect("serialize links");
-    let declaring_registry = |index: usize| {
-        let source = links[index]["provenance"]["source"]
-            .as_u64()
-            .expect("link source");
-        schema
-            .dependencies
-            .iter()
-            .nth(source as usize)
-            .expect("dependency")
-            .as_str()
-    };
-    assert_eq!(declaring_registry(0), "https://example.com/a/0.1.0");
-    assert_eq!(declaring_registry(1), "https://example.com/c/1.2.0");
-    let required = &span.links[1].attributes[0];
-    assert_eq!(links[1]["attributes"][0]["requirement_level"], "required");
-    let attr = &schema.attribute_catalog[required.base.0 as usize];
-    assert_eq!(attr.key, "c.attr1");
-    assert_eq!(attr.provenance.source, span.links[1].provenance.source);
-    assert_eq!(
-        attr.common.stability,
-        weaver_semconv::v2::stability::Stability::Stable
-    );
-    assert_eq!(attr.common.brief, "Attribute 1 from C v1.1");
 }
 
 #[test]

@@ -312,7 +312,7 @@ impl EntityLookup for DependencyAdapter {
 }
 
 /// Collection of dependencies available during V2 schema resolution.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(crate) struct V2Dependencies {
     deps: Vec<DependencyAdapter>,
     urls: BTreeSet<SchemaUrl>,

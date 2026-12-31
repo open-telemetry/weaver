@@ -28,7 +28,7 @@ use weaver_semconv::v1::attribute::{AttributeRole, BasicRequirementLevelSpec, Re
 use weaver_semconv::v1::entity_association::EntityAssociation as V1EntityAssociation;
 use weaver_semconv::v1::group::{
     AttributeGroupVisibilitySpec, GroupType, GroupWildcard, ImportsWithProvenance,
-    InheritedLinkAttribute, LinkAttributeRef as V1LinkAttributeRef, SpanLink as V1SpanLink,
+    LinkAttributeRef as V1LinkAttributeRef, SpanLink as V1SpanLink,
 };
 use weaver_semconv::v1::semconv::Imports;
 use weaver_semconv::v2::CommonFields;
@@ -864,8 +864,9 @@ fn imported_v2_group(
     }
 }
 
-/// Carries a published link and its catalog entries through the V1 resolver.
-pub(crate) fn v2_span_links_to_v1(
+/// Converts a resolved v2 span's links into the v1 carrier shape: catalog
+/// indices become attribute names via the owning schema's catalog.
+fn v2_span_links_to_v1(
     schema: &V2Schema,
     deps: &[SchemaUrl],
     links: &[V2SpanLink],
@@ -880,11 +881,9 @@ pub(crate) fn v2_span_links_to_v1(
                     attribute_ref: la.base.0,
                 },
             )?;
+            // The catalog entry may be an overridden variant; carry its
+            // metadata as explicit overrides so it survives re-resolution.
             link_attributes.push(V1LinkAttributeRef {
-                catalog_entry: Some(Box::new(InheritedLinkAttribute {
-                    origin: v2_source_url(schema, deps, attr.provenance.source),
-                    definition: attr.into(),
-                })),
                 r#ref: attr.key.clone(),
                 brief: Some(attr.common.brief.clone()),
                 examples: attr.examples.clone().map(v2_examples_to_v1),
@@ -1767,10 +1766,6 @@ mod tests {
         assert_eq!(upgraded_span.span_links.len(), 1);
         let link = &upgraded_span.span_links[0];
         assert_eq!(&*link.r#ref, "span.d");
-        assert_eq!(
-            link.provenance.as_ref().expect("link origin").schema_url,
-            chosen_url
-        );
         assert_eq!(link.attributes.len(), 1);
         assert_eq!(link.attributes[0].r#ref, "attr.in.group");
         // A non-default attribute level must survive the resolved-to-carrier hop.

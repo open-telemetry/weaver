@@ -1,12 +1,6 @@
-file_format: resolved/2.1
+file_format: resolved/2.0
 schema_url: https://example.com/main/0.1.0
 attribute_catalog:
-- key: c.attr1
-  type: string
-  brief: Attribute 1 from C v1.1
-  stability: stable
-  provenance:
-    source: 2
 - key: c.attr1
   type: string
   brief: Attribute 1 from C v1.2 (updated)
@@ -23,30 +17,12 @@ registry:
   attributes: []
   attribute_groups: []
   spans:
-  - type: a.process
-    kind: consumer
-    name:
-      note: Process a batch.
-    links:
-    - ref: a.process
-      provenance:
-        source: 0
-    - ref: c.produce
-      attributes:
-      - base: 0
-        requirement_level: required
-      provenance:
-        source: 2
-    brief: Processes messages.
-    stability: stable
-    provenance:
-      source: 0
   - type: c.span.2
     kind: client
     name:
       note: c.span.2
     attributes:
-    - base: 2
+    - base: 1
       requirement_level: recommended
     brief: Span 2 in C v1.2 (new)
     stability: stable
@@ -57,7 +33,7 @@ registry:
     instrument: counter
     unit: "1"
     attributes:
-    - base: 1
+    - base: 0
       requirement_level: recommended
     brief: Metric 1 in C v1.2 (updated)
     stability: stable
@@ -67,61 +43,25 @@ registry:
   entities: []
 refinements:
   spans:
-  - id: a.process
-    type: a.process
-    kind: consumer
-    name:
-      note: Process a batch.
-    links:
-    - ref: a.process
-      provenance:
-        source: 0
-    - ref: c.produce
-      attributes:
-      - base: 0
-        requirement_level: required
-      provenance:
-        source: 2
-    brief: Processes messages.
-    stability: stable
-    provenance:
-      source: 0
   - id: c.span.2
     type: c.span.2
     kind: client
     name:
       note: c.span.2
     attributes:
-    - base: 2
+    - base: 1
       requirement_level: recommended
     brief: Span 2 in C v1.2 (new)
     stability: stable
     provenance:
       source: 2
-  - id: worker.process
-    type: a.process
-    kind: consumer
-    name:
-      note: Process a batch.
-    links:
-    - ref: a.process
-      provenance:
-        source: 0
-    - ref: c.produce
-      attributes:
-      - base: 0
-        requirement_level: required
-      provenance:
-        source: 2
-    brief: Processes messages.
-    stability: stable
   metrics:
   - id: c.metric.1
     name: c.metric.1
     instrument: counter
     unit: "1"
     attributes:
-    - base: 1
+    - base: 0
       requirement_level: recommended
     brief: Metric 1 in C v1.2 (updated)
     stability: stable

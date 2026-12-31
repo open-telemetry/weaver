@@ -169,7 +169,6 @@ pub(crate) fn command(
 mod tests {
     use super::*;
     use weaver_common::vdir::VirtualDirectoryPath;
-    use weaver_resolved_schema::v2::V2_RESOLVED_FILE_FORMAT;
     use weaver_semconv::v2::manifest::PUBLICATION_MANIFEST_FILE_FORMAT;
 
     use crate::registry::{PolicyArgs, RegistryArgs};
@@ -228,7 +227,7 @@ mod tests {
             serde_saphyr::from_str(&resolved_content).expect("resolved.yaml is not valid YAML");
         assert_eq!(
             resolved["file_format"].as_str(),
-            Some(V2_RESOLVED_FILE_FORMAT),
+            Some("resolved/2.0"),
             "resolved.yaml does not contain the expected v2 resolved schema file_format"
         );
 

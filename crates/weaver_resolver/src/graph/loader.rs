@@ -631,7 +631,7 @@ fn load_resolved_repository(
     direct_dependencies: Vec<SchemaUrl>,
     max_yaml_file_size: Option<u64>,
 ) -> WResult<LoadedSemconvRegistry, Error> {
-    let mut schema: V2Schema = match from_vdir(path, vdir_loader, max_yaml_file_size) {
+    let schema: V2Schema = match from_vdir(path, vdir_loader, max_yaml_file_size) {
         Ok(resolved) => resolved,
         Err(err) => return WResult::FatalErr(err),
     };
@@ -687,8 +687,8 @@ fn load_resolved_repository(
     for span in schema
         .registry
         .spans
-        .iter_mut()
-        .chain(schema.refinements.spans.iter_mut().map(|r| &mut r.span))
+        .iter()
+        .chain(schema.refinements.spans.iter().map(|r| &r.span))
     {
         if let Some(src) = span.provenance.source {
             if let Err(e) = check_dep_ref(src) {
@@ -700,12 +700,7 @@ fn load_resolved_repository(
                 return WResult::FatalErr(e);
             }
         }
-        for link in &mut span.links {
-            // In 2.0 only the span recorded its source. Since 2.1 an
-            // omitted link source means the publisher declared the link.
-            if schema.file_format == "resolved/2.0" && link.provenance.source.is_none() {
-                link.provenance.source = span.provenance.source;
-            }
+        for link in &span.links {
             if let Some(src) = link.provenance.source {
                 if let Err(e) = check_dep_ref(src) {
                     return WResult::FatalErr(e);
@@ -1420,7 +1415,7 @@ mod tests {
 
     #[test]
     fn test_load_resolved_repository_accepts_newer_minor() {
-        let schema = r#"{"file_format":"resolved/2.2","schema_url":"https://example.com/v2","attribute_catalog":[],
+        let schema = r#"{"file_format":"resolved/2.1","schema_url":"https://example.com/v2","attribute_catalog":[],
             "registry":{"attributes":[],"attribute_groups":[],"spans":[],"metrics":[],"events":[],"entities":[]},
             "refinements":{"spans":[],"metrics":[],"events":[],"entities":[]}}"#;
         let temp_dir = tempfile::tempdir().unwrap();
@@ -1437,7 +1432,7 @@ mod tests {
         );
         assert!(
             !matches!(result, WResult::FatalErr(_)),
-            "resolved/2.2 should load"
+            "resolved/2.1 should load"
         );
     }
 
@@ -1451,7 +1446,7 @@ mod tests {
         refinement["id"] = json!("r");
         for (spans, refinements) in [(vec![span], vec![]), (vec![], vec![refinement])] {
             let schema = json!({
-                "file_format": "resolved/2.1", "schema_url": "https://example.com/v2",
+                "file_format": "resolved/2.0", "schema_url": "https://example.com/v2",
                 "attribute_catalog": [],
                 "registry": {"attributes": [], "attribute_groups": [], "spans": spans, "metrics": [], "events": [], "entities": []},
                 "refinements": {"spans": refinements, "metrics": [], "events": [], "entities": []}

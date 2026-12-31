@@ -27,7 +27,7 @@ pub mod span;
 pub mod stats;
 
 /// Version string denoting V2 resolved schema.
-pub const V2_RESOLVED_FILE_FORMAT: &str = "resolved/2.1";
+pub const V2_RESOLVED_FILE_FORMAT: &str = "resolved/2.0";
 
 /// A Resolved Telemetry Schema.
 /// A Resolved Telemetry Schema is self-contained and doesn't contain any
@@ -37,8 +37,8 @@ pub const V2_RESOLVED_FILE_FORMAT: &str = "resolved/2.1";
 #[serde(deny_unknown_fields)]
 pub struct ResolvedTelemetrySchema {
     /// Version of the file structure.
-    /// Always `"resolved/2.1"` in this version.
-    #[schemars(extend("const" = V2_RESOLVED_FILE_FORMAT))]
+    /// Always `"resolved/2.0"` in this version.
+    #[schemars(extend("const" = "resolved/2.0"))]
     pub file_format: String,
     /// Schema URL that this file is published at.
     pub schema_url: SchemaUrl,

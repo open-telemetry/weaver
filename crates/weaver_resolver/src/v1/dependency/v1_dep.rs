@@ -35,18 +35,7 @@ impl EntityLookup for V1Schema {
 impl GroupRefinementLookup for V1Schema {
     fn lookup_group_summary(&self, id: &str) -> Option<GroupSummary> {
         let my_schema_url = SchemaUrl::try_from(self.schema_url.as_str()).ok();
-        // V2 refinements use `span.<type>` in V1, but imported V2 spans
-        // retain their bare type. Keep exact V1 group IDs authoritative.
-        let group = self.group(id).or_else(|| {
-            let name = id.strip_prefix("span.")?;
-            self.group(name).filter(|g| {
-                g.is_v2()
-                    && g.r#type == GroupType::Span
-                    && !g.is_v2_refinement()
-                    && g.name.as_deref() == Some(name)
-            })
-        });
-        group.map(|g| {
+        self.group(id).map(|g| {
             let attributes: Vec<UnresolvedAttribute> = g
                 .attributes
                 .iter()
@@ -140,31 +129,6 @@ pub(crate) fn find_attribute_source(
                 schema_url: my_schema_url.clone(),
             })
     }
-}
-
-#[test]
-fn test_only_imported_v2_spans_accept_a_prefixed_alias() {
-    let mut schema = example_v1_schema();
-    let mut local = schema.group("span.v1").unwrap().clone();
-    local.is_v2 = true;
-    local.name = Some("v1".to_owned());
-    local.brief = "Local".to_owned();
-    let mut imported = local.clone();
-    imported.id = "v1".to_owned();
-    imported.brief = "Imported".to_owned();
-    schema.registry.groups = vec![imported];
-    assert_eq!(
-        schema.lookup_group_summary("span.v1").unwrap().brief,
-        "Imported"
-    );
-
-    // An exact group match wins and already has the internal prefix.
-    schema.registry.groups.push(local);
-    assert_eq!(
-        schema.lookup_group_summary("span.v1").unwrap().brief,
-        "Local"
-    );
-    assert!(schema.lookup_group_summary("span.span.v1").is_none());
 }
 
 #[cfg(test)]

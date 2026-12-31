@@ -977,7 +977,6 @@ impl SchemaResolver for ResolvedSchemaCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use weaver_resolved_schema::v2::V2_RESOLVED_FILE_FORMAT;
 
     #[test]
     fn test_v1_target_on_mixed_registry_emits_no_warning() {
@@ -1178,7 +1177,7 @@ mod tests {
         match resolver.load_and_resolve_schema(repo, DefaultSchemaVisitor) {
             WResult::Ok(resolved) => {
                 let v2 = resolved.as_v2().expect("Must resolve to V2Schema");
-                assert_eq!(v2.file_format, V2_RESOLVED_FILE_FORMAT);
+                assert_eq!(v2.file_format, "resolved/2.0");
                 assert_eq!(v2.registry.metrics.len(), 1);
                 assert_eq!(
                     &*v2.registry.metrics[0].name,
@@ -1187,7 +1186,7 @@ mod tests {
             }
             WResult::OkWithNFEs(resolved, nfes) => {
                 let v2 = resolved.as_v2().expect("Must resolve to V2Schema");
-                assert_eq!(v2.file_format, V2_RESOLVED_FILE_FORMAT);
+                assert_eq!(v2.file_format, "resolved/2.0");
                 assert_eq!(v2.registry.metrics.len(), 1);
                 assert_eq!(
                     &*v2.registry.metrics[0].name,
@@ -1215,7 +1214,7 @@ mod tests {
         match resolver.load_and_resolve_schema(repo, DefaultSchemaVisitor) {
             WResult::Ok(resolved) | WResult::OkWithNFEs(resolved, _) => {
                 let v2 = resolved.as_v2().expect("Must resolve to V2Schema");
-                assert_eq!(v2.file_format, V2_RESOLVED_FILE_FORMAT);
+                assert_eq!(v2.file_format, "resolved/2.0");
             }
             WResult::FatalErr(e) => panic!("Resolution failed: {e}"),
         }

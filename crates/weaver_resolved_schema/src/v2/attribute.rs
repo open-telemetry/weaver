@@ -5,7 +5,7 @@ use std::fmt::Display;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use weaver_semconv::v2::{
-    attribute::{AttributeDef, AttributeType, Examples},
+    attribute::{AttributeType, Examples},
     CommonFields,
 };
 
@@ -37,31 +37,6 @@ pub struct Attribute {
     #[serde(default)]
     #[serde(skip_serializing_if = "Provenance::is_empty")]
     pub provenance: Provenance,
-}
-
-impl Attribute {
-    /// Pairs an attribute definition with its source in the current registry.
-    #[must_use]
-    pub fn from_definition(def: &AttributeDef, provenance: Provenance) -> Self {
-        Self {
-            key: def.key.clone(),
-            r#type: def.r#type.clone(),
-            examples: def.examples.clone(),
-            common: def.common.clone(),
-            provenance,
-        }
-    }
-}
-
-impl From<&Attribute> for AttributeDef {
-    fn from(attr: &Attribute) -> Self {
-        Self {
-            key: attr.key.clone(),
-            r#type: attr.r#type.clone(),
-            examples: attr.examples.clone(),
-            common: attr.common.clone(),
-        }
-    }
 }
 
 /// Reference to an attribute in the catalog.
