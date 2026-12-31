@@ -83,7 +83,7 @@ impl FileFormat {
 }
 
 /// Formats the `file_format` string as it appears in files.
-/// Definition files omit a `.0` minor, matching the `#[serde(rename)]` literals on `Versioned`.
+/// Definition files omit a `.0` minor, matching `definition/1` and `definition/2` files written before minors existed.
 impl fmt::Display for FileFormat {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self { kind, major, minor } = *self;
