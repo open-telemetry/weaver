@@ -17,10 +17,11 @@ use crate::registry::{load_config, resolve_advice_policies, RegistryArgs};
 use crate::weaver::{Error, Resolved, WeaverEngine};
 use crate::{DiagnosticArgs, ExitDirectives};
 use weaver_common::diagnostic::DiagnosticMessages;
+use weaver_common::log_error;
 use weaver_common::vdir::{VirtualDirectoryLoader, VirtualDirectoryPath};
 use weaver_config::{
-    EffectivePolicyConfig, EffectiveRegistryConfig, EffectiveResolveConfig, WeaverCommand,
-    WeaverConfig,
+    EffectiveDiagnosticConfig, EffectivePolicyConfig, EffectiveRegistryConfig,
+    EffectiveResolveConfig, WeaverCommand, WeaverConfig,
 };
 use weaver_forge::v2::registry::ForgeResolvedRegistry;
 use weaver_macros::weaver_command;
@@ -62,11 +63,13 @@ struct CliRegistryLoader {
     registry: EffectiveRegistryConfig,
     policy: EffectivePolicyConfig,
     resolve: EffectiveResolveConfig,
+    diagnostic: EffectiveDiagnosticConfig,
     vdir_loader: VirtualDirectoryLoader,
 }
 
 impl CliRegistryLoader {
-    /// Loads and resolves the registry at `path` as a v2 template registry.
+    /// Loads and resolves the registry at `path` as a v2 template registry and
+    /// reports any diagnostics collected while loading it.
     fn resolve(&self, path: &VirtualDirectoryPath) -> Result<ForgeResolvedRegistry, Error> {
         let registry_config = EffectiveRegistryConfig {
             registry: path.clone(),
@@ -83,7 +86,25 @@ impl CliRegistryLoader {
             Resolved::V1(v) => v.try_into()?,
             Resolved::V2(v) => v,
         };
+        report_diagnostics(&self.diagnostic, &diag_msgs);
         Ok(resolved_v2.into_template_schema())
+    }
+}
+
+/// Renders non-fatal diagnostics on stderr. Stdout carries the MCP protocol,
+/// so diagnostics are never written there, even with `--diagnostic-stdout`.
+fn report_diagnostics(diagnostic: &EffectiveDiagnosticConfig, diag_msgs: &DiagnosticMessages) {
+    if diag_msgs.is_empty() {
+        return;
+    }
+    let diagnostic = EffectiveDiagnosticConfig {
+        diagnostic_stdout: false,
+        ..diagnostic.clone()
+    };
+    if let Err(e) = crate::print_diagnostics(&diagnostic, diag_msgs) {
+        log_error(format!(
+            "Failed to render the diagnostic messages. Error: {e}"
+        ));
     }
 }
 
@@ -111,6 +132,7 @@ pub(crate) fn command(
         registry: cmd_config.registry,
         policy: cmd_config.policy,
         resolve: cmd_config.resolve,
+        diagnostic: args.diagnostic.to_effective(cfg),
         vdir_loader: vdir_loader.clone(),
     };
     let source = loader.registry.registry.to_string();
