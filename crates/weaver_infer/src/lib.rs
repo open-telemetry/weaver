@@ -527,6 +527,7 @@ mod tests {
     };
     use weaver_live_check::sample_span::SampleSpanEvent;
     use weaver_live_check::sample_span::SampleSpanLink;
+    use weaver_semconv::file_format::FileFormat;
     use weaver_semconv::semconv::Versioned;
     use weaver_semconv::v1::attribute::PrimitiveOrArrayTypeSpec;
     use weaver_semconv::v1::group::{InstrumentSpec, SpanKindSpec as V1SpanKindSpec};
@@ -539,10 +540,7 @@ mod tests {
     fn assert_v2_file_format(registry: &SemConvSpecV2) {
         let value =
             serde_json::to_value(Versioned::V2(registry.clone())).expect("Failed to serialize");
-        assert_eq!(
-            value.get("file_format").and_then(|v| v.as_str()),
-            Some("definition/2")
-        );
+        assert_eq!(value["file_format"], FileFormat::DEFINITION_V2.to_string());
     }
 
     // ============================================
