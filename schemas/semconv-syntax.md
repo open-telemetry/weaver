@@ -31,9 +31,15 @@ Then, the semantic of each field is described.
 
 ## JSON Schema
 
-A JSON schema description of the syntax is available as [semconv.schema.json](./semconv.schema.json),
-see [README.md](./README.md) for how to use it with an editor. The documentation
-here in `syntax.md` should be considered more authoritative though. Please keep
+A JSON schema description of the syntax is available as [semconv.schema.json](./semconv.schema.json).
+To use it in an editor that runs the YAML language server, add this line at the top
+of a registry file, as shown in [the registry docs](../docs/registry.md#format):
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/open-telemetry/weaver/refs/heads/main/schemas/semconv.schema.json
+```
+
+The documentation here in `syntax.md` should be considered more authoritative though. Please keep
 `semconv.schema.json` in synch when changing the "grammar" in this file!
 
 ## Syntax
