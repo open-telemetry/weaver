@@ -8,71 +8,91 @@ In Weaver CLI commands, configuration files, and manifests, registries are refer
 
 ## Format
 
-Full reference at https://github.com/open-telemetry/weaver/blob/main/schemas/semconv-syntax.md
+Full V2 reference at [schemas/semconv-syntax.v2.md](/schemas/semconv-syntax.v2.md) (JSON schema: [schemas/semconv.schema.v2.json](/schemas/semconv.schema.v2.json)). For legacy V1 (`groups:`) registries, see [schemas/semconv-syntax.md](/schemas/semconv-syntax.md).
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/open-telemetry/weaver/refs/heads/main/schemas/semconv.schema.json
-groups:
-- id: string
-  type: metric | span | event | attribute_group | ...
-  stability: development | stable | ...
-  brief: string
-  ...
+# yaml-language-server: $schema=https://raw.githubusercontent.com/open-telemetry/weaver/refs/heads/main/schemas/semconv.schema.v2.json
+file_format: definition/2
+attributes:
+  - key: ...
+metrics:
+  - name: ...
+spans:
+  - type: ...
+attribute_groups:
+  - id: ...
 ```
 
 #### Metrics
 
 ```yaml
-- id: metric.container.uptime
-  type: metric
-  metric_name: container.uptime
-  stability: development
-  brief: "The time the container has been running"
-  instrument: gauge
-  unit: s
+file_format: definition/2
+metrics:
+  - name: container.uptime
+    stability: development
+    brief: "The time the container has been running."
+    instrument: gauge
+    unit: s
 ```
 
 #### Traces
 
+Shared attribute sets are composed with `attribute_groups` and `ref_group` rather than `extends`:
+
 ```yaml
-- id: span.http.client
-  type: span
-  extends: attributes.http.client
-  stabilit: stable
-  brief: "This span represents an outbound HTTP request"
-  attributes:
-    - ref: http.request.method
-      sampling_relevant: true
+file_format: definition/2
+attribute_groups:
+  - id: attributes.http.client
+    visibility: internal
+    attributes:
+      - ref: server.address
+        requirement_level: required
+
+spans:
+  - type: http.client
+    kind: client
+    stability: stable
+    brief: "This span represents an outbound HTTP request."
+    name:
+      note: "{http.request.method}"
+    attributes:
+      - ref_group: attributes.http.client
+      - ref: http.request.method
+        requirement_level: required
+        sampling_relevant: true
 ```
 
 #### Attributes
 
-Attributes can be defined either inline at the metric/span/etc. or centrally in a group:
+In V2, attributes are defined centrally in the `attributes` section using `key` (they cannot be defined inline on signal definitions):
 
 ```yaml
-- id: registry.http
-  type: attribute_group
-  brief: "Describes HTTP attributes"
-  attributes:
-  - id: http.request.method
+file_format: definition/2
+attributes:
+  - key: http.request.method
     stability: stable
+    brief: "HTTP request method."
     type:
       members:
-      - id: get
-        value: GET
-      - id: head
-        value: HEAD
+        - id: get
+          value: "GET"
+          stability: stable
+        - id: head
+          value: "HEAD"
+          stability: stable
 ```
 
-Once defined, they can be referred to by id:
+Once defined, signals reference attributes by `key` using `ref`:
 
 ```yaml
-- id: metric.http.server.active_requests
-  type: metric
-  metric_name: http.server.active_requests
-  instrument: updowncounter
-  unit: "{request}"
-  attributes:
-  - ref: http.request.method    # defined in registry.http above
-    requirement_level: required
+file_format: definition/2
+metrics:
+  - name: http.server.active_requests
+    stability: development
+    brief: "Number of active HTTP server requests."
+    instrument: updowncounter
+    unit: "{request}"
+    attributes:
+      - ref: http.request.method # defined in attributes above
+        requirement_level: required
 ```

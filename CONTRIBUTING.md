@@ -40,9 +40,9 @@ cargo nextest run -p {package}
 
 See [docs/architecture.md](docs/architecture.md) for the full list of packages and their descriptions.
 
-Run `cargo build` to build a local binary for any additional tests. The resulting binary will be placed in the `./output` directory.
+Run `cargo build` to build a local binary for any additional tests. The resulting binary will be placed in `./target/debug/weaver` (or `./target/release/weaver` for `cargo build --release`).
 
-NOTE: You will need to run `pnpm build` in the `ui` directory prior to running any `cargo` commands.
+NOTE: Because the binary embeds `ui/dist` at compile time, you will need to run `pnpm install --frozen-lockfile && pnpm build` in the `ui` directory prior to running `cargo` commands on a fresh checkout (see [ui/README.md](ui/README.md)).
 
 **When making changes to CLI commands or options, regenerate the CLI documentation by running:**
 
@@ -50,15 +50,21 @@ NOTE: You will need to run `pnpm build` in the `ui` directory prior to running a
 cargo run -- --quiet markdown-help > docs/usage.md
 ```
 
-**When making changes to the semconv schema definitions, regenerate the JSON schema files by running:**
+**When making changes to schema definitions, manifests, diff, policy findings, live-check advice inputs, or `.weaver.toml` config, regenerate the CI-checked JSON schema files by running:**
 
 ```bash
 cargo run -- --quiet registry json-schema -j semconv-definition-v2 -o ./schemas/semconv.schema.v2.json
 cargo run -- --quiet registry json-schema -j resolved-registry-v2 -o ./schemas/semconv.resolved.v2.json
 cargo run -- --quiet registry json-schema -j materialized-registry-v2 -o ./schemas/semconv.materialized.v2.json
+cargo run -- --quiet registry json-schema -j diff-v2 -o ./schemas/semconv.diff.v2.json
 cargo run -- --quiet registry json-schema -j policy-finding -o ./schemas/policy.finding.json
 cargo run -- --quiet registry json-schema -j live-check-advice-input-v2 -o ./schemas/live-check.advice-input.v2.json
+cargo run -- --quiet registry json-schema -j publication-manifest-v2 -o ./schemas/publication-manifest.v2.json
+cargo run -- --quiet registry json-schema -j definition-manifest-v2 -o ./schemas/definition-manifest.v2.json
+cargo run -- --quiet registry json-schema -j weaver-config -o ./schemas/weaver-config.json
 ```
+
+When modifying V2 schemas or manifests, also run `cargo build && cargo xtask schema-compat` to check backwards compatibility against the latest release (mirroring CI).
 
 **When a change alters resolved output, update the resolver's golden V2 snapshots.**
 `weaver_resolver` compares every fixture's resolved V2 schema semantically against an
@@ -106,6 +112,7 @@ TODO - add any special care/comments we want for clean repo.
 - Submit small, focused PRs addressing a single concern/issue.
 - Make sure the PR title reflects the contribution.
 - Write a summary that helps understand the change.
+- For user-facing changes (features, bug fixes, CLI/config changes, or breaking changes), add a short entry under `# Unreleased` in [CHANGELOG.md](CHANGELOG.md) linking to the PR, and mark breaking changes clearly.
 - Include usage examples in the summary, where applicable.
 - Include benchmarks (before/after) in the summary, for contributions that are performance enhancements.
 
@@ -138,8 +145,7 @@ versioned, documented, and published using our CI/CD pipeline.
 Before creating a release tag, you need to prepare a Pull Request (PR) with the following updates:
 
 1. **Update Versions**: Bump the version numbers for all crates in the project.
-2. **Update CHANGELOG.md**: Add appropriate entries in `CHANGELOG.md` to reflect the new release, detailing the changes,
-   enhancements, and bug fixes.
+2. **Update CHANGELOG.md**: Move the entries under `# Unreleased` in `CHANGELOG.md` into a new release heading (for example, `# [X.Y.Z] - YYYY-MM-DD`) and verify that every entry includes its PR link.
 
 ##### Steps:
 
@@ -151,7 +157,7 @@ Before creating a release tag, you need to prepare a Pull Request (PR) with the 
 
 2. **Update the version numbers**: Update the `Cargo.toml` files in each crate to reflect the new version.
 
-3. **Update CHANGELOG.md**: Add a new section for the upcoming release version and list all relevant changes.
+3. **Update CHANGELOG.md**: Move the entries from `# Unreleased` into a new `# [X.Y.Z] - YYYY-MM-DD` section (leaving `# Unreleased` empty at the top) and verify PR links and formatting.
 
 4. **Commit your changes**:
 

@@ -55,9 +55,12 @@ docker pull ghcr.io/open-telemetry/weaver
 
 **From source:**
 
+Building from source requires Rust (see [rust-toolchain.toml](rust-toolchain.toml)) plus Node.js (see [.nvmrc](.nvmrc)) and `pnpm` (see [ui/README.md](ui/README.md)) to build the embedded web UI assets (`ui/dist`) before running Cargo:
+
 ```bash
 git clone https://github.com/open-telemetry/weaver.git
 cd weaver
+cd ui && pnpm install --frozen-lockfile && pnpm build && cd ..
 cargo build --release
 ```
 
