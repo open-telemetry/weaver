@@ -8,13 +8,32 @@ publish.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["remote", "archives"]
+remote = [
+    "weaver_checker/remote",
+    "weaver_common/remote",
+    "weaver_config/remote",
+    "weaver_forge/remote",
+    "weaver_resolved_schema/remote",
+    "weaver_semconv/remote",
+]
+archives = [
+    "weaver_checker/archives",
+    "weaver_common/archives",
+    "weaver_config/archives",
+    "weaver_forge/archives",
+    "weaver_resolved_schema/archives",
+    "weaver_semconv/archives",
+]
+
 [dependencies]
-weaver_common = { path = "../weaver_common" }
-weaver_forge = { path = "../weaver_forge" }
-weaver_resolved_schema = { path = "../weaver_resolved_schema" }
-weaver_semconv = { path = "../weaver_semconv" }
-weaver_checker = { path = "../weaver_checker" }
-weaver_config = { path = "../weaver_config" }
+weaver_common = { path = "../weaver_common", default-features = false }
+weaver_forge = { path = "../weaver_forge", default-features = false }
+weaver_resolved_schema = { path = "../weaver_resolved_schema", default-features = false }
+weaver_semconv = { path = "../weaver_semconv", default-features = false }
+weaver_checker = { path = "../weaver_checker", default-features = false }
+weaver_config = { path = "../weaver_config", default-features = false }
 cel = "0.15.0"
 
 thiserror.workspace = true

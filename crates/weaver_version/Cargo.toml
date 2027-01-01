@@ -11,6 +11,11 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["remote", "archives"]
+remote = ["weaver_semconv/remote"]
+archives = ["weaver_semconv/archives"]
+
 [dependencies]
 serde.workspace = true
 serde-saphyr.workspace = true
@@ -18,4 +23,4 @@ thiserror.workspace = true
 schemars.workspace = true
 
 semver.workspace = true
-weaver_semconv = { path = "../weaver_semconv" }
+weaver_semconv = { path = "../weaver_semconv", default-features = false }

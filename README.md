@@ -75,8 +75,22 @@ can select exactly one provider after disabling default features:
 For example:
 
 ```bash
-cargo build --release --no-default-features --features crypto-aws-lc
+cargo build --release --no-default-features --features remote,archives,crypto-aws-lc
 ```
+
+Remote registry fetching (HTTP(S) and Git) and archive extraction are
+enabled by default. To build the CLI for local directories only, disable the
+default features:
+
+```bash
+cargo build --release --no-default-features
+```
+
+Enable `archives` to read local ZIP and tar.gz archives, and `remote` to fetch
+Git repositories and HTTP(S) files. Remote archives require both features.
+Select a `crypto-*` provider as well if HTTPS is needed. These switches gate
+virtual-directory fetching and extraction, not the CLI's other network
+services (such as the OTLP live-check receiver).
 
 Weaver's reusable crates do not select a process-wide crypto provider. An
 application embedding those crates is responsible for installing one before

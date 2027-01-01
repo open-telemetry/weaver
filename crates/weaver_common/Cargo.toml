@@ -16,6 +16,11 @@ workspace = true
 # `rustls-no-provider`; it is intentionally not referenced from Rust code.
 ignored = ["gix-reqwest"]
 
+[features]
+default = ["remote", "archives"]
+remote = ["dep:gix", "dep:gix-reqwest", "dep:ureq"]
+archives = ["dep:flate2", "dep:tar", "dep:zip"]
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
@@ -24,27 +29,26 @@ thiserror.workspace = true
 regex.workspace = true
 once_cell.workspace = true
 schemars.workspace = true
-ureq.workspace = true
+ureq = { workspace = true, optional = true }
 log.workspace = true
 url.workspace = true
 
 tempfile.workspace = true
-gix = { version = "0.90.0", default-features = false, features = [
+gix = { version = "0.90.0", default-features = false, optional = true, features = [
     "comfort",
     "blocking-http-transport-reqwest",
     "max-control",
     "worktree-mutation",
     "sha1",
 ] }
-gix-reqwest.workspace = true
-flate2 = "1.1.4"
-tar = "0.4.43"
-zip.workspace = true
+gix-reqwest = { workspace = true, optional = true }
+flate2 = { version = "1.1.4", optional = true }
+tar = { version = "0.4.43", optional = true }
+zip = { workspace = true, optional = true }
 
 [dev-dependencies]
 axum.workspace = true
 rustls = { workspace = true, features = ["ring"] }
 tokio.workspace = true
 tower-http = { version = "=0.6.10", features = ["fs"] }
-ureq.workspace = true
 walkdir.workspace = true
