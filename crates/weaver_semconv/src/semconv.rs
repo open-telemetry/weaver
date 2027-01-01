@@ -25,9 +25,8 @@ use crate::{
     read_bounded_yaml_file, yaml_size_limit_error, BoundedReadError, Error,
     DEFAULT_MAX_YAML_FILE_BYTES,
 };
-use schemars::JsonSchema;
 use serde::de::IgnoredAny;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 use std::path::{Component, Path};
 use std::sync::OnceLock;
@@ -37,19 +36,41 @@ static VALIDATOR_V1: OnceLock<JsonSchemaValidator> = OnceLock::new();
 static VALIDATOR_V2: OnceLock<JsonSchemaValidator> = OnceLock::new();
 
 /// A versioned semantic convention file.
-#[derive(Serialize, Debug, Clone, JsonSchema)]
-#[serde(tag = "file_format")]
+#[derive(Debug, Clone)]
 #[allow(
     clippy::large_enum_variant,
     reason = "We plan to remove the variant in the future, and want SemconvSpecV2 (largest) to remain on stack."
 )]
 pub enum Versioned {
     /// Version 1 of the semantic convention schema.
-    #[serde(rename = "definition/1")]
     V1(SemConvSpecV1),
     /// Version 2 of the semantic convention schema.
-    #[serde(rename = "definition/2")]
     V2(SemConvSpecV2),
+}
+
+/// Writes `file_format` from [`FileFormat`] followed by the spec's own fields.
+impl Serialize for Versioned {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct SpecWithFileFormat<'a, T> {
+            file_format: String,
+            #[serde(flatten)]
+            spec: &'a T,
+        }
+
+        match self {
+            Versioned::V1(spec) => SpecWithFileFormat {
+                file_format: FileFormat::DEFINITION_V1.to_string(),
+                spec,
+            }
+            .serialize(serializer),
+            Versioned::V2(spec) => SpecWithFileFormat {
+                file_format: FileFormat::DEFINITION_V2.to_string(),
+                spec,
+            }
+            .serialize(serializer),
+        }
+    }
 }
 
 /// A wrapper for a [`Versioned`] with its provenance.
@@ -557,6 +578,26 @@ mod tests {
             unknown_field: true
         "#;
         assert!(from_yaml_str(invalid, "test.yaml", &mut vec![]).is_err());
+    }
+
+    #[test]
+    fn test_versioned_serializes_file_format_and_spec_fields() {
+        for (yaml, expected_format, spec_field) in [
+            ("groups: []", FileFormat::DEFINITION_V1, "groups"),
+            (
+                "file_format: definition/2\nattributes:\n  - key: test.attr\n    type: string\n    brief: test\n    stability: stable",
+                FileFormat::DEFINITION_V2,
+                "attributes",
+            ),
+        ] {
+            let spec = from_yaml_str(yaml, "test.yaml", &mut vec![]).unwrap();
+            let value = serde_json::to_value(&spec).unwrap();
+            assert_eq!(value["file_format"], expected_format.to_string());
+            assert!(
+                value.get(spec_field).is_some(),
+                "missing {spec_field}: {value}"
+            );
+        }
     }
 
     #[test]

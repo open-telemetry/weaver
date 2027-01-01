@@ -4,6 +4,9 @@
 
 use std::{fmt, str::FromStr};
 
+/// Minor version shared by every v2 file format.
+pub const V2_MINOR: u32 = 0;
+
 /// Kind of weaver file, the part of `file_format` before the `/`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -53,15 +56,15 @@ impl FileFormat {
     /// Latest `definition/1.<minor>` written by this build.
     pub const DEFINITION_V1: Self = Self::new(Kind::Definition, 1, 0);
     /// Latest `definition/2.<minor>` written by this build.
-    pub const DEFINITION_V2: Self = Self::new(Kind::Definition, 2, 0);
+    pub const DEFINITION_V2: Self = Self::new(Kind::Definition, 2, V2_MINOR);
     /// Latest `definition_manifest/2.<minor>` written by this build.
-    pub const DEFINITION_MANIFEST_V2: Self = Self::new(Kind::DefinitionManifest, 2, 0);
+    pub const DEFINITION_MANIFEST_V2: Self = Self::new(Kind::DefinitionManifest, 2, V2_MINOR);
     /// Latest `manifest/2.<minor>` written by this build.
-    pub const PUBLICATION_MANIFEST_V2: Self = Self::new(Kind::PublicationManifest, 2, 0);
+    pub const PUBLICATION_MANIFEST_V2: Self = Self::new(Kind::PublicationManifest, 2, V2_MINOR);
     /// Latest `resolved/1.<minor>` written by this build.
     pub const RESOLVED_V1: Self = Self::new(Kind::Resolved, 1, 0);
     /// Latest `resolved/2.<minor>` written by this build.
-    pub const RESOLVED_V2: Self = Self::new(Kind::Resolved, 2, 0);
+    pub const RESOLVED_V2: Self = Self::new(Kind::Resolved, 2, V2_MINOR);
 
     const KNOWN: [Self; 6] = [
         Self::DEFINITION_V1,
@@ -80,7 +83,7 @@ impl FileFormat {
 }
 
 /// Formats the `file_format` string as it appears in files.
-/// Definition files omit a `.0` minor, matching the `#[serde(rename)]` literals on `Versioned`.
+/// Definition files omit a `.0` minor, matching `definition/1` and `definition/2` files written before minors existed.
 impl fmt::Display for FileFormat {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self { kind, major, minor } = *self;
