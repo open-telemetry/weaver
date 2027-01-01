@@ -126,8 +126,8 @@ TB5; TB6 covers the build and release supply chain).
 - **TB1 (Remote and Archive Ingestion):** Crossed when `VirtualDirectory`
   fetches remote HTTP(S) URLs, performs Git fetches (optionally using host
   credentials via `--allow-git-credentials`), queries remote release endpoints,
-  or extracts `.zip` and `.tar.gz` archives into local cache directories
-  (`.weaver/vdir_cache`).
+  or extracts `.zip` and `.tar.gz` archives into private directories under
+  the system temporary directory (`TMPDIR` on Unix).
 - **TB2 (Untrusted Schema, Policy, and DSL Evaluation):** Crossed when
   deserializing YAML/JSON and executing Turing-adjacent or high-complexity
   evaluators (schema inheritance graphs, `regorus` Rego policies, `jaq`
