@@ -157,7 +157,7 @@
           "default": "output"
         },
         "target": {
-          "description": "Target to generate the artifacts for.",
+          "description": "Target to generate the artifacts for. Built-in targets `json` and `yaml`\nemit `resolved_registry.<ext>` when no matching template directory exists.",
           "type": "string",
           "default": ""
         },

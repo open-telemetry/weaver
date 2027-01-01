@@ -141,7 +141,7 @@ The process exits with a code of 0 if the generation is successful.
 
 ###### **Arguments:**
 
-* `<TARGET>` — Target to generate the artifacts for
+* `<TARGET>` — Target to generate the artifacts for. Built-in targets `json` and `yaml` emit `resolved_registry.<ext>` when no matching template directory exists
 * `<OUTPUT>` — Path to the directory where the generated artifacts will be saved. Default is the `output` directory
 
 ###### **Options:**
@@ -150,6 +150,7 @@ The process exits with a code of 0 if the generation is successful.
 * `-c`, `--config <CONFIG>` — List of `weaver.yaml` configuration files to use. When there is a conflict, the last one will override the previous ones for the keys that are defined in both
 * `-D`, `--param <PARAM>` — Parameters key=value, defined in the command line, to pass to the templates. The value must be a valid YAML value
 * `--params <PARAMS>` — Parameters, defined in a YAML file, to pass to the templates
+* `--stdout` — Write the built-in JSON or YAML output to stdout instead of a directory. Requires a built-in target without a custom template override. Conflicts with an explicit output directory and diagnostic stdout
 * `-r`, `--registry <REGISTRY>` — Local folder, Git repo URL, or Git archive URL of the semantic convention registry. For Git URLs, a reference can be specified using the `@refspec` syntax and a sub-folder can be specified using the `[sub-folder]` syntax after the URL. [default: `https://github.com/open-telemetry/semantic-conventions.git[model]`]
 * `-s`, `--follow-symlinks <FOLLOW_SYMLINKS>` — Boolean flag to specify whether to follow symlinks when loading the registry. A bare `--follow-symlinks` means `true`; use the `=` form (e.g. `--follow-symlinks=false`) to override a `.weaver.toml` value from the CLI. [default: false]
 
