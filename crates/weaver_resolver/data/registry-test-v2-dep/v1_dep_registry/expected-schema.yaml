@@ -1,4 +1,4 @@
-file_format: resolved/2.0
+file_format: resolved/2.1
 schema_url: https://v1-dep-consumer.example.com/schemas/1.0.0
 attribute_catalog:
 - key: auction.id

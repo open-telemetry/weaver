@@ -708,6 +708,7 @@ pub(crate) fn resolve<'a, C: SchemaCacheLookup>(
                             .links
                             .into_iter()
                             .map(|l| ResolvedSpanLink {
+                                provenance: l.provenance(deps, cache_lookup),
                                 r#ref: l.r#ref,
                                 brief: l.brief,
                                 note: l.note,

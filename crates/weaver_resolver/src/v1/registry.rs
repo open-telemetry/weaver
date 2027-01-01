@@ -402,7 +402,10 @@ pub fn check_root_attribute_id_duplicates(
 }
 
 /// Converts a parsed `GroupSpecWithProvenance` into an `UnresolvedGroup` prior to reference resolution.
-fn group_from_spec(group: GroupSpecWithProvenance) -> UnresolvedGroup {
+fn group_from_spec(mut group: GroupSpecWithProvenance) -> UnresolvedGroup {
+    for link in &mut group.spec.span_links {
+        link.provenance = Some(group.provenance.clone());
+    }
     let attrs = group
         .spec
         .attributes

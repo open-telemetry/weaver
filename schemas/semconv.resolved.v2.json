@@ -20,9 +20,9 @@
       "uniqueItems": true
     },
     "file_format": {
-      "description": "Version of the file structure.\nAlways `\"resolved/2.0\"` in this version.",
+      "description": "Version of the file structure.\nAlways `\"resolved/2.1\"` in this version.",
       "type": "string",
-      "const": "resolved/2.0"
+      "const": "resolved/2.1"
     },
     "refinements": {
       "description": "Refinements for the registry",
@@ -1425,6 +1425,10 @@
             "string",
             "null"
           ]
+        },
+        "provenance": {
+          "description": "The registry that declared this link, which can differ from the target span's registry.",
+          "$ref": "#/$defs/Provenance"
         },
         "ref": {
           "description": "The type of the span this link points at (the link's target),\nnot the type of the span that declares the link.",

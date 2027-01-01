@@ -153,6 +153,7 @@ pub(crate) struct ResolvedMetric {
 /// Resolved span link with catalog-resolved attributes prior to final emission.
 #[derive(Debug, Clone)]
 pub(crate) struct ResolvedSpanLink {
+    pub provenance: Provenance,
     pub r#ref: SignalId,
     pub brief: Option<String>,
     pub note: Option<String>,
@@ -379,6 +380,7 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
                 link_attributes.push((resolved_attr, rules::resolve_requirement_level(&la.base)));
             }
             links.push(ResolvedSpanLink {
+                provenance: provenance.clone(),
                 r#ref: link.r#ref.clone(),
                 brief: link.brief.clone(),
                 note: link.note.clone(),

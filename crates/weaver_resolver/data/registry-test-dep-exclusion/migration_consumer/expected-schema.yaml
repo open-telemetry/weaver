@@ -1,4 +1,4 @@
-file_format: resolved/2.0
+file_format: resolved/2.1
 schema_url: https://migration.example.com/consumer/0.0.1
 attribute_catalog:
 - key: moved.attr

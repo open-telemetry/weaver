@@ -576,7 +576,7 @@ fn upgrade_imported_group_v2<C: SchemaCacheLookup>(
             );
             upgraded.span_kind = Some(v2_span_kind_to_v1(s.kind));
             upgraded.span_name = Some(v2_span_name_to_v1(s.name.clone()));
-            upgraded.span_links = v2_span_links_to_v1(chosen_v2, &s.links)?;
+            upgraded.span_links = v2_span_links_to_v1(chosen_v2, &deps, &s.links)?;
             upgraded.name = Some(s.r#type.to_string());
             upgraded.entity_associations = to_named_associations(&s.entity_associations);
             Ok(upgraded)
@@ -866,7 +866,11 @@ fn imported_v2_group(
 
 /// Converts a resolved v2 span's links into the v1 carrier shape: catalog
 /// indices become attribute names via the owning schema's catalog.
-fn v2_span_links_to_v1(schema: &V2Schema, links: &[V2SpanLink]) -> Result<Vec<V1SpanLink>, Error> {
+fn v2_span_links_to_v1(
+    schema: &V2Schema,
+    deps: &[SchemaUrl],
+    links: &[V2SpanLink],
+) -> Result<Vec<V1SpanLink>, Error> {
     let mut v1_links = Vec::new();
     for link in links {
         let mut link_attributes = Vec::new();
@@ -889,6 +893,7 @@ fn v2_span_links_to_v1(schema: &V2Schema, links: &[V2SpanLink]) -> Result<Vec<V1
             });
         }
         v1_links.push(V1SpanLink {
+            provenance: Some(v2_provenance(schema, deps, &link.provenance)),
             r#ref: link.r#ref.to_string(),
             brief: link.brief.clone(),
             note: link.note.clone(),
@@ -1086,7 +1091,7 @@ impl ImportableDependency for V2Schema {
             );
             group.span_kind = Some(v2_span_kind_to_v1(s.kind));
             group.span_name = Some(v2_span_name_to_v1(s.name.clone()));
-            group.span_links = v2_span_links_to_v1(self, &s.links)?;
+            group.span_links = v2_span_links_to_v1(self, &deps, &s.links)?;
             group.name = Some(s.r#type.to_string());
             group.entity_associations = to_named_associations(&s.entity_associations);
             _ = origins.insert(

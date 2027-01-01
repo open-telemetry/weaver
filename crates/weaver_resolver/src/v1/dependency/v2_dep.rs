@@ -311,6 +311,7 @@ pub(crate) fn example_v2_schema() -> V2Schema {
                 // A link with a link attribute; both the normal import
                 // path and the upgrade path must carry it over.
                 links: vec![weaver_resolved_schema::v2::span::SpanLink {
+                    provenance: Default::default(),
                     r#ref: "span.d".to_owned().into(),
                     brief: Some("test link".to_owned()),
                     note: None,

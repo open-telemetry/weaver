@@ -122,6 +122,7 @@ fn emit_span(cat: &FinalCatalog, s: ResolvedSpan) -> V2Span {
         .links
         .into_iter()
         .map(|l| SpanLink {
+            provenance: l.provenance,
             r#ref: l.r#ref,
             brief: l.brief,
             note: l.note,

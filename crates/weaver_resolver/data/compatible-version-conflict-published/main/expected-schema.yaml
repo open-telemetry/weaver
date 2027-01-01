@@ -1,4 +1,4 @@
-file_format: resolved/2.0
+file_format: resolved/2.1
 schema_url: https://example.com/main/0.1.0
 attribute_catalog:
 - key: c.attr1
@@ -17,6 +17,21 @@ registry:
   attributes: []
   attribute_groups: []
   spans:
+  - type: a.process
+    kind: consumer
+    name:
+      note: Process a batch.
+    links:
+    - ref: a.process
+      provenance:
+        source: 0
+    - ref: c.span.2
+      provenance:
+        source: 2
+    brief: Processes messages.
+    stability: stable
+    provenance:
+      source: 0
   - type: c.span.2
     kind: client
     name:
@@ -43,6 +58,22 @@ registry:
   entities: []
 refinements:
   spans:
+  - id: a.process
+    type: a.process
+    kind: consumer
+    name:
+      note: Process a batch.
+    links:
+    - ref: a.process
+      provenance:
+        source: 0
+    - ref: c.span.2
+      provenance:
+        source: 2
+    brief: Processes messages.
+    stability: stable
+    provenance:
+      source: 0
   - id: c.span.2
     type: c.span.2
     kind: client

@@ -302,6 +302,9 @@ pub struct SpanName {
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub struct SpanLink {
+    /// Registry that declared this link before import.
+    #[serde(skip)]
+    pub provenance: Option<Provenance>,
     /// The type of the span this link points at (the link's target).
     pub r#ref: String,
     /// The brief description of the link.

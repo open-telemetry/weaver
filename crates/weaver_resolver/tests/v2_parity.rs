@@ -902,6 +902,131 @@ fn test_parity_registry_test_v2_dep_span_links_registry() {
     assert_v2_schema_eq(&native, &legacy);
 }
 
+fn span_link_publisher(omit_link_source: bool) -> V2Schema {
+    let mut schema: V2Schema = serde_saphyr::from_str(include_str!(
+        "../data/registry-test-v2-dep/span_links_registry/expected-schema.yaml"
+    ))
+    .expect("span links fixture");
+    assert!(schema.registry.attributes.is_empty());
+    assert!(schema.registry.attribute_groups.is_empty());
+    if omit_link_source {
+        for span in schema
+            .registry
+            .spans
+            .iter_mut()
+            .chain(schema.refinements.spans.iter_mut().map(|r| &mut r.span))
+        {
+            for link in &mut span.links {
+                link.provenance = Default::default();
+            }
+        }
+    }
+    schema
+}
+
+// Republish the fixture without exporting its link-only catalog entries.
+fn republished_span_registry(
+    schema: &V2Schema,
+) -> Result<tempfile::TempDir, Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let publisher = dir.path().join("publisher");
+    let registry = dir.path().join("registry");
+    std::fs::create_dir_all(&publisher)?;
+    std::fs::create_dir_all(&registry)?;
+    std::fs::write(
+        publisher.join("resolved.yaml"),
+        serde_saphyr::to_string(schema)?,
+    )?;
+    std::fs::write(
+        publisher.join("manifest.yaml"),
+        format!(
+            "file_format: manifest/2.0
+schema_url: {}
+resolved_registry_uri: resolved.yaml
+dependencies:
+  - schema_url: https://linkserver.example.com/schemas/1.0.0
+",
+            schema.schema_url
+        ),
+    )?;
+    std::fs::write(dir.path().join("settings.yaml"),
+        "schema_url_overrides:
+  https://linkserver.example.com/schemas/1.0.0: data/registry-test-v2-dep/span_links_registry/published
+")?;
+    std::fs::write(
+        registry.join("manifest.yaml"),
+        format!(
+            "file_format: definition_manifest/2.0
+schema_url: https://outer.example.com/schemas/1.0.0
+dependencies:
+  - schema_url: {}
+    registry_path: {}
+",
+            schema.schema_url,
+            publisher.display()
+        ),
+    )?;
+    std::fs::write(
+        registry.join("spans.yaml"),
+        "file_format: definition/2
+span_refinements:
+  - id: outer.process
+    ref: linkserver.process
+",
+    )?;
+    Ok(dir)
+}
+
+#[test]
+fn test_republished_span_link_source() {
+    use weaver_resolved_schema::v2::provenance::DependencyRef;
+    // A missing source on a link means the publisher declared it,
+    // even when the span came from another registry.
+    for (omit_source, expected) in [(false, 1), (true, 0)] {
+        let publisher = span_link_publisher(omit_source);
+        let dir = republished_span_registry(&publisher).expect("publisher");
+        std::fs::write(
+            dir.path().join("registry/imports.yaml"),
+            "file_format: definition/2\nimports: {spans: [\"linkserver.*\"]}\n",
+        )
+        .expect("write imports");
+
+        let schema = resolve_fixture(dir.path().to_str().unwrap(), ResolutionTarget::V2)
+            .expect("import and refine the republished span");
+        assert_eq!(
+            schema
+                .dependencies
+                .iter()
+                .map(SchemaUrl::as_str)
+                .collect::<Vec<_>>(),
+            [
+                "https://links-consumer.example.com/schemas/1.0.0",
+                "https://linkserver.example.com/schemas/1.0.0"
+            ]
+        );
+        let base = schema
+            .registry
+            .spans
+            .iter()
+            .find(|s| &*s.r#type == "linkserver.process")
+            .unwrap();
+        assert_eq!(base.provenance.source, Some(DependencyRef(1)));
+        assert_eq!(
+            base.links[0].provenance.source,
+            Some(DependencyRef(expected))
+        );
+        for id in ["linkserver.process", "outer.process"] {
+            let refinement = schema
+                .refinements
+                .spans
+                .iter()
+                .find(|s| &*s.id == id)
+                .unwrap();
+            assert_eq!(refinement.span.links, base.links);
+        }
+    }
+}
+
 #[test]
 fn test_span_link_target_not_found() {
     let yaml = r#"file_format: definition/2
@@ -1080,6 +1205,11 @@ spans:
         .find(|s| &*s.r#type == "worker.op")
         .expect("worker.op");
     assert_eq!(&*span.links[0].r#ref, "linkserver.produce");
+    let link = serde_json::to_value(&span.links[0]).expect("serialize link");
+    assert!(
+        link.get("provenance").is_none(),
+        "A local link can point to a dependency"
+    );
     assert!(
         native
             .registry
@@ -2331,6 +2461,33 @@ fn test_parity_compatible_version_conflict_published() {
         ResolutionTarget::V2,
     )
     .expect("Native resolution succeeded");
+    // A published its second link with source 0 (C 1.1). B requires C 1.2,
+    // and in the consumer source 0 now refers to A itself.
+    for schema in [&legacy, &native] {
+        let span = schema
+            .registry
+            .spans
+            .iter()
+            .find(|s| &*s.r#type == "a.process")
+            .expect("imported a.process");
+        let sources: Vec<_> = span
+            .links
+            .iter()
+            .map(|link| {
+                let source = link.provenance.source.expect("link source");
+                schema
+                    .dependencies
+                    .iter()
+                    .nth(source.0 as usize)
+                    .unwrap()
+                    .as_str()
+            })
+            .collect();
+        assert_eq!(
+            sources,
+            ["https://example.com/a/0.1.0", "https://example.com/c/1.2.0"]
+        );
+    }
     assert_v2_schema_eq(&native, &legacy);
 }
 

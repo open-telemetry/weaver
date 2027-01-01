@@ -84,6 +84,9 @@ pub struct SpanLink {
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub attributes: Vec<LinkAttributeRef>,
+    /// The registry that declared this link, which can differ from the target span's registry.
+    #[serde(default, skip_serializing_if = "Provenance::is_empty")]
+    pub provenance: Provenance,
 }
 
 /// A resolved reference to an attribute expected on a span link.

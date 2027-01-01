@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - Accept any `1.x` minor version of `definition` file format, matching `2.x` - ([#1989](https://github.com/open-telemetry/weaver/pull/1989) by @agarvin-nr)
 - v2: accept any `2.x` minor version of `definition`, `definition_manifest` and `manifest` file formats (e.g. `definition/2.1`) - ([#2036](https://github.com/open-telemetry/weaver/pull/2036) by @lmolkova)
 
+- v2: Resolved span links record the registry that declared each link, including links inherited by refinements. ([#2062](https://github.com/open-telemetry/weaver/pull/2062) by @adityareddy-dev)
 - Live-check matcher `signal` takes a signal id, so it can name a v2 metric, event or span refinement: samples are then checked against the refinement's attributes and requirement levels instead of the base signal's. Fixes [#1921](https://github.com/open-telemetry/weaver/issues/1921) - ([#2025](https://github.com/open-telemetry/weaver/pull/2025) by @jerbly)
 - 💥 BREAKING CHANGE 💥 Live-check counts v2 metric, event and span refinements in `registry_coverage` by id, seen when a matcher names them, so coverage and `fail_below` for a registry with refinements are lower until matchers name them or `[live-check.coverage]` excludes them. ([#2025](https://github.com/open-telemetry/weaver/pull/2025) by @jerbly)
 - Report a missing local registry folder or archive as not found and, for a relative path, include the absolute path it was expanded to. - ([#1598](https://github.com/open-telemetry/weaver/pull/1598) by @ANcpLua)

@@ -58,10 +58,28 @@ pub(crate) struct DepImportedMetric {
 /// Span link declared on a dependency span, with its attributes resolved from the dependency catalog.
 #[derive(Debug, Clone)]
 pub(crate) struct DepSpanLink {
+    pub origin: SchemaUrl,
     pub r#ref: SignalId,
     pub brief: Option<String>,
     pub note: Option<String>,
     pub attributes: Vec<(Attribute, RequirementLevel, SchemaUrl)>,
+}
+
+impl DepSpanLink {
+    /// Rebase the declaring registry onto the consumer's chosen dependency versions.
+    pub fn provenance<C: SchemaCacheLookup>(
+        &self,
+        deps: &V2Dependencies,
+        cache_lookup: &C,
+    ) -> SchemaProvenance {
+        let chosen = cache_lookup
+            .chosen_version(self.origin.name())
+            .unwrap_or(&self.origin);
+        SchemaProvenance {
+            source: deps.dependency_ref(chosen),
+            path: String::new(),
+        }
+    }
 }
 
 /// Span definition imported from a dependency schema.

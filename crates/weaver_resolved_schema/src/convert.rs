@@ -323,6 +323,7 @@ fn convert_span_links(
     g: &V1Group,
     span_types: &HashSet<SignalId>,
     validate_targets: bool,
+    dependencies: &[SchemaUrl],
     c: &V1Catalog,
     v2_catalog: &V2CatalogBuilder,
 ) -> Result<Vec<span::SpanLink>, crate::error::Error> {
@@ -340,7 +341,19 @@ fn convert_span_links(
         for ar in link.attributes.iter() {
             attributes.push(convert_span_link_attribute(ar, g, link, c, v2_catalog)?);
         }
+        // The dependency list contains the chosen version of each registry.
+        let provenance = link
+            .provenance
+            .as_ref()
+            .map_or_else(V2Provenance::default, |p| V2Provenance {
+                source: dependencies
+                    .iter()
+                    .position(|url| url.name() == p.schema_url.name())
+                    .map(|idx| provenance::DependencyRef(idx as u32)),
+                path: p.path.clone(),
+            });
         links.push(span::SpanLink {
+            provenance,
             r#ref: SignalId::from(link.r#ref.clone()),
             brief: link.brief.clone(),
             note: link.note.clone(),
@@ -593,8 +606,14 @@ pub fn convert_v1_to_v2(
                 if !is_refinement {
                     let provenance = get_provenance(g);
                     let validate_targets = provenance.source.is_none();
-                    let links =
-                        convert_span_links(g, &span_types, validate_targets, &c, &v2_catalog)?;
+                    let links = convert_span_links(
+                        g,
+                        &span_types,
+                        validate_targets,
+                        &deps_list,
+                        &c,
+                        &v2_catalog,
+                    )?;
                     let span = V2Span {
                         requirement_level: None,
                         r#type: fix_span_group_id(&g.id),
@@ -625,7 +644,8 @@ pub fn convert_v1_to_v2(
                     };
                     let span_type = fix_span_group_id(root_extends_group(&r.groups, extends_group));
                     let provenance = get_provenance(g);
-                    let links = convert_span_links(g, &span_types, false, &c, &v2_catalog)?;
+                    let links =
+                        convert_span_links(g, &span_types, false, &deps_list, &c, &v2_catalog)?;
                     span_refinements.push(V2SpanRefinement {
                         id: fix_span_group_id(&g.id),
                         span: V2Span {
@@ -901,6 +921,7 @@ mod tests {
     /// Builds a minimal span link to the given target type.
     fn link_to(target: &str) -> SpanLink {
         SpanLink {
+            provenance: None,
             r#ref: target.to_owned(),
             brief: None,
             note: None,

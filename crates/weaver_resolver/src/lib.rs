@@ -1764,7 +1764,7 @@ groups:
     fn test_upgraded_group_keeps_winning_version_provenance_published(
     ) -> Result<(), weaver_semconv::Error> {
         // Same shape as test_upgraded_group_keeps_winning_version_provenance,
-        // but A is a *published* (resolved/2.0) registry whose embedded copy
+        // but A is a *published* (resolved/2.1) registry whose embedded copy
         // of `c.metric.1` was resolved against C v1.1. B (a definition
         // registry) pins C v1.2, which wins the version conflict. The metric
         // imported through the published V2 path must also be upgraded to

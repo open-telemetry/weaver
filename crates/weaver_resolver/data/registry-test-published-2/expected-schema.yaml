@@ -1,4 +1,4 @@
-file_format: resolved/2.0
+file_format: resolved/2.1
 schema_url: https://acme.com/schemas/0.1.0
 attribute_catalog:
 - key: local.attr
