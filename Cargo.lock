@@ -134,9 +134,9 @@ dependencies = [
 
 [[package]]
 name = "anyhow"
-version = "1.0.105"
+version = "1.0.106"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
+checksum = "a5b13bfb3f64e9155c470b8d0b16e1dd2d18bb800d6733af3e0eb9815c32edc2"
 
 [[package]]
 name = "approx"
@@ -548,7 +548,7 @@ dependencies = [
  "pastey",
  "regex",
  "serde",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
 ]
 
 [[package]]
@@ -1052,7 +1052,7 @@ version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "10d60334b3b2e7c9d91ef8150abfb6fa4c1c39ebbcf4a81c2e346aad939fee3e"
 dependencies = [
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
 ]
 
 [[package]]
@@ -3299,7 +3299,7 @@ checksum = "bde5057d6143cc94e861d90f591b9303d6716c6b9602309150bd068853c10899"
 dependencies = [
  "hashbrown 0.16.1",
  "portable-atomic",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
 ]
 
 [[package]]
@@ -3862,7 +3862,7 @@ dependencies = [
  "futures-sink",
  "js-sys",
  "pin-project-lite",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "tracing",
 ]
 
@@ -3893,7 +3893,7 @@ dependencies = [
  "opentelemetry_sdk",
  "prost",
  "reqwest",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "tokio",
  "tonic",
  "tonic-types",
@@ -3935,7 +3935,7 @@ dependencies = [
  "percent-encoding",
  "portable-atomic",
  "rand 0.9.4",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "tokio",
  "tokio-stream",
 ]
@@ -4551,7 +4551,7 @@ dependencies = [
  "palette",
  "serde",
  "strum",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "unicode-segmentation",
  "unicode-truncate",
  "unicode-width 0.2.2",
@@ -4779,7 +4779,7 @@ dependencies = [
  "serde",
  "serde_json",
  "spin",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "url",
  "uuid",
 ]
@@ -4857,7 +4857,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.1",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "tokio",
  "tokio-stream",
  "tokio-util",
@@ -5057,7 +5057,7 @@ dependencies = [
  "hashlink",
  "ordered-float 5.3.0",
  "saphyr-parser",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
 ]
 
 [[package]]
@@ -5067,7 +5067,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a0b1b76852c5643f558e7347e4de549474c3ecb7154295a189f4668428c1b453"
 dependencies = [
  "arraydeque",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
 ]
 
 [[package]]
@@ -5723,11 +5723,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.27"
+version = "2.0.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea02127266918ef4da7ab8c4599b7fbd21e7bc6627fc2454b9834b3a17cfb7c6"
+checksum = "e72bd5725cd8a3a56d81a92de131c7ee547b4197a9936e3002faa58f2ab4fbf9"
 dependencies = [
- "thiserror-impl 2.0.27",
+ "thiserror-impl 2.0.30",
 ]
 
 [[package]]
@@ -5743,9 +5743,9 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.27"
+version = "2.0.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8affb847cf9e2042115052c2c7103652ebffd3a83225849e2434b0266e7a0e1f"
+checksum = "8ae202eebd806adbad2b4f062a93543f8994f95f6fb710b3a6a57b4b1a3f6b38"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -6539,7 +6539,7 @@ dependencies = [
  "serde-saphyr",
  "serde_json",
  "tempfile",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "tokio",
  "tonic",
  "tonic-prost",
@@ -6581,7 +6581,7 @@ dependencies = [
  "serde-saphyr",
  "serde_json",
  "tempfile",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "walkdir",
  "weaver_common",
 ]
@@ -6618,7 +6618,7 @@ dependencies = [
  "serde_json",
  "tar",
  "tempfile",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "tokio",
  "tower-http 0.6.10",
  "ureq",
@@ -6636,7 +6636,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "toml",
  "weaver_checker",
  "weaver_common",
@@ -6664,7 +6664,7 @@ dependencies = [
  "opentelemetry-stdout",
  "opentelemetry_sdk",
  "serde",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "tokio",
  "weaver_common",
  "weaver_forge",
@@ -6701,7 +6701,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "textwrap",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "utoipa",
  "walkdir",
  "weaver_common",
@@ -6740,7 +6740,7 @@ dependencies = [
  "serial_test",
  "strum",
  "tempfile",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "tokio",
  "toml",
  "ureq",
@@ -6785,7 +6785,7 @@ dependencies = [
  "miette",
  "serde",
  "serde-saphyr",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "weaver_common",
  "weaver_version",
 ]
@@ -6798,7 +6798,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "utoipa",
  "weaver_common",
  "weaver_semconv",
@@ -6821,7 +6821,7 @@ dependencies = [
  "serde-saphyr",
  "serde_json",
  "tempfile",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "walkdir",
  "weaver_common",
  "weaver_diff",
@@ -6858,7 +6858,7 @@ dependencies = [
  "serde-saphyr",
  "serde_json",
  "tempfile",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "url",
  "utoipa",
  "walkdir",
@@ -6874,7 +6874,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "weaver_common",
  "weaver_diff",
  "weaver_forge",
@@ -6895,7 +6895,7 @@ dependencies = [
  "semver",
  "serde",
  "serde-saphyr",
- "thiserror 2.0.27",
+ "thiserror 2.0.30",
  "weaver_semconv",
 ]
 
