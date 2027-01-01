@@ -291,6 +291,13 @@ impl EntityLookup for DependencyAdapter {
             DependencyAdapter::V1(d) => d.lookup_entity(name),
         }
     }
+
+    fn has_converted_entity(&self, name: &str) -> bool {
+        match self {
+            DependencyAdapter::V2(d) => d.has_converted_entity(name),
+            DependencyAdapter::V1(d) => d.has_converted_entity(name),
+        }
+    }
 }
 
 /// Collection of dependencies available during V2 schema resolution.
