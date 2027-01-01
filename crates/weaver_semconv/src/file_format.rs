@@ -61,7 +61,7 @@ impl FileFormat {
     /// Latest `resolved/1.<minor>` written by this build.
     pub const RESOLVED_V1: Self = Self::new(Kind::Resolved, 1, 0);
     /// Latest `resolved/2.<minor>` written by this build.
-    pub const RESOLVED_V2: Self = Self::new(Kind::Resolved, 2, 0);
+    pub const RESOLVED_V2: Self = Self::new(Kind::Resolved, 2, 1);
 
     const KNOWN: [Self; 6] = [
         Self::DEFINITION_V1,
@@ -173,7 +173,7 @@ mod tests {
             ),
             (FileFormat::PUBLICATION_MANIFEST_V2, "manifest/2.0"),
             (FileFormat::RESOLVED_V1, "resolved/1.0"),
-            (FileFormat::RESOLVED_V2, "resolved/2.0"),
+            (FileFormat::RESOLVED_V2, "resolved/2.1"),
         ] {
             assert_eq!(format.to_string(), expected);
         }

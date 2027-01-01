@@ -154,7 +154,7 @@ The resolved version of the metric above would look like this:
 
 ```yaml
 # returned from https://acme.com/schemas/my-registry/1.0.0/resolved.yaml
-file_format: "resolved/2.0"
+file_format: "resolved/2.1"
 schema_url: https://opentelemetry.io/schemas/semconv/1.{future}.0
 attribute_catalog:
 ...
@@ -197,7 +197,7 @@ Entity references name the entity and the registry that defines it. See
 
 #### Resolved schema properties
 
-- **file_format**: `"resolved/2.0"`
+- **file_format**: `"resolved/2.1"`
 - **schema_url**: The Schema URL where this registry is or will be published
 - **attribute_catalog**: All attribute definitions. May include duplicate entries for the same key when
   refinements override attribute properties. Each entry has:

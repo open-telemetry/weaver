@@ -2461,6 +2461,33 @@ fn test_parity_compatible_version_conflict_published() {
         ResolutionTarget::V2,
     )
     .expect("Native resolution succeeded");
+    // A published its second link with source 0 (C 1.1). B requires C 1.2,
+    // and in the consumer source 0 now refers to A itself.
+    for schema in [&legacy, &native] {
+        let span = schema
+            .registry
+            .spans
+            .iter()
+            .find(|s| &*s.r#type == "a.process")
+            .expect("imported a.process");
+        let sources: Vec<_> = span
+            .links
+            .iter()
+            .map(|link| {
+                let source = link.provenance.source.expect("link source");
+                schema
+                    .dependencies
+                    .iter()
+                    .nth(source.0 as usize)
+                    .unwrap()
+                    .as_str()
+            })
+            .collect();
+        assert_eq!(
+            sources,
+            ["https://example.com/a/0.1.0", "https://example.com/c/1.2.0"]
+        );
+    }
     assert_v2_schema_eq(&native, &legacy);
 }
 

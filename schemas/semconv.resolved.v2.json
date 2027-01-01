@@ -20,9 +20,9 @@
       "uniqueItems": true
     },
     "file_format": {
-      "description": "Version of the file structure.\nAlways `\"resolved/2.0\"` in this version.",
+      "description": "Version of the file structure.\nAlways `\"resolved/2.1\"` in this version.",
       "type": "string",
-      "const": "resolved/2.0"
+      "const": "resolved/2.1"
     },
     "refinements": {
       "description": "Refinements for the registry",
