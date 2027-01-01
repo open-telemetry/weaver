@@ -8,13 +8,30 @@ publish.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["remote", "archives"]
+remote = [
+    "weaver_common/remote",
+    "weaver_forge/remote",
+    "weaver_resolved_schema/remote",
+    "weaver_resolver/remote",
+    "weaver_semconv/remote",
+]
+archives = [
+    "weaver_common/archives",
+    "weaver_forge/archives",
+    "weaver_resolved_schema/archives",
+    "weaver_resolver/archives",
+    "weaver_semconv/archives",
+]
+
 [dependencies]
-weaver_common = { path = "../weaver_common" }
+weaver_common = { path = "../weaver_common", default-features = false }
 weaver_diff = { path = "../weaver_diff" }
-weaver_forge = { path = "../weaver_forge" }
-weaver_resolver = { path = "../weaver_resolver" }
-weaver_resolved_schema = { path = "../weaver_resolved_schema" }
-weaver_semconv = { path = "../weaver_semconv" }
+weaver_forge = { path = "../weaver_forge", default-features = false }
+weaver_resolver = { path = "../weaver_resolver", default-features = false }
+weaver_resolved_schema = { path = "../weaver_resolved_schema", default-features = false }
+weaver_semconv = { path = "../weaver_semconv", default-features = false }
 nom = "8.0.0"
 
 thiserror.workspace = true

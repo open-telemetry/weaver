@@ -13,8 +13,13 @@ rust-version.workspace = true
 workspace = true
 
 
+[features]
+default = ["remote", "archives"]
+remote = ["weaver_common/remote"]
+archives = ["weaver_common/archives"]
+
 [dependencies]
-weaver_common = { path = "../weaver_common" }
+weaver_common = { path = "../weaver_common", default-features = false }
 
 thiserror.workspace = true
 log.workspace = true

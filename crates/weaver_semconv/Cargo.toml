@@ -17,7 +17,7 @@ tempfile.workspace = true
 walkdir.workspace = true
 
 [dependencies]
-weaver_common = { path = "../weaver_common" }
+weaver_common = { path = "../weaver_common", default-features = false }
 
 serde.workspace = true
 serde-saphyr.workspace = true
@@ -40,4 +40,7 @@ saphyr = "0.0.12"             # YAML parser preserving span information (locatio
 utoipa = { workspace = true, optional = true }
 
 [features]
+default = ["remote", "archives"]
+remote = ["weaver_common/remote"]
+archives = ["weaver_common/archives"]
 openapi = ["utoipa"]

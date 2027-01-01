@@ -63,31 +63,46 @@ use crate::vdir::VirtualDirectoryPath::{
     GitRepo, LocalArchive, LocalFolder, RemoteArchive, RemoteFile,
 };
 use crate::Error;
-use crate::Error::{
-    GitError, InvalidRegistryArchive, RemoteFileDownloadFailed, UnsupportedRegistryArchive,
-};
+#[cfg(feature = "remote")]
+use crate::Error::{GitError, RemoteFileDownloadFailed};
+#[cfg(feature = "archives")]
+use crate::Error::{InvalidRegistryArchive, UnsupportedRegistryArchive};
+#[cfg(feature = "remote")]
 use gix::clone::PrepareFetch;
+#[cfg(feature = "remote")]
 use gix::create::Kind;
+#[cfg(feature = "remote")]
 use gix::remote::fetch::Shallow;
+#[cfg(feature = "remote")]
 use gix::{create, open, progress};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 use std::borrow::Cow;
+#[cfg(feature = "remote")]
 use std::collections::HashMap;
 use std::fmt::Display;
+#[cfg(any(feature = "remote", feature = "archives"))]
 use std::fs::{create_dir_all, File};
+#[cfg(any(feature = "remote", feature = "archives"))]
 use std::io;
+#[cfg(feature = "remote")]
 use std::num::NonZeroU32;
 use std::path::{absolute, Path, PathBuf};
 use std::str::FromStr;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+#[cfg(feature = "remote")]
+use std::sync::Mutex;
 use tempfile::TempDir;
+#[cfg(feature = "remote")]
 use ureq::config::{Config, RedirectAuthHeaders};
+#[cfg(feature = "remote")]
 use ureq::tls::{RootCerts, TlsConfig};
+#[cfg(feature = "remote")]
 use ureq::Agent;
+#[cfg(feature = "remote")]
 use url::Url;
 
 /// When true, git clone operations use `open::Options::default()` which reads
@@ -129,9 +144,11 @@ pub const DEFAULT_MAX_VDIR_SIZE_BYTES: u64 = 512 * 1024 * 1024;
 /// Default maximum number of entries allowed when extracting a `.tar.gz` or `.zip` archive.
 pub const DEFAULT_MAX_ARCHIVE_FILES: usize = 50_000;
 
+#[cfg(any(feature = "remote", feature = "archives"))]
 const SIZE_LIMIT_HINT: &str =
     "Increase it with `--vdir-max-size <SIZE>` or `[vdir].max_size` in `.weaver.toml` (use `unlimited` or `0` to disable)";
 
+#[cfg(feature = "archives")]
 const ARCHIVE_FILES_LIMIT_HINT: &str =
     "Increase it with `--vdir-max-archive-files <COUNT>` or `[vdir].max_archive_files` in `.weaver.toml` (use `unlimited` or `0` to disable)";
 
@@ -466,11 +483,13 @@ impl VirtualDirectoryLoader {
                 path: path.into(),
                 tmp_dir: Arc::new(None),
             }),
+            #[cfg(feature = "remote")]
             GitRepo {
                 url,
                 sub_folder,
                 refspec,
             } => Self::try_from_git_url(url, sub_folder, refspec, vdir_path_repr),
+            #[cfg(feature = "archives")]
             LocalArchive { path, sub_folder } => {
                 // Create a temporary directory for the virtual directory that will be deleted
                 // when the `VirtualDirectory` goes out of scope.
@@ -483,16 +502,35 @@ impl VirtualDirectoryLoader {
                     self.limits,
                 )
             }
+            #[cfg(all(feature = "remote", feature = "archives"))]
             RemoteArchive { url, sub_folder } => {
                 // Create a temporary directory for the virtual directory that will be deleted
                 // when the `VirtualDirectory` goes out of scope.
                 let tmp_dir = Self::create_tmp_repo()?;
                 self.try_from_remote_archive(url, sub_folder.as_ref(), tmp_dir, vdir_path_repr)
             }
+            #[cfg(feature = "remote")]
             RemoteFile { url } => {
                 let tmp_dir = Self::create_tmp_repo()?;
                 self.try_from_remote_file(url, tmp_dir, vdir_path_repr)
             }
+            #[cfg(not(feature = "remote"))]
+            GitRepo { .. } | RemoteArchive { .. } | RemoteFile { .. } => {
+                Err(Error::FeatureRequired {
+                    path: vdir_path_repr,
+                    feature: "remote",
+                })
+            }
+            #[cfg(not(feature = "archives"))]
+            LocalArchive { .. } => Err(Error::FeatureRequired {
+                path: vdir_path_repr,
+                feature: "archives",
+            }),
+            #[cfg(all(feature = "remote", not(feature = "archives")))]
+            RemoteArchive { .. } => Err(Error::FeatureRequired {
+                path: vdir_path_repr,
+                feature: "archives",
+            }),
         }
     }
 
@@ -512,6 +550,7 @@ impl VirtualDirectoryLoader {
 /// downloads that redirect within `*.github.com`) but stripped on
 /// cross-origin redirects. The agent is shared so that connection pooling
 /// benefits multiple downloads in the same run.
+#[cfg(feature = "remote")]
 static HTTP_AGENT: Lazy<Agent> = Lazy::new(|| {
     Config::builder()
         .max_redirects(10)
@@ -529,6 +568,7 @@ static HTTP_AGENT: Lazy<Agent> = Lazy::new(|| {
 /// `Authorization` header. `url` must be the original user-supplied URL, not
 /// the GitHub-API-normalized one, so rules keyed on `https://github.com/...`
 /// still match when the download hits `https://api.github.com/...`.
+#[cfg(feature = "remote")]
 fn attach_auth<B>(
     request: ureq::RequestBuilder<B>,
     auth: &HttpAuthResolver,
@@ -542,11 +582,13 @@ fn attach_auth<B>(
 }
 
 /// Maximum size of a GitHub release API JSON response read into memory (10 MiB).
+#[cfg(feature = "remote")]
 const MAX_GITHUB_API_RESPONSE_BYTES: u64 = 10 * 1024 * 1024;
 
 /// Download `url` into `save_path`. GitHub browser-style release URLs are
 /// transparently normalized to API asset URLs so Bearer auth works for private
 /// repos.
+#[cfg(feature = "remote")]
 fn download_to_file_with_limit(
     url: &str,
     save_path: &Path,
@@ -595,6 +637,7 @@ fn download_to_file_with_limit(
 /// Cache for GitHub release API responses, keyed by `(owner, repo, tag)`.
 /// Avoids duplicate API calls when multiple files are downloaded from the same release
 /// (e.g. manifest.yaml then resolved.yaml).
+#[cfg(feature = "remote")]
 static GITHUB_RELEASE_CACHE: Lazy<Mutex<HashMap<String, serde_json::Value>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
@@ -605,12 +648,14 @@ static GITHUB_RELEASE_CACHE: Lazy<Mutex<HashMap<String, serde_json::Value>>> =
 ///
 /// Browser form: `https://github.com/{owner}/{repo}/releases/download/{tag}/{filename}`
 /// API form:     `https://api.github.com/repos/{owner}/{repo}/releases/assets/{id}`
+#[cfg(feature = "remote")]
 fn normalize_github_url(url: &str, auth: &HttpAuthResolver) -> Result<String, Error> {
     normalize_github_url_with_api_base(url, "https://api.github.com", auth)
 }
 
 /// Variant of [`normalize_github_url`] with a configurable API base URL for testing.
 /// The `api_base` must not end with a trailing slash.
+#[cfg(feature = "remote")]
 fn normalize_github_url_with_api_base(
     url: &str,
     api_base: &str,
@@ -666,6 +711,7 @@ fn normalize_github_url_with_api_base(
 
 /// Parse a GitHub browser-style release asset URL into its components.
 /// Returns `None` if the URL does not match the expected pattern.
+#[cfg(feature = "remote")]
 fn parse_github_release_url(url: &str) -> Option<(&str, &str, &str, &str)> {
     let rest = url.strip_prefix("https://github.com/")?;
     let parts: Vec<&str> = rest.splitn(6, '/').collect();
@@ -676,6 +722,7 @@ fn parse_github_release_url(url: &str) -> Option<(&str, &str, &str, &str)> {
 }
 
 /// Find the API asset URL for `filename` within a GitHub release JSON response.
+#[cfg(feature = "remote")]
 fn find_asset_url(
     release: &serde_json::Value,
     filename: &str,
@@ -702,11 +749,13 @@ fn find_asset_url(
 }
 
 /// Optional `Read` adapter: bounded when `Some(limit)`, passthrough when `None`.
+#[cfg(feature = "archives")]
 enum MaybeBoundedReader<R> {
     Bounded(BoundedReader<R>),
     Unbounded(R),
 }
 
+#[cfg(feature = "archives")]
 impl<R: io::Read> io::Read for MaybeBoundedReader<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match self {
@@ -717,12 +766,14 @@ impl<R: io::Read> io::Read for MaybeBoundedReader<R> {
 }
 
 /// A `Read` adapter that rejects streams exceeding `limit` bytes.
+#[cfg(feature = "archives")]
 struct BoundedReader<R> {
     inner: R,
     limit: u64,
     read_bytes: u64,
 }
 
+#[cfg(feature = "archives")]
 impl<R> BoundedReader<R> {
     fn new(inner: R, limit: u64) -> Self {
         Self {
@@ -733,6 +784,7 @@ impl<R> BoundedReader<R> {
     }
 }
 
+#[cfg(feature = "archives")]
 impl<R: io::Read> io::Read for BoundedReader<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if buf.is_empty() {
@@ -762,6 +814,7 @@ impl<R: io::Read> io::Read for BoundedReader<R> {
     }
 }
 
+#[cfg(feature = "archives")]
 fn format_error_chain(err: &dyn std::error::Error) -> String {
     let mut msg = err.to_string();
     let mut current = err.source();
@@ -774,8 +827,10 @@ fn format_error_chain(err: &dyn std::error::Error) -> String {
 }
 
 /// The extension for a tar gz archive.
+#[cfg(feature = "archives")]
 const TAR_GZ_EXT: &str = ".tar.gz";
 /// The extension for a zip archive.
+#[cfg(feature = "archives")]
 const ZIP_EXT: &str = ".zip";
 
 /// Returns `true` if `s` is a full-length hex object id (commit SHA).
@@ -786,6 +841,7 @@ const ZIP_EXT: &str = ".zip";
 ///
 ///  Note that a branch or tag whose name is itself a full-length hex string is
 /// indistinguishable from an object id and will be treated as a SHA.
+#[cfg(feature = "remote")]
 fn is_commit_sha(s: &str) -> bool {
     gix::ObjectId::from_hex(s.as_bytes()).is_ok()
 }
@@ -1076,6 +1132,7 @@ pub struct VirtualDirectory {
 /// conversions below) instead of being wrapped in a closure. It is private to
 /// this module and gets converted into [`Error::GitError`] — adding the repo URL
 /// as context — at the single call site.
+#[cfg(feature = "remote")]
 #[derive(thiserror::Error, Debug)]
 enum CheckoutError {
     #[error("repository has no worktree")]
@@ -1096,6 +1153,7 @@ impl VirtualDirectoryLoader {
     /// Returns [`Error::GitError`] if:
     /// - The repository URL is invalid or inaccessible.
     /// - The sub-folder does not exist within the cloned repository.
+    #[cfg(feature = "remote")]
     fn try_from_git_url(
         url: &str,
         sub_folder: &Option<String>,
@@ -1214,6 +1272,7 @@ impl VirtualDirectoryLoader {
     // The gix error types wrapped by `CheckoutError` are large; boxing them would
     // break the `#[from]`/`?` conversions this helper relies on, so allow the lint.
     #[allow(clippy::result_large_err)]
+    #[cfg(feature = "remote")]
     fn checkout_sha(repo: &gix::Repository, sha: &str) -> Result<(), CheckoutError> {
         let workdir = repo.workdir().ok_or(CheckoutError::NoWorktree)?;
         let id = gix::ObjectId::from_hex(sha.as_bytes())?;
@@ -1249,6 +1308,7 @@ impl VirtualDirectoryLoader {
     /// - `sub_folder`: The sub-folder to unpack inside the archive.
     /// - `target_dir`: The temporary target directory where the archive will be unpacked.
     /// - `vdir_path`: The virtual directory path representation (for debug purposes).
+    #[cfg(feature = "archives")]
     fn try_from_local_archive(
         archive_filename: &str,
         sub_folder: Option<&String>,
@@ -1302,6 +1362,7 @@ impl VirtualDirectoryLoader {
         })
     }
 
+    #[cfg(feature = "archives")]
     fn unpack_tar_gz_with_limits(
         archive_filename: &str,
         archive_file: File,
@@ -1391,6 +1452,7 @@ impl VirtualDirectoryLoader {
     /// Returns [`Error::InvalidRegistryArchive`] if extraction fails due to I/O issues,
     /// invalid archive contents, or exceeding archive entry/size limits.
     #[cfg(test)]
+    #[cfg(feature = "archives")]
     fn unpack_zip(
         archive_filename: &str,
         archive_file: File,
@@ -1408,6 +1470,7 @@ impl VirtualDirectoryLoader {
         )
     }
 
+    #[cfg(feature = "archives")]
     fn unpack_zip_with_limits(
         archive_filename: &str,
         archive_file: File,
@@ -1522,6 +1585,7 @@ impl VirtualDirectoryLoader {
     /// * `entry_path` - The path of the entry *inside* the archive.
     /// * `sub_folder` - Optional sub-folder filter.
     /// * `target_path` - The base directory where content is being unpacked.
+    #[cfg(feature = "archives")]
     fn path_to_unpack(
         entry_path: &Path,
         sub_folder: Option<&String>,
@@ -1564,6 +1628,7 @@ impl VirtualDirectoryLoader {
     }
 
     /// Creates parent directories for the given path.
+    #[cfg(feature = "archives")]
     fn create_parent_dirs(new_path: &Path, archive_filename: &str) -> Result<(), Error> {
         if let Some(parent) = new_path.parent() {
             create_dir_all(parent).map_err(|e| InvalidRegistryArchive {
@@ -1590,6 +1655,7 @@ impl VirtualDirectoryLoader {
     /// - `sub_folder`: The sub-folder to unpack inside the archive.
     /// - `target_dir`: The temporary target directory where the archive will be unpacked.
     /// - `vdir_path`: The virtual directory path representation (for debug purposes).
+    #[cfg(all(feature = "remote", feature = "archives"))]
     fn try_from_remote_archive(
         &self,
         url: &str,
@@ -1631,6 +1697,7 @@ impl VirtualDirectoryLoader {
     ///
     /// The resulting `VirtualDirectory` path points to the downloaded file itself,
     /// enabling callers such as `RegistryRepo::try_new` to treat it as a manifest.
+    #[cfg(feature = "remote")]
     fn try_from_remote_file(
         &self,
         url: &str,
@@ -1670,6 +1737,7 @@ impl VirtualDirectoryLoader {
     ///
     /// Returns [`Error::HomeDirNotFound`] if the user's home directory cannot be determined.
     /// Returns [`Error::CacheDirNotCreated`] if the temporary directory cannot be created due to permission or filesystem errors.
+    #[cfg(any(feature = "remote", feature = "archives"))]
     fn create_tmp_repo() -> Result<TempDir, Error> {
         let home = std::env::home_dir().ok_or(Error::HomeDirNotFound)?;
         let cache_path = home.join(".weaver/vdir_cache");
@@ -1739,11 +1807,62 @@ impl VirtualDirectory {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "remote")]
     use crate::test::ServeStaticFiles;
     use crate::vdir::{VirtualDirectory, VirtualDirectoryLoader, VirtualDirectoryPath};
-    use crate::Error::{GitError, InvalidRegistryArchive, InvalidVirtualDirectory};
+    #[cfg(feature = "remote")]
+    use crate::Error::GitError;
+    #[cfg(feature = "archives")]
+    use crate::Error::InvalidRegistryArchive;
+    use crate::Error::InvalidVirtualDirectory;
+    #[cfg(feature = "archives")]
     use std::env::current_dir;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    #[cfg(not(feature = "remote"))]
+    fn test_remote_paths_require_remote_feature() {
+        for path in [
+            "https://example.invalid/registry.git",
+            "https://example.invalid/registry.zip",
+            "https://example.invalid/manifest.yaml",
+        ] {
+            let vdir: VirtualDirectoryPath = path.parse().unwrap();
+            let err = VirtualDirectoryLoader::new().open(&vdir).unwrap_err();
+            assert_eq!(
+                err,
+                crate::Error::FeatureRequired {
+                    path: path.to_owned(),
+                    feature: "remote",
+                }
+            );
+            assert!(err.to_string().contains("requires feature `remote`"));
+        }
+    }
+
+    #[test]
+    #[cfg(not(feature = "archives"))]
+    fn test_archive_paths_require_archives_feature() {
+        let mut paths = vec!["missing.zip", "missing.tar.gz"];
+        if cfg!(feature = "remote") {
+            paths.extend([
+                "https://example.invalid/registry.zip",
+                "https://example.invalid/registry.tar.gz",
+            ]);
+        }
+        for path in paths {
+            let vdir: VirtualDirectoryPath = path.parse().unwrap();
+            let err = VirtualDirectoryLoader::new().open(&vdir).unwrap_err();
+            assert_eq!(
+                err,
+                crate::Error::FeatureRequired {
+                    path: path.to_owned(),
+                    feature: "archives",
+                }
+            );
+            assert!(err.to_string().contains("requires feature `archives`"));
+        }
+    }
 
     #[test]
     fn test_optional_virtual_directory() {
@@ -1761,6 +1880,7 @@ mod tests {
     }
 
     /// Returns the `error` reported for the missing local archive at `path`.
+    #[cfg(feature = "archives")]
     fn missing_archive_error(path: &str) -> String {
         let vdir_path = VirtualDirectoryPath::LocalArchive {
             path: path.to_owned(),
@@ -1776,6 +1896,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "archives")]
     fn test_missing_relative_archive_names_resolved_path() {
         // Joined one segment at a time, so the separators match the platform's.
         let resolved = ["does", "not", "exist.zip"]
@@ -1793,6 +1914,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "archives")]
     fn test_missing_absolute_archive_names_no_working_directory() {
         // Absolute and missing on every platform.
         let dir = tempfile::tempdir().unwrap();
@@ -1957,6 +2079,7 @@ mod tests {
         count
     }
 
+    #[cfg(feature = "remote")]
     fn install_test_crypto_provider() {
         // This test binary is the TLS-using application, so it owns provider
         // selection just as the Weaver and xtask binaries do.
@@ -1982,6 +2105,7 @@ mod tests {
         assert!(repo_path.exists());
     }
 
+    #[cfg(any(feature = "remote", feature = "archives"))]
     fn check_archive(vdir_path: VirtualDirectoryPath, file_to_check: Option<&str>) {
         check_archive_with_auth(
             vdir_path,
@@ -1990,6 +2114,7 @@ mod tests {
         );
     }
 
+    #[cfg(any(feature = "remote", feature = "archives"))]
     fn check_archive_with_auth(
         vdir_path: VirtualDirectoryPath,
         file_to_check: Option<&str>,
@@ -2017,6 +2142,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "remote")]
     fn test_semconv_registry_git_repo() {
         install_test_crypto_provider();
         let registry_path = VirtualDirectoryPath::GitRepo {
@@ -2029,6 +2155,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "remote")]
     fn test_semconv_registry_git_repo_with_commit_sha() {
         install_test_crypto_provider();
         // Regression test for the panic that occurred when a refspec is a raw
@@ -2046,6 +2173,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "remote")]
     fn test_semconv_registry_git_repo_with_nonexistent_commit_sha() {
         install_test_crypto_provider();
         // A well-formed SHA that does not exist in the repo must fail gracefully
@@ -2061,6 +2189,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "remote")]
     fn test_semconv_registry_git_repo_with_invalid_refspec() {
         install_test_crypto_provider();
         // This git repo is expected to be available.
@@ -2076,6 +2205,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "archives")]
     fn test_semconv_registry_local_tar_gz_archive() {
         let registry_path = "../../test_data/semantic-conventions-1.26.0.tar.gz[model]"
             .parse::<VirtualDirectoryPath>()
@@ -2084,6 +2214,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "archives")]
     fn test_semconv_registry_local_zip_archive() {
         let registry_path = "../../test_data/semantic-conventions-1.26.0.zip[model]"
             .parse::<VirtualDirectoryPath>()
@@ -2092,6 +2223,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "archives")]
     fn test_zip_archive_rejects_inconsistent_headers_before_writing() {
         use crate::Error::InvalidRegistryArchive;
         use std::fs::{read, write, File};
@@ -2139,6 +2271,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(all(feature = "remote", feature = "archives"))]
     fn test_semconv_registry_remote_tar_gz_archive() {
         let server = ServeStaticFiles::from("tests/test_data").unwrap();
         let registry_path = format!(
@@ -2151,6 +2284,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(all(feature = "remote", feature = "archives"))]
     fn test_semconv_registry_remote_zip_archive() {
         let server = ServeStaticFiles::from("tests/test_data").unwrap();
         let registry_path = format!(
@@ -2179,6 +2313,7 @@ mod tests {
 
     /// Tests that remote archive downloads work with and without Bearer auth.
     #[test]
+    #[cfg(all(feature = "remote", feature = "archives"))]
     fn test_remote_archive_auth() {
         use crate::http_auth::{AuthMatchRule, HttpAuthResolver, TokenSource};
         use crate::test::ServeStaticFilesWithAuth;
@@ -2277,6 +2412,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "remote")]
     fn test_remote_file_download() {
         let server = ServeStaticFiles::from("tests/test_data").expect("failed to start server");
         let url = server.relative_path_to_url("file_a.yaml");
@@ -2289,6 +2425,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "remote")]
     fn test_parse_github_release_url() {
         use super::parse_github_release_url;
 
@@ -2334,6 +2471,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "remote")]
     fn test_normalize_github_url_passthrough() {
         use super::normalize_github_url;
         use crate::http_auth::HttpAuthResolver;
@@ -2354,6 +2492,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "remote")]
     fn test_normalize_github_url_resolves_asset() {
         use super::normalize_github_url_with_api_base;
         use crate::http_auth::HttpAuthResolver;
@@ -2379,6 +2518,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "remote")]
     fn test_normalize_github_url_caches_release() {
         use super::normalize_github_url_with_api_base;
         use crate::http_auth::HttpAuthResolver;
@@ -2411,6 +2551,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "remote")]
     fn test_normalize_github_url_missing_asset() {
         use super::normalize_github_url_with_api_base;
         use crate::http_auth::HttpAuthResolver;
@@ -2436,6 +2577,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "remote")]
     fn test_normalize_github_url_api_404() {
         use super::normalize_github_url_with_api_base;
         use crate::http_auth::HttpAuthResolver;
@@ -2463,6 +2605,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "remote")]
     fn test_find_asset_url() {
         use super::find_asset_url;
         use crate::Error::RemoteFileDownloadFailed;
@@ -2499,6 +2642,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "remote")]
     fn test_is_commit_sha() {
         use super::is_commit_sha;
 
@@ -2527,6 +2671,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "archives")]
     fn test_tar_gz_skips_badly_behaved_entries() {
         use flate2::write::GzEncoder;
         use flate2::Compression;
@@ -2691,6 +2836,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "archives")]
     fn test_zip_archive_enforces_uncompressed_byte_limit() {
         use crate::Error::InvalidRegistryArchive;
         use std::fs::File;
@@ -2757,6 +2903,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "archives")]
     fn test_zip_archive_enforces_file_count_limit() {
         use crate::Error::InvalidRegistryArchive;
         use std::fs::File;
@@ -2819,6 +2966,7 @@ mod tests {
     /// Every entry is opened before the sub-folder filter runs, so an unsupported
     /// compression method anywhere in the archive breaks loading any sub-folder.
     #[test]
+    #[cfg(feature = "archives")]
     fn test_zip_sub_folder_with_mixed_compression_methods() {
         use std::fs::File;
         use std::io::Write;
@@ -2865,6 +3013,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "archives")]
     fn test_tar_gz_enforces_uncompressed_byte_limit() {
         use crate::Error::InvalidRegistryArchive;
         use flate2::write::GzEncoder;
@@ -2949,6 +3098,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "archives")]
     fn test_tar_gz_enforces_file_count_limit() {
         use crate::Error::InvalidRegistryArchive;
         use flate2::write::GzEncoder;
@@ -3013,6 +3163,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "remote")]
     fn test_http_download_enforces_size_limit_with_content_length_and_chunked() {
         use super::download_to_file_with_limit;
         use crate::http_auth::HttpAuthResolver;
@@ -3144,10 +3295,9 @@ mod tests {
     #[test]
     fn test_limit_types_and_unified_vdir_limits() {
         use super::{
-            ArchiveFileLimit, ByteSizeLimit, VdirLimits, VirtualDirectoryLoader,
-            DEFAULT_MAX_ARCHIVE_FILES, DEFAULT_MAX_VDIR_SIZE_BYTES,
+            ArchiveFileLimit, ByteSizeLimit, VdirLimits, DEFAULT_MAX_ARCHIVE_FILES,
+            DEFAULT_MAX_VDIR_SIZE_BYTES,
         };
-        use crate::http_auth::HttpAuthResolver;
 
         let defaults = VdirLimits::default();
         assert_eq!(defaults.max_size_bytes, Some(DEFAULT_MAX_VDIR_SIZE_BYTES));
@@ -3198,6 +3348,13 @@ mod tests {
         assert_eq!("0".parse::<ArchiveFileLimit>().unwrap().as_count(), None);
         assert!("abc".parse::<ArchiveFileLimit>().is_err());
         assert!("-5".parse::<ArchiveFileLimit>().is_err());
+    }
+
+    #[test]
+    #[cfg(all(feature = "remote", feature = "archives"))]
+    fn test_unified_vdir_limits_for_remote_archives() {
+        use super::VdirLimits;
+        use crate::http_auth::HttpAuthResolver;
 
         // Verify unified size limit enforces both HTTP download and archive extraction.
         let server = ServeStaticFiles::from("tests/test_data").unwrap();

@@ -8,7 +8,7 @@ pub mod http_auth;
 pub mod limits;
 pub mod ordered_float;
 pub mod result;
-#[cfg(test)]
+#[cfg(all(test, feature = "remote"))]
 pub mod test;
 pub mod vdir;
 
@@ -55,6 +55,15 @@ pub enum Error {
         repo_url: String,
         /// The error message
         message: String,
+    },
+
+    /// The specified virtual directory requires a disabled Cargo feature.
+    #[error("Virtual directory `{path}` requires feature `{feature}`")]
+    FeatureRequired {
+        /// The virtual directory path
+        path: String,
+        /// The feature that must be enabled
+        feature: &'static str,
     },
 
     /// An invalid registry path.

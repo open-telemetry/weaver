@@ -8,11 +8,26 @@ publish.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["remote", "archives"]
+remote = [
+    "weaver_common/remote",
+    "weaver_forge/remote",
+    "weaver_resolved_schema/remote",
+    "weaver_semconv/remote",
+]
+archives = [
+    "weaver_common/archives",
+    "weaver_forge/archives",
+    "weaver_resolved_schema/archives",
+    "weaver_semconv/archives",
+]
+
 [dependencies]
-weaver_common = { path = "../weaver_common" }
-weaver_semconv = { path = "../weaver_semconv" }
-weaver_resolved_schema = { path = "../weaver_resolved_schema" }
-weaver_forge = { path = "../weaver_forge" }
+weaver_common = { path = "../weaver_common", default-features = false }
+weaver_semconv = { path = "../weaver_semconv", default-features = false }
+weaver_resolved_schema = { path = "../weaver_resolved_schema", default-features = false }
+weaver_forge = { path = "../weaver_forge", default-features = false }
 opentelemetry.workspace = true
 opentelemetry_sdk.workspace = true
 opentelemetry-otlp.workspace = true

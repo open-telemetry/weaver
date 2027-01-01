@@ -99,7 +99,9 @@ lru = "0.18.0"
 
 # Features definition =========================================================
 [features]
-default = ["crypto-ring"]
+default = ["crypto-ring", "remote", "archives"]
+remote = ["weaver_common/remote"]
+archives = ["weaver_common/archives"]
 experimental = []
 # Rustls crypto providers. The Weaver CLI installs the selected provider at
 # startup; reusable crates keep their HTTP clients in no-provider mode.
@@ -117,21 +119,21 @@ name = "weaver"
 
 [dependencies]
 # local crates dependencies
-weaver_common = { path = "crates/weaver_common" }
-weaver_resolver = { path = "crates/weaver_resolver" }
-weaver_semconv = { path = "crates/weaver_semconv", features = ["openapi"] }
-weaver_resolved_schema = { path = "crates/weaver_resolved_schema" }
-weaver_semconv_gen = { path = "crates/weaver_semconv_gen" }
-weaver_forge = { path = "crates/weaver_forge", features = ["openapi"] }
-weaver_checker = { path = "crates/weaver_checker" }
-weaver_emit = { path = "crates/weaver_emit" }
-weaver_live_check = { path = "crates/weaver_live_check" }
-weaver_config = { path = "crates/weaver_config" }
+weaver_common = { path = "crates/weaver_common", default-features = false }
+weaver_resolver = { path = "crates/weaver_resolver", default-features = false }
+weaver_semconv = { path = "crates/weaver_semconv", default-features = false, features = ["openapi"] }
+weaver_resolved_schema = { path = "crates/weaver_resolved_schema", default-features = false }
+weaver_semconv_gen = { path = "crates/weaver_semconv_gen", default-features = false }
+weaver_forge = { path = "crates/weaver_forge", default-features = false, features = ["openapi"] }
+weaver_checker = { path = "crates/weaver_checker", default-features = false }
+weaver_emit = { path = "crates/weaver_emit", default-features = false }
+weaver_live_check = { path = "crates/weaver_live_check", default-features = false }
+weaver_config = { path = "crates/weaver_config", default-features = false }
 weaver_macros = { path = "crates/weaver_macros" }
-weaver_infer = { path = "crates/weaver_infer" }
-weaver_search = { path = "crates/weaver_search" }
-weaver_mcp = { path = "crates/weaver_mcp" }
-weaver_version = { path = "crates/weaver_version" }
+weaver_infer = { path = "crates/weaver_infer", default-features = false }
+weaver_search = { path = "crates/weaver_search", default-features = false }
+weaver_mcp = { path = "crates/weaver_mcp", default-features = false }
+weaver_version = { path = "crates/weaver_version", default-features = false }
 
 clap = { version = "4.6.1", features = ["derive"] }
 clap_complete = "4.6.2"
@@ -176,7 +178,7 @@ rustls-symcrypt = { workspace = true, optional = true }
 
 [dev-dependencies]
 weaver_diff = { path = "crates/weaver_diff" }
-weaver_version = { path = "crates/weaver_version" }
+weaver_version = { path = "crates/weaver_version", default-features = false }
 weaver_test_support = { path = "crates/weaver_test_support" }
 tempfile.workspace = true
 ureq.workspace = true

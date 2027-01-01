@@ -12,9 +12,9 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-weaver_common = { path = "../weaver_common" }
-weaver_version = { path = "../weaver_version" }
-weaver_semconv = { path = "../weaver_semconv" }
+weaver_common = { path = "../weaver_common", default-features = false }
+weaver_version = { path = "../weaver_version", default-features = false }
+weaver_semconv = { path = "../weaver_semconv", default-features = false }
 
 thiserror.workspace = true
 serde.workspace = true
@@ -26,4 +26,7 @@ utoipa = { workspace = true, optional = true }
 serde_json.workspace = true
 
 [features]
+default = ["remote", "archives"]
+remote = ["weaver_common/remote", "weaver_semconv/remote", "weaver_version/remote"]
+archives = ["weaver_common/archives", "weaver_semconv/archives", "weaver_version/archives"]
 openapi = ["utoipa", "weaver_semconv/openapi"]

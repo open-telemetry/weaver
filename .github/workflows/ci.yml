@@ -76,15 +76,36 @@ jobs:
       # [ToDo LQ] Re-enable --all-features once the issue is resolved in Tantivy (zstd-safe). This is an experimental feature anyway.
       #      - name: All features
       #        run: cargo test --workspace --all-features
-      - name: Provider-free Weaver
+      - name: Local-only Weaver
         run: cargo check -p weaver --no-default-features
+      - name: Virtual directory feature combinations
+        if: runner.os == 'Linux'
+        run: |
+          cargo test -p weaver_common --no-default-features --lib
+          cargo test -p weaver_common --no-default-features --features archives --lib
+          cargo test -p weaver_common --no-default-features --features remote --lib
+          # Compilation alone cannot detect transitive default-feature unification.
+          for package in weaver_common weaver_resolver weaver; do
+            tree=$(cargo tree -p "$package" --no-default-features -e normal --prefix none)
+            blocked='gix|gix-reqwest|ureq|zip|tar|flate2'
+            # The CLI also uses reqwest for OTLP independently of virtual directories.
+            if [ "$package" != weaver ]; then
+              blocked="$blocked|reqwest"
+            fi
+            if printf '%s\n' "$tree" | grep -E "^($blocked) v"; then
+              echo "Unexpected virtual-directory dependency in $package"
+              exit 1
+            fi
+          done
+      - name: Provider-free Weaver with remote support
+        run: cargo check -p weaver --no-default-features --features remote,archives
       - name: Alternative crypto providers
         if: runner.os == 'Linux'
         run: |
-          cargo check -p weaver --no-default-features --features crypto-aws-lc
-          cargo check -p weaver --no-default-features --features crypto-openssl
-          cargo check -p weaver --no-default-features --features crypto-openssl-vendored
-          cargo check -p weaver --no-default-features --features crypto-symcrypt
+          cargo check -p weaver --no-default-features --features remote,archives,crypto-aws-lc
+          cargo check -p weaver --no-default-features --features remote,archives,crypto-openssl
+          cargo check -p weaver --no-default-features --features remote,archives,crypto-openssl-vendored
+          cargo check -p weaver --no-default-features --features remote,archives,crypto-symcrypt
   xtask:
     name: Compatibility checks
     runs-on: ubuntu-latest

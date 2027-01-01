@@ -11,9 +11,14 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["remote", "archives"]
+remote = ["weaver_common/remote", "weaver_version/remote"]
+archives = ["weaver_common/archives", "weaver_version/archives"]
+
 [dependencies]
-weaver_version = { path = "../weaver_version" }
-weaver_common = { path = "../weaver_common" }
+weaver_version = { path = "../weaver_version", default-features = false }
+weaver_common = { path = "../weaver_common", default-features = false }
 
 thiserror.workspace = true
 serde.workspace = true

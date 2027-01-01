@@ -40,8 +40,8 @@ jobs:
 # [ToDo LQ] Re-enable --all-features once the issue is resolved in Tantivy (zstd-safe). This is an experimental feature anyway.
 #      - name: All features
 #        run: cargo test --workspace --all-features
-      - name: No-default features
-        run: cargo test --workspace --no-default-features
+      - name: Provider-free with virtual directories
+        run: cargo test --workspace --no-default-features --features weaver/remote,weaver/archives
   latest:
     name: "Check latest dependencies"
     runs-on: ubuntu-latest
@@ -62,5 +62,5 @@ jobs:
 # [ToDo LQ] Re-enable --all-features once the issue is resolved in Tantivy (zstd-safe). This is an experimental feature anyway.
 #      - name: All features
 #        run: cargo test --workspace --all-targets --all-features
-      - name: No-default features
-        run: cargo test --workspace --all-targets --no-default-features
+      - name: Provider-free with virtual directories
+        run: cargo test --workspace --all-targets --no-default-features --features weaver/remote,weaver/archives

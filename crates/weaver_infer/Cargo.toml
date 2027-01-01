@@ -8,10 +8,15 @@ publish.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["remote", "archives"]
+remote = ["weaver_common/remote", "weaver_live_check/remote", "weaver_semconv/remote"]
+archives = ["weaver_common/archives", "weaver_live_check/archives", "weaver_semconv/archives"]
+
 [dependencies]
-weaver_common = { path = "../weaver_common" }
-weaver_live_check = { path = "../weaver_live_check" }
-weaver_semconv = { path = "../weaver_semconv" }
+weaver_common = { path = "../weaver_common", default-features = false }
+weaver_live_check = { path = "../weaver_live_check", default-features = false }
+weaver_semconv = { path = "../weaver_semconv", default-features = false }
 
 serde_json.workspace = true
 convert_case.workspace = true
