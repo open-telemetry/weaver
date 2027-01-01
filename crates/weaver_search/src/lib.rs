@@ -757,6 +757,7 @@ mod tests {
                         annotations: BTreeMap::new(),
                     },
                     provenance: Default::default(),
+                    status: None,
                 }],
                 events: vec![Event {
                     name: "exception".to_owned().into(),

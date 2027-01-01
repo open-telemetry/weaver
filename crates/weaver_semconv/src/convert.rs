@@ -1978,6 +1978,7 @@ attributes:
                 note: Some("HTTP {http.request.method}".to_owned()),
                 ..Default::default()
             },
+            status: None,
             common: CommonFields {
                 brief: "Client HTTP span".to_owned(),
                 note: Some("Span details".to_owned()),
@@ -2024,6 +2025,7 @@ attributes:
                 note: Some("Overridden name".to_owned()),
                 ..Default::default()
             }),
+            status: None,
             brief: Some("Refined span brief".to_owned()),
             note: Some("Refined span note".to_owned()),
             stability: Some(V2Stability::Stable),

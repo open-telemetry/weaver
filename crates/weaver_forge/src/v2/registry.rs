@@ -602,6 +602,7 @@ impl ForgeResolvedRegistry {
                 r#type: span.r#type,
                 kind: span.kind,
                 name: span.name,
+                status: span.status,
                 attributes,
                 entity_associations: resolve_associations(&span.entity_associations),
                 common: span.common,
@@ -643,6 +644,7 @@ impl ForgeResolvedRegistry {
                     r#type: span.span.r#type,
                     kind: span.span.kind,
                     name: span.span.name,
+                    status: span.span.status,
                     attributes,
                     entity_associations: resolve_associations(&span.span.entity_associations),
                     common: span.span.common,
@@ -1051,6 +1053,7 @@ pub(crate) mod tests {
                         source: Some(provenance::DependencyRef(0)),
                         path: "span.yaml".to_owned(),
                     },
+                    status: None,
                 }],
                 metrics: vec![metric::Metric {
                     requirement_level: None,
@@ -1131,6 +1134,7 @@ pub(crate) mod tests {
                         links: vec![],
                         common: CommonFields::default(),
                         provenance: Default::default(),
+                        status: None,
                     },
                 }],
                 metrics: vec![metric::MetricRefinement {
@@ -1411,6 +1415,7 @@ pub(crate) mod tests {
                         entity_associations: vec![],
                         common: CommonFields::default(),
                         provenance: Default::default(),
+                        status: None,
                     },
                     span::Span {
                         requirement_level: None,
@@ -1425,6 +1430,7 @@ pub(crate) mod tests {
                         entity_associations: vec![],
                         common: CommonFields::default(),
                         provenance: Default::default(),
+                        status: None,
                     },
                 ],
                 metrics: vec![
@@ -1504,6 +1510,7 @@ pub(crate) mod tests {
                             entity_associations: vec![],
                             common: CommonFields::default(),
                             provenance: Default::default(),
+                            status: None,
                         },
                     },
                     span::SpanRefinement {
@@ -1521,6 +1528,7 @@ pub(crate) mod tests {
                             entity_associations: vec![],
                             common: CommonFields::default(),
                             provenance: Default::default(),
+                            status: None,
                         },
                     },
                 ],
@@ -1821,6 +1829,7 @@ pub(crate) mod tests {
                     entity_associations: vec![],
                     common: CommonFields::default(),
                     provenance: Default::default(),
+                    status: None,
                 }],
                 metrics: vec![metric::Metric {
                     requirement_level: None,
@@ -1897,6 +1906,7 @@ pub(crate) mod tests {
                         entity_associations: vec![],
                         common: CommonFields::default(),
                         provenance: Default::default(),
+                        status: None,
                     },
                 }],
                 metrics: vec![metric::MetricRefinement {
@@ -2390,6 +2400,7 @@ pub(crate) mod tests {
                     links: vec![],
                     common: CommonFields::default(),
                     provenance: Default::default(),
+                    status: None,
                 }],
                 metrics: vec![],
                 events: vec![],
@@ -2929,6 +2940,7 @@ pub(crate) mod tests {
                     })],
                     common: CommonFields::default(),
                     provenance: Default::default(),
+                    status: None,
                 }],
                 metrics: vec![],
                 events: vec![],
@@ -3115,6 +3127,7 @@ pub(crate) mod tests {
                     })],
                     common: CommonFields::default(),
                     provenance: Default::default(),
+                    status: None,
                 }],
                 metrics: vec![],
                 events: vec![],

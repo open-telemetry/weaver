@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use weaver_semconv::v2::{
     attribute::RequirementLevel,
     signal_id::SignalId,
-    span::{SpanKindSpec, SpanName},
+    span::{SpanKindSpec, SpanName, SpanStatus},
     CommonFields,
 };
 
@@ -24,6 +24,9 @@ pub struct Span {
     pub kind: SpanKindSpec,
     /// The name pattern for the span.
     pub name: SpanName,
+    /// Guidance on how the span status should be set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<SpanStatus>,
     /// List of attributes that should be included on this span.
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -110,6 +113,7 @@ mod tests {
             entity_associations: vec![],
             common: Default::default(),
             provenance: Default::default(),
+            status: None,
         };
 
         let jinja_template = r#"

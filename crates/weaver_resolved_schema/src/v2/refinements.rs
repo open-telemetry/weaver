@@ -70,6 +70,7 @@ mod tests {
                     entity_associations: vec![],
                     common: CommonFields::default(),
                     provenance: Default::default(),
+                    status: None,
                 },
             }],
             metrics: vec![MetricRefinement {

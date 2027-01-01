@@ -468,6 +468,7 @@ mod tests {
             entity_associations: vec![],
             common: CommonFields::default(),
             provenance: Default::default(),
+            status: None,
         });
         baseline
             .registry
@@ -499,6 +500,7 @@ mod tests {
                 ..Default::default()
             },
             provenance: Default::default(),
+            status: None,
         });
         latest
             .registry
@@ -713,6 +715,7 @@ mod tests {
                             annotations: BTreeMap::new(),
                         },
                         provenance: Default::default(),
+                        status: None,
                     },
                     span::Span {
                         requirement_level: None,
@@ -735,6 +738,7 @@ mod tests {
                             annotations: BTreeMap::new(),
                         },
                         provenance: Default::default(),
+                        status: None,
                     },
                 ],
                 metrics: vec![
@@ -882,6 +886,7 @@ mod tests {
                         entity_associations: vec![],
                         common: CommonFields::default(),
                         provenance: Default::default(),
+                        status: None,
                     },
                 }],
                 metrics: vec![],

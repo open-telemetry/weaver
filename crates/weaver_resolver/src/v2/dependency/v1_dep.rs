@@ -420,6 +420,7 @@ impl V1Dependency {
                     r#type,
                     kind: span_kind,
                     name,
+                    status: None,
                     attributes: attrs
                         .into_iter()
                         .map(|a| (a.attr, a.req, a.sampling_relevant, a.origin))
@@ -574,6 +575,7 @@ impl V1Dependency {
                     r#type,
                     kind,
                     name,
+                    status: None,
                     attributes,
                     links: Vec::new(),
                     entity_associations,

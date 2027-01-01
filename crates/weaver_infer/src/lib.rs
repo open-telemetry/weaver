@@ -254,6 +254,7 @@ impl AccumulatedSamples {
                     entity_associations: vec![],
                     links: vec![],
                     common: inferred_common_fields(),
+                    status: None,
                 }
             })
             .collect::<Vec<_>>();

@@ -173,6 +173,7 @@ fn resolved_span<AC: AttributeCatalog>(s: &Span, catalog: &AC, deps: &[SchemaUrl
             entity_associations: from_resolved_associations(&s.entity_associations, deps),
             common: s.common.clone(),
             provenance: Default::default(),
+            status: None,
         },
     })
 }
@@ -541,6 +542,7 @@ mod tests {
                     links: vec![],
                     common: CommonFields::default(),
                     provenance: Default::default(),
+                    status: None,
                 }],
                 metrics: vec![Metric {
                     requirement_level: None,
@@ -601,6 +603,7 @@ mod tests {
                         links: vec![],
                         common: CommonFields::default(),
                         provenance: Default::default(),
+                        status: None,
                     },
                 }],
                 metrics: vec![MetricRefinement {

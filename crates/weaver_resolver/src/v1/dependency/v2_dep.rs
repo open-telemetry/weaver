@@ -323,6 +323,7 @@ pub(crate) fn example_v2_schema() -> V2Schema {
                 }],
                 common: Default::default(),
                 provenance: Default::default(),
+                status: None,
             }],
             entities: vec![Entity {
                 requirement_level: None,

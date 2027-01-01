@@ -230,6 +230,7 @@ impl V2Dependency {
                         r#type: span.r#type.clone(),
                         kind: span.kind,
                         name: span.name.clone(),
+                        status: span.status.clone(),
                         attributes,
                         links: self.resolve_span_links(&span.links),
                     },
@@ -382,6 +383,7 @@ impl V2Dependency {
                     r#type: s.r#type.clone(),
                     kind: s.kind,
                     name: s.name.clone(),
+                    status: s.status.clone(),
                     attributes,
                     links: self.resolve_span_links(&s.links),
                     entity_associations: EntityAssociations::Resolved(

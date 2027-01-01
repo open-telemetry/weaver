@@ -14,7 +14,7 @@ use weaver_semconv::v2::entity::IdentityAttributeRef;
 use weaver_semconv::v2::entity_association::EntityAssociation as SemconvEntityAssociation;
 use weaver_semconv::v2::metric::InstrumentSpec;
 use weaver_semconv::v2::signal_id::SignalId;
-use weaver_semconv::v2::span::{SpanKindSpec, SpanName};
+use weaver_semconv::v2::span::{SpanKindSpec, SpanName, SpanStatus};
 use weaver_semconv::v2::CommonFields;
 
 use super::attributes::Catalog;
@@ -165,6 +165,7 @@ pub(crate) struct ResolvedSpan {
     pub r#type: SignalId,
     pub kind: SpanKindSpec,
     pub name: SpanName,
+    pub status: Option<SpanStatus>,
     pub attributes: Vec<(Attribute, RequirementLevel, Option<bool>)>,
     pub links: Vec<ResolvedSpanLink>,
     pub entity_associations: EntityAssociations,
@@ -390,6 +391,7 @@ pub(crate) fn resolve_bases<'a, C: SchemaCacheLookup>(
             r#type: type_id.clone(),
             kind: s.kind,
             name: s.name.clone(),
+            status: s.status.clone(),
             attributes,
             links,
             entity_associations: EntityAssociations::Raw(s.entity_associations.clone()),

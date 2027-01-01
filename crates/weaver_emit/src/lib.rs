@@ -672,6 +672,7 @@ mod tests {
                         annotations: BTreeMap::new(),
                     },
                     provenance: Default::default(),
+                    status: None,
                 }],
                 metrics: vec![
                     Metric {

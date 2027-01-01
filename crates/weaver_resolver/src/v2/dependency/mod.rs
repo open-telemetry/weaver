@@ -14,7 +14,7 @@ use weaver_semconv::v2::attribute::RequirementLevel;
 use super::signals::{EntityAssociations, SignalKind, ATTRIBUTE_GROUP};
 use weaver_semconv::v2::metric::InstrumentSpec;
 use weaver_semconv::v2::signal_id::SignalId;
-use weaver_semconv::v2::span::{SpanKindSpec, SpanName};
+use weaver_semconv::v2::span::{SpanKindSpec, SpanName, SpanStatus};
 use weaver_semconv::v2::CommonFields;
 
 use crate::error::Error;
@@ -70,6 +70,7 @@ pub(crate) struct DepImportedSpan {
     pub r#type: SignalId,
     pub kind: SpanKindSpec,
     pub name: SpanName,
+    pub status: Option<SpanStatus>,
     pub attributes: Vec<(Attribute, RequirementLevel, Option<bool>, SchemaUrl, bool)>,
     pub links: Vec<DepSpanLink>,
     pub entity_associations: EntityAssociations,
@@ -134,6 +135,7 @@ pub(crate) enum DepSignalPayload {
         r#type: SignalId,
         kind: SpanKindSpec,
         name: SpanName,
+        status: Option<SpanStatus>,
         attributes: Vec<(Attribute, RequirementLevel, Option<bool>, SchemaUrl)>,
         links: Vec<DepSpanLink>,
     },
