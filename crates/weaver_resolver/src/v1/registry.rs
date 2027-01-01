@@ -865,6 +865,7 @@ fn resolve_refinement_parent<C: SchemaCacheLookup>(
     dependencies: &[ResolvedDependency],
     cache_lookup: &C,
     errors: &mut Vec<Error>,
+    fatal_errors: &mut Vec<Error>,
 ) -> Result<Option<(Vec<UnresolvedAttribute>, BTreeMap<String, SchemaUrl>)>, Error> {
     let parent = match lookup_group_with_dependencies(
         dependencies,
@@ -897,7 +898,7 @@ fn resolve_refinement_parent<C: SchemaCacheLookup>(
         lineage.extends(extends, parent.r#type.clone());
     }
     let inherited_origins = if group.is_v2 {
-        inherit_v2_refinement_fields(group, extends, &parent, errors)?
+        inherit_v2_refinement_fields(group, extends, &parent, errors, fatal_errors)
     } else {
         BTreeMap::new()
     };
@@ -911,7 +912,8 @@ fn inherit_v2_refinement_fields(
     extends: &str,
     parent: &GroupSummary,
     errors: &mut Vec<Error>,
-) -> Result<BTreeMap<String, SchemaUrl>, Error> {
+    fatal_errors: &mut Vec<Error>,
+) -> BTreeMap<String, SchemaUrl> {
     if refinement.group.r#type != parent.r#type {
         errors.push(Error::InvalidRefinement {
             signal_type: group_type_name(&refinement.group.r#type).to_owned(),
@@ -944,16 +946,20 @@ fn inherit_v2_refinement_fields(
     }
     if let Some(parent_name) = &parent.span_name {
         let name = refinement.group.span_name.get_or_insert_default();
-        let (templates, note) = inherit_span_name_fields(
+        match inherit_span_name_fields(
             name.templates.take(),
             name.note.take(),
             parent_name.templates.as_deref().unwrap_or_default(),
             &parent_name.note,
             &refinement.group.id,
             refinement.provenance.as_ref(),
-        )?;
-        name.templates = (!templates.is_empty()).then_some(templates);
-        name.note = note;
+        ) {
+            Ok((templates, note)) => {
+                name.templates = (!templates.is_empty()).then_some(templates);
+                name.note = note;
+            }
+            Err(err) => fatal_errors.push(err),
+        }
     }
     if refinement.group.span_links.is_empty() {
         refinement.group.span_links = parent.span_links.clone();
@@ -969,9 +975,9 @@ fn inherit_v2_refinement_fields(
         && refinement.group.entity_associations.is_empty()
     {
         refinement.group.entity_associations = parent.entity_associations.clone();
-        return Ok(parent.association_origins.clone());
+        return parent.association_origins.clone();
     }
-    Ok(BTreeMap::new())
+    BTreeMap::new()
 }
 
 /// Points a v2 refinement's `extends: <kind>.<ref>` at the local v2 refinement `<ref>` of the same
@@ -1081,6 +1087,7 @@ fn resolve_extends_references<C: SchemaCacheLookup>(
                     dependencies,
                     cache_lookup,
                     &mut errors,
+                    &mut fatal_errors,
                 )? {
                     Some((parent_attrs, inherited_origins)) => {
                         if !inherited_origins.is_empty() {

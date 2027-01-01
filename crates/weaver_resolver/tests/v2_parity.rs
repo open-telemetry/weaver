@@ -359,7 +359,7 @@ span_refinements:
                 .into_result_failing_non_fatal()
                 .expect_err("the merged name is empty");
             assert!(
-                matches!(&err, Error::EmptySpanName { signal_name, .. } if signal_name == "custom.request"),
+                matches!(unwrap_compound_error(&err), Error::EmptySpanName { signal_name, .. } if signal_name == "custom.request"),
                 "{target:?} {change}: {err}"
             );
         }
@@ -373,6 +373,44 @@ span_refinements:
                 "{target:?} {change}: {err}"
             );
         }
+    }
+}
+
+#[test]
+fn test_v1_collects_empty_span_names_and_unref_errors() {
+    let yaml = r#"file_format: definition/2
+spans:
+  - type: request
+    brief: Request
+    stability: stable
+    kind: client
+    name: {note: original}
+span_refinements:
+  - id: missing.attribute
+    ref: request
+    attributes:
+      - unref: missing
+  - id: first.request
+    ref: request
+    name: {note: ""}
+  - id: second.request
+    ref: request
+    name: {note: ""}
+"#;
+    let err = resolve_from_yaml(yaml, ResolutionTarget::V1)
+        .into_result_failing_non_fatal()
+        .expect_err("invalid refinements");
+    let Error::CompoundError(errors) = err else {
+        panic!("expected all refinement errors, got {err:?}");
+    };
+    assert_eq!(errors.len(), 3, "{errors:?}");
+    assert!(errors.iter().any(|e| matches!(e,
+        Error::InvalidAttributeUnref { attribute_key, .. } if attribute_key == "missing"
+    )));
+    for id in ["first.request", "second.request"] {
+        assert!(errors.iter().any(|e| matches!(e,
+            Error::EmptySpanName { signal_name, .. } if signal_name == id
+        )));
     }
 }
 
