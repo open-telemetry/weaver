@@ -128,6 +128,9 @@ Changes affecting semantic conventions schema should be reflected in the formal 
 Semantic conventions schemas are formally defined in [semconv.schema.json](./schemas/semconv.schema.json) (V1) and [semconv.schema.v2.json](./schemas/semconv.schema.v2.json) (V2),
 with human-readable documentation available in [semconv-syntax.md](./schemas/semconv-syntax.md) (V1) and [semconv-syntax.v2.md](./schemas/semconv-syntax.v2.md) (V2).
 
+Changes to the V2 schemas follow the [schema stability policy](./schemas/stability_policy.md).
+See [schema evolution](./docs/knowledge/schema-evolution.md) for a short list of dos and don'ts.
+
 ### Creating a New Release for the Weaver Project
 
 To create a new release for the Weaver project, follow these steps. This process ensures that the release is properly

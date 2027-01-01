@@ -2,6 +2,8 @@
 
 **Status**: [Release Candidate][DocumentStatus]
 
+Changes to the v2 schemas follow the [schema stability policy](stability_policy.md).
+
 <!-- toc -->
 
 - [Semantic Convention Definition Language v2](#semantic-convention-definition-language-v2)
