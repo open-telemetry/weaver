@@ -9,7 +9,7 @@ use weaver_semconv::v2::attribute::{
     AttributeRef, AttributeUnref, BasicRequirementLevelSpec, RequirementLevel,
 };
 use weaver_semconv::v2::deprecated::Deprecated;
-use weaver_semconv::v2::span::SpanName;
+use weaver_semconv::v2::span::{SpanName, SpanNameRefinement};
 use weaver_semconv::v2::stability::Stability;
 use weaver_semconv::v2::CommonFields;
 use weaver_semconv::YamlValue;
@@ -58,15 +58,23 @@ pub(crate) fn inherit_deprecated(
         .or_else(|| parent_deprecated.clone())
 }
 
-/// Returns `refinement_name` if set; otherwise inherits `parent_name`.
-#[must_use]
+/// Inherits templates and the name note independently from the parent span.
 pub(crate) fn inherit_span_name(
-    refinement_name: &Option<SpanName>,
+    refinement_name: Option<&SpanNameRefinement>,
     parent_name: &SpanName,
-) -> SpanName {
-    refinement_name
-        .clone()
-        .unwrap_or_else(|| parent_name.clone())
+    id: &str,
+    provenance: &Provenance,
+) -> Result<SpanName, Error> {
+    let name = refinement_name.cloned().unwrap_or_default();
+    let (templates, note) = refinement_rules::inherit_span_name_fields(
+        name.templates,
+        name.note,
+        &parent_name.templates,
+        &parent_name.note,
+        id,
+        Some(provenance),
+    )?;
+    Ok(SpanName { templates, note })
 }
 
 /// Deep-merges parent and refinement annotations, with refinement keys taking precedence.
@@ -428,19 +436,26 @@ mod tests {
 
     #[test]
     fn test_inherit_span_name() {
+        use weaver_semconv::schema_url::SchemaUrl;
+        use weaver_semconv::v2::span::SpanNameTemplate;
+
+        let provenance = super::Provenance::new(SchemaUrl::new_unknown(), "span.yaml");
         let base_name = SpanName {
-            templates: vec![],
+            templates: vec![SpanNameTemplate::parse("base").expect("valid template")],
             note: Some("base name".to_owned()),
         };
-        let override_name = SpanName {
-            templates: vec![],
-            note: Some("override name".to_owned()),
+        let clear_note = SpanNameRefinement {
+            templates: None,
+            note: Some(String::new()),
         };
+        let cleared =
+            inherit_span_name(Some(&clear_note), &base_name, "child", &provenance).unwrap();
+        assert_eq!(cleared.templates, base_name.templates);
+        assert_eq!(cleared.note, None);
         assert_eq!(
-            inherit_span_name(&Some(override_name.clone()), &base_name),
-            override_name
+            inherit_span_name(None, &cleared, "child", &provenance).unwrap(),
+            cleared
         );
-        assert_eq!(inherit_span_name(&None, &base_name), base_name);
     }
 
     #[test]

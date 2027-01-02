@@ -644,6 +644,15 @@ pub enum Error {
         provenance: Option<Box<Provenance>>,
     },
 
+    /// A refinement cleared the last part of its inherited span name.
+    #[error("Span refinement `{signal_name}` must retain at least one name template or a note.{provenance}", provenance = format_provenance(.provenance))]
+    EmptySpanName {
+        /// The span refinement id.
+        signal_name: String,
+        /// The provenance of the refinement.
+        provenance: Option<Box<Provenance>>,
+    },
+
     /// An attribute used in a span name template is not referenced on the span.
     #[error("The {signal_type} `{signal_name}` uses attribute `{attribute_key}` in its name templates, but the attribute is not declared or inherited on the span.{provenance}", provenance = format_provenance(.provenance))]
     #[diagnostic(help(

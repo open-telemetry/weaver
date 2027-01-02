@@ -286,9 +286,9 @@ impl JsonSchema for SpanNameTemplate {
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub struct SpanName {
-    /// Ordered list of templates used to construct the span name.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub templates: Vec<SpanNameTemplate>,
+    /// None inherits the base templates in a refinement. An empty list clears them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub templates: Option<Vec<SpanNameTemplate>>,
     /// Description of how a span name should be created.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,

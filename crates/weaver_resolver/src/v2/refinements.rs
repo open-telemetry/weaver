@@ -865,7 +865,9 @@ impl RefinementKindSpec for SpanRefinementSpec {
             catalog,
         )?;
 
-        let name = rules::inherit_span_name(&s_ref.name, &parent.name);
+        let name =
+            rules::inherit_span_name(s_ref.name.as_ref(), &parent.name, refinement_id, provenance)
+                .map_err(|e| vec![e])?;
         let span_attr_keys: HashSet<&str> =
             attributes.iter().map(|(a, _, _)| a.key.as_str()).collect();
         for template in &name.templates {

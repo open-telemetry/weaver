@@ -518,6 +518,18 @@ pub struct Span {
     pub common: CommonFields,
 }
 
+/// Changes to a span name. Omitted fields inherit from the base span.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct SpanNameRefinement {
+    /// Replaces all inherited templates. An empty list clears them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub templates: Option<Vec<SpanNameTemplate>>,
+    /// Replaces the inherited note. An empty string clears it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
 /// A refinement of an existing span.
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -526,11 +538,9 @@ pub struct SpanRefinement {
     pub id: SignalId,
     /// The name of the span being refined.
     pub r#ref: SignalId,
-    /// Overrides the span name specification from the referenced base span.
-    /// If set, the entire `name` structure from the refinement replaces the
-    /// base span's `name`; otherwise, the base span's `name` is inherited.
+    /// Refines the span name. At least one template or a note must remain.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<SpanName>,
+    pub name: Option<SpanNameRefinement>,
     /// Attribute and group references, overrides, or inherited attribute removals.
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]

@@ -7,7 +7,7 @@ use crate::graph::entity_lookup::{resolve_entity, EntityResolution};
 use crate::graph::exclusion::is_excluded;
 use crate::graph::merge::merge_annotations;
 use crate::graph::refinement_rules::{
-    validate_attribute_unrefs, validate_entity_identity_refinements,
+    inherit_span_name_fields, validate_attribute_unrefs, validate_entity_identity_refinements,
 };
 use crate::v1::attribute::{AttributeCatalog, AttributeLookup};
 use crate::v1::dependency::{GroupSource, GroupSummary, ResolvedDependency};
@@ -298,9 +298,9 @@ fn check_span_name_attributes(
             continue;
         };
 
-        if span_name.templates.is_empty() {
+        let Some(templates) = &span_name.templates else {
             continue;
-        }
+        };
 
         // Collect all attribute names present on this span
         let span_attr_names: HashSet<&str> = group
@@ -310,7 +310,7 @@ fn check_span_name_attributes(
             .collect();
 
         let mut missing_attrs = HashSet::new();
-        for template in &span_name.templates {
+        for template in templates {
             for attr in &template.attributes {
                 if !span_attr_names.contains(attr.as_str()) {
                     let _ = missing_attrs.insert(attr.as_str());
@@ -865,6 +865,7 @@ fn resolve_refinement_parent<C: SchemaCacheLookup>(
     dependencies: &[ResolvedDependency],
     cache_lookup: &C,
     errors: &mut Vec<Error>,
+    fatal_errors: &mut Vec<Error>,
 ) -> Result<Option<(Vec<UnresolvedAttribute>, BTreeMap<String, SchemaUrl>)>, Error> {
     let parent = match lookup_group_with_dependencies(
         dependencies,
@@ -897,7 +898,7 @@ fn resolve_refinement_parent<C: SchemaCacheLookup>(
         lineage.extends(extends, parent.r#type.clone());
     }
     let inherited_origins = if group.is_v2 {
-        inherit_v2_refinement_fields(group, extends, &parent, errors)
+        inherit_v2_refinement_fields(group, extends, &parent, errors, fatal_errors)
     } else {
         BTreeMap::new()
     };
@@ -911,6 +912,7 @@ fn inherit_v2_refinement_fields(
     extends: &str,
     parent: &GroupSummary,
     errors: &mut Vec<Error>,
+    fatal_errors: &mut Vec<Error>,
 ) -> BTreeMap<String, SchemaUrl> {
     if refinement.group.r#type != parent.r#type {
         errors.push(Error::InvalidRefinement {
@@ -942,8 +944,22 @@ fn inherit_v2_refinement_fields(
     if refinement.group.note.is_none() {
         refinement.group.note = parent.note.clone();
     }
-    if refinement.group.span_name.is_none() {
-        refinement.group.span_name = parent.span_name.clone();
+    if let Some(parent_name) = &parent.span_name {
+        let name = refinement.group.span_name.get_or_insert_default();
+        match inherit_span_name_fields(
+            name.templates.take(),
+            name.note.take(),
+            parent_name.templates.as_deref().unwrap_or_default(),
+            &parent_name.note,
+            &refinement.group.id,
+            refinement.provenance.as_ref(),
+        ) {
+            Ok((templates, note)) => {
+                name.templates = (!templates.is_empty()).then_some(templates);
+                name.note = note;
+            }
+            Err(err) => fatal_errors.push(err),
+        }
     }
     if refinement.group.span_links.is_empty() {
         refinement.group.span_links = parent.span_links.clone();
@@ -1071,6 +1087,7 @@ fn resolve_extends_references<C: SchemaCacheLookup>(
                     dependencies,
                     cache_lookup,
                     &mut errors,
+                    &mut fatal_errors,
                 )? {
                     Some((parent_attrs, inherited_origins)) => {
                         if !inherited_origins.is_empty() {
@@ -2561,9 +2578,10 @@ groups:
             visibility: None,
             is_v2: true,
             span_name: Some(SpanName {
-                templates: vec![
-                    SpanNameTemplate::parse("{http.request.method} {url.template}").unwrap(),
-                ],
+                templates: Some(vec![SpanNameTemplate::parse(
+                    "{http.request.method} {url.template}",
+                )
+                .unwrap()]),
                 note: None,
             }),
             span_links: Vec::new(),

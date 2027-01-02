@@ -260,7 +260,7 @@ pub(crate) mod tests {
         assert_eq!(
             span_summary.span_name,
             Some(weaver_semconv::v1::group::SpanName {
-                templates: Vec::new(),
+                templates: None,
                 note: Some("test".to_owned()),
             })
         );
